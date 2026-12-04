@@ -9,7 +9,7 @@
 
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { zodOutputFormat } from "npm:@anthropic-ai/sdk@1.3.0/helpers/zod";
-import { admin, requireUser } from "../_shared/supabase.ts";
+import { admin, ipHash, requireUser } from "../_shared/supabase.ts";
 import { verifyPro } from "../_shared/apple_entitlement.ts";
 import {
   AIRequest, ASK_SYSTEM, AskReply, buckets, checkQuestion, cleanAnswer, cleanLog, cleanScan, dailyLimit,
@@ -23,13 +23,6 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const fail = (status: number, error: string, message: string, extra: Record<string, unknown> = {}) =>
   json({ error, message, ...extra }, status);
-
-async function ipHash(req: Request): Promise<string> {
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
-  const salt = Deno.env.get("AI_IP_SALT") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}:${ip}`));
-  return Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 async function log(userId: string, kind: Kind, plan: Plan, outcome: string, usage?: Anthropic.Usage) {
   await admin.from("ai_log").insert({

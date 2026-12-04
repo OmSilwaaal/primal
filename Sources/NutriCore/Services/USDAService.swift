@@ -1,4 +1,5 @@
 import Foundation
+import Supabase
 
 // MARK: - USDA FoodData Central API Service
 @MainActor
@@ -29,11 +30,6 @@ final class USDAService: ObservableObject {
     }
 
     private func performSearch(_ query: String) async {
-        guard AppConstants.usdaAPIKey != "YOUR_USDA_API_KEY_HERE" else {
-            errorMessage = "⚠️ ADD YOUR USDA API KEY IN Constants.swift"
-            return
-        }
-
         isLoading = true
         errorMessage = nil
         defer { if !Task.isCancelled { isLoading = false } }
@@ -51,28 +47,28 @@ final class USDAService: ObservableObject {
         } catch {
             guard !Task.isCancelled else { return }
             results = []
-            errorMessage = "Search failed: \(error.localizedDescription)"
+            errorMessage = error.localizedDescription
         }
     }
 
-    /// Shared request builder. Uses URLComponents so queries containing `&`, `+` or `%` are encoded correctly.
+    /// USDA FoodData Central search, through the `food-search` Edge Function: the server holds the USDA key, checks
+    /// the account (guests get an anonymous one) and rate-limits. The app never sees the key.
     nonisolated static func fetch(query: String, dataTypes: [String], pageSize: Int) async throws -> [FoodSearchResult] {
-        var components = URLComponents(string: "\(AppConstants.usdaBaseURL)/foods/search")!
-        components.queryItems = [
-            URLQueryItem(name: "query", value: query),
-            URLQueryItem(name: "api_key", value: AppConstants.usdaAPIKey),
-            URLQueryItem(name: "dataType", value: dataTypes.joined(separator: ",")),
-            URLQueryItem(name: "pageSize", value: String(pageSize)),
-        ]
-        guard let url = components.url else { throw URLError(.badURL) }
-
-        let (data, response) = try await URLSession.shared.data(from: url)
-        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-            throw NSError(domain: "USDA", code: http.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: http.statusCode == 429 ? "Rate limit reached, try again shortly" : "API error \(http.statusCode)"])
+        guard await AuthManager.shared.ensureSession() else { throw SearchError(message: "Sign in to search foods.") }
+        let body = SearchBody(query: String(query.prefix(200)), dataTypes: dataTypes, pageSize: pageSize)
+        do {
+            let response: USDASearchResponse = try await supabase.functions.invoke(
+                "food-search", options: FunctionInvokeOptions(body: body))
+            return response.foods
+        } catch FunctionsError.httpError(_, let data) {
+            let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.message ?? "Search failed. Try again."
+            throw SearchError(message: message)
         }
-        return try JSONDecoder().decode(USDASearchResponse.self, from: data).foods
     }
+
+    private struct SearchBody: Encodable { let query: String; let dataTypes: [String]; let pageSize: Int }
+    private struct ErrorBody: Decodable { let message: String }
+    struct SearchError: LocalizedError { let message: String; var errorDescription: String? { message } }
 
     func clearResults() {
         searchTask?.cancel()

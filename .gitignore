@@ -3,3 +3,7 @@ xcuserdata/
 *.xcuserstate
 build/
 .build/
+
+# Server secrets (never commit)
+supabase/.env
+supabase/.temp/

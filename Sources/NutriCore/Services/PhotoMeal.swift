@@ -24,6 +24,26 @@ enum PhotoMeal {
         var protein: Double
         var carbs: Double
         var fat: Double
+        /// How many pieces the model counted (3 bananas, 0.5 of one); nil or 0 when it isn't eaten in pieces.
+        var count: Double? = nil
+        /// One piece, singular and plural: "banana" / "bananas".
+        var unit: String? = nil
+        var unitPlural: String? = nil
+
+        /// The model's piece as a unit (one banana = total grams ÷ 3), so the scan card can step whole bananas.
+        var servingUnit: ServingUnit? {
+            guard let count, count > 0, let unit, !unit.isEmpty, grams > 0 else { return nil }
+            return ServingUnit(name: unit, plural: unitPlural.flatMap { $0.isEmpty ? nil : $0 } ?? ServingUnit.pluralize(unit),
+                               grams: grams / count)
+        }
+    }
+
+    /// One food on the plate, with its own per-100 g profile, so it can be resized and logged on its own.
+    struct Part {
+        let item: Item
+        let match: FoodSearchResult?
+        /// Per 100 g of this food alone: the USDA match, or the model's macros when there's no trustworthy match.
+        let food: FoodSearchResult
     }
 
     /// What the scan card shows and logs.
@@ -33,6 +53,8 @@ enum PhotoMeal {
         let items: [Item]
         /// How many items got their nutrients from USDA (the rest use the model's macros only).
         let matched: Int
+        /// Each food separately (the scan card lets each be resized, and logs each as its own meal entry).
+        var parts: [Part] = []
     }
 
     // The prompt and the model call live on the server (supabase/functions/ai, SCAN_SYSTEM): the app never
@@ -149,6 +171,7 @@ enum PhotoMeal {
         }
         let parts = Array(zip(items, matches)).map { (item: $0.0, match: $0.1) }
         return Result(food: combine(parts), grams: items.reduce(0) { $0 + $1.grams }, items: items,
-                      matched: matches.compactMap { $0 }.count)
+                      matched: matches.compactMap { $0 }.count,
+                      parts: parts.map { Part(item: $0.item, match: $0.match, food: combine([$0])) })
     }
 }

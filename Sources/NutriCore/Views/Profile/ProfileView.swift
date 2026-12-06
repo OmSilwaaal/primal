@@ -1048,6 +1048,7 @@ struct MealDetailSheet: View {
     let meal: MealEntry
     let goals: NutrientGoals
     @Environment(\.dismiss) private var dismiss
+    @State private var editing = false
 
     var body: some View {
         let nutrients = (buildNutrientList(from: [meal], goals: goals) + buildRawList(from: [meal], isMale: true))
@@ -1060,7 +1061,7 @@ struct MealDetailSheet: View {
                         Text(meal.foodName).font(.ui(size: 22, weight: .bold)).foregroundColor(.white)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
-                        Text("\(MealSlot.name(for: meal.date)) · \(meal.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())) · \(Int(meal.servingSize)) g")
+                        Text("\(MealSlot.name(for: meal.date)) · \(meal.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())) · \(meal.amountText)")
                             .font(.ui(size: 13)).foregroundColor(.white.opacity(0.7))
                         if !meal.source.isEmpty {
                             Text("Data: \(meal.source)").font(.mono(11, .semibold)).tracking(0.6).textCase(.uppercase)
@@ -1079,6 +1080,11 @@ struct MealDetailSheet: View {
                         if meal.isOrganMeat { tag("Organ meat") }
                     }
                 }
+
+                Button { editing = true } label: { Label("Edit portion", systemImage: "slider.horizontal.3") }
+                    .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 36))
+                    .fixedSize()
+                    .sheet(isPresented: $editing) { MealEditSheet(meal: meal) }
 
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text(Int(meal.calories).formatted()).font(.display(44)).foregroundColor(.white)

@@ -7,6 +7,8 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     
     @Published var location: CLLocation?
     @Published var authorizationStatus: CLAuthorizationStatus
+    /// Set when no fix could be found (no signal, Location Services off); cleared by the next fix.
+    @Published private(set) var failed = false
     
     /// Continuous: keeps updating while authorized (map, sun). One-shot: a single coarse fix, enough for
     /// weather, so the GPS isn't kept running while Home is on screen.
@@ -46,9 +48,11 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         self.location = locations.last
+        if failed { failed = false }
     }
     
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         print("Location Manager failed with error: \(error.localizedDescription)")
+        if location == nil { failed = true }   // keep showing the last good place if there is one
     }
 }

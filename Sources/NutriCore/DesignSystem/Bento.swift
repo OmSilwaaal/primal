@@ -180,6 +180,8 @@ enum LineArt: String {
     // The Data cards' drawings.
     case wheat = "lines-wheat", citrus = "lines-citrus", mountain = "lines-mountain", seasonalSprig = "lines-sprig-seasonal",
          rawCut = "lines-raw-cut"
+    // The map's places.
+    case barn = "lines-barn", cleaver = "lines-cleaver", market = "lines-market"
 
     struct Placement {
         var alignment: Alignment

@@ -15,6 +15,8 @@ struct FoodSearchResult: Decodable, Identifiable {
     let gtinUpc: String?
     let servingSize: Double?
     let servingSizeUnit: String?
+    /// A packaged food's label serving in words: "1 BAR", "2 TBSP".
+    var householdServingFullText: String? = nil
     let foodNutrients: [FoodNutrientItem]
 
     var id: Int { fdcId }
@@ -34,6 +36,7 @@ struct FoodSearchResult: Decodable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case fdcId, description, dataType, brandOwner, gtinUpc, servingSize, servingSizeUnit, foodNutrients
+        case householdServingFullText
     }
 
     init(from decoder: Decoder) throws {
@@ -45,6 +48,7 @@ struct FoodSearchResult: Decodable, Identifiable {
         gtinUpc = try? c.decode(String.self, forKey: .gtinUpc)
         servingSize = try? c.decode(Double.self, forKey: .servingSize)
         servingSizeUnit = try? c.decode(String.self, forKey: .servingSizeUnit)
+        householdServingFullText = try? c.decode(String.self, forKey: .householdServingFullText)
         foodNutrients = (try? c.decode([FoodNutrientItem].self, forKey: .foodNutrients)) ?? []
     }
 
@@ -88,6 +92,36 @@ struct FoodSearchResult: Decodable, Identifiable {
     var subtitle: String {
         let parts = [brandOwner, dataType].compactMap { $0 }.filter { !$0.isEmpty }
         return parts.joined(separator: " · ")
+    }
+
+    /// USDA reference foods have household units to look up (`USDAService.portions`); packaged foods carry their
+    /// label's instead.
+    var hasUSDAPortions: Bool {
+        fdcId > 0 && ["SR Legacy", "Foundation", "Survey (FNDDS)"].contains(dataType ?? "")
+    }
+
+    /// A packaged food's label unit: "1 BAR" with a 45 g serving → one bar = 45 g. Nil for weights ("1 ONZ") or
+    /// when the serving isn't in grams.
+    var householdUnit: ServingUnit? {
+        guard let full = householdServingFullText?.lowercased(),
+              let size = servingSize, size > 0,
+              ["g", "grm", "gram", "grams"].contains(servingSizeUnit?.lowercased() ?? "") else { return nil }
+        // "2 pieces (30 g)" → "2 pieces"; "1 1/2 cup" → 1.5 "cup".
+        let text = full.replacingOccurrences(of: #"\([^)]*\)"#, with: "", options: .regularExpression)
+        var tokens = text.split(separator: " ").map(String.init)
+        func number(_ t: String) -> Double? {
+            let f = t.split(separator: "/").compactMap { Double($0) }
+            if f.count == 2 { return f[1] > 0 ? f[0] / f[1] : nil }
+            return t.contains("/") ? nil : Double(t)
+        }
+        var n = 0.0
+        while let first = tokens.first, let value = number(first) { n += value; tokens.removeFirst() }
+        guard n > 0 else { return nil }
+        let words = tokens.joined(separator: " ")
+        guard !words.isEmpty, !["g", "grm", "gram", "grams", "oz", "onz", "ounce", "ounces", "ml", "mlt"].contains(words)
+        else { return nil }
+        let singular = n > 1 && words.hasSuffix("s") && !words.hasSuffix("ss") ? String(words.dropLast()) : words
+        return ServingUnit(name: singular, plural: ServingUnit.pluralize(singular), grams: size / n)
     }
 
     /// Sensible starting portion: the label serving for branded foods, otherwise 100 g.

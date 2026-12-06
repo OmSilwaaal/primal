@@ -1,4 +1,5 @@
 // POST { query, dataTypes, pageSize } -> USDA FoodData Central's search response ({ foods: [...] , ... })
+// POST { fdcId }                       -> { portions: [{ name, plural, grams }] } (household units: "medium", 118)
 // Errors: { error: code, message } with 400 invalid | 401 unauthorized | 413 too_large | 429 slow_down / quota |
 //         503 busy | 502 error
 //
@@ -6,7 +7,9 @@
 // anonymous account) -> schema -> rate limits (one transaction) -> USDA, with the key in a header, never the URL.
 
 import { admin, ipHash, requireUser } from "../_shared/supabase.ts";
-import { FoodSearchRequest, foodBuckets, MAX_FOOD_BODY_BYTES, usdaSearchURL } from "../_shared/food_rules.ts";
+import {
+  FoodSearchRequest, foodBuckets, MAX_FOOD_BODY_BYTES, PortionsRequest, portionsFrom, USDA_SEARCH_URL, usdaSearchBody,
+} from "../_shared/food_rules.ts";
 
 // A native app calls this, not a browser: no CORS headers.
 const json = (body: unknown, status = 200) =>
@@ -26,11 +29,14 @@ Deno.serve(async (req) => {
   const user = await requireUser(req);
   if (!user) return fail(401, "unauthorized", "Sign in to search foods.");
 
-  let body: FoodSearchRequest;
+  let body: FoodSearchRequest | PortionsRequest;
   try {
-    const parsed = FoodSearchRequest.safeParse(JSON.parse(raw));
-    if (!parsed.success) return fail(400, "invalid", "That search isn't valid.");
-    body = parsed.data;
+    const input = JSON.parse(raw);
+    const search = FoodSearchRequest.safeParse(input);
+    const portions = PortionsRequest.safeParse(input);
+    if (search.success) body = search.data;
+    else if (portions.success) body = portions.data;
+    else return fail(400, "invalid", "That search isn't valid.");
   } catch {
     return fail(400, "invalid", "That search isn't valid.");
   }
@@ -47,10 +53,23 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const usda = await fetch(usdaSearchURL(body), {
-      headers: { "X-Api-Key": key, "Accept": "application/json" },
-      signal: AbortSignal.timeout(10_000),
-    });
+    const ask = () => "fdcId" in body
+      ? fetch(`https://api.nal.usda.gov/fdc/v1/food/${body.fdcId}`, {
+        headers: { "X-Api-Key": key, "Accept": "application/json" },
+        signal: AbortSignal.timeout(8_000),
+      })
+      : fetch(USDA_SEARCH_URL, {
+        method: "POST",
+        headers: { "X-Api-Key": key, "Accept": "application/json", "Content-Type": "application/json" },
+        body: usdaSearchBody(body),
+        signal: AbortSignal.timeout(8_000),
+      });
+    // One retry for USDA's own hiccups (its servers sometimes answer a valid request with 400 or 5xx).
+    let usda = await ask().catch(() => null);
+    if (!usda || usda.status === 400 || usda.status >= 500) {
+      await usda?.body?.cancel();
+      usda = await ask();
+    }
     if (!usda.ok) {
       // USDA's own failures shouldn't use up anyone's allowance.
       await admin.rpc("ai_give_back", take);
@@ -58,6 +77,7 @@ Deno.serve(async (req) => {
         ? fail(503, "busy", "Food search is busy right now. Try again shortly.")
         : fail(502, "error", "Food search didn't respond. Try again.");
     }
+    if ("fdcId" in body) return json({ portions: portionsFrom(await usda.json()) });
     return new Response(usda.body, { status: 200, headers: { "Content-Type": "application/json" } });
   } catch {
     await admin.rpc("ai_give_back", take);

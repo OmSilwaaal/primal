@@ -109,13 +109,16 @@ struct OnboardingView: View {
 
     @ViewBuilder
     private var providerButtons: some View {
-        // TEMP: Sign in with Apple hidden while the entitlement is off (see project.yml). Uncomment to restore.
-        // Button { Task { await authManager.signInWithApple() } } label: {
-        //     AuthButtonLabel(title: "Continue with Apple") {
-        //         Image(systemName: "applelogo").font(.ui(size: 19, weight: .medium))
-        //     }
-        // }
-        // .buttonStyle(CapsuleAuthButtonStyle(filled: true))
+        // Apple first: required alongside Google (App Store guideline 4.8), and the quickest for iPhone owners.
+        // Built only with APPLE_SIGN_IN, which goes on with the capability in project.yml (needs a paid team).
+        #if APPLE_SIGN_IN
+        Button { Task { await authManager.signInWithApple() } } label: {
+            AuthButtonLabel(title: "Continue with Apple") {
+                Image(systemName: "applelogo").font(.ui(size: 19, weight: .medium))
+            }
+        }
+        .buttonStyle(CapsuleAuthButtonStyle(filled: true))
+        #endif
 
         Button { Task { await authManager.signInWithGoogle() } } label: {
             AuthButtonLabel(title: "Continue with Google") {

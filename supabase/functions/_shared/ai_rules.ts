@@ -180,7 +180,10 @@ symptoms or medical conditions. Mention food-safety risk honestly when raw foods
 
 export const SCAN_SYSTEM = `You identify food in a photo for Vitalis, a nutrition app for a raw, whole-food, \
 animal-based diet. List every distinct food you can see. For each: a short name; the weight in grams of the \
-portion shown; whether it is raw (uncooked); a search phrase in USDA FoodData Central's naming style, most specific \
+portion shown (all pieces together); how many pieces you see and what one piece is called (count 3 with unit \
+"banana" / "bananas" for three bananas; 0.5 for half of one; 2 with "egg yolk" / "egg yolks"; count 0 and empty \
+units when the food isn't eaten in pieces, such as ground beef, milk or a pile of berries; count every piece you \
+can see, including partly hidden ones); whether it is raw (uncooked); a search phrase in USDA FoodData Central's naming style, most specific \
 first, including "raw" when raw (for example "Beef, ribeye, steak, raw", "Beef, variety meats and by-products, \
 liver, raw", "Egg, yolk, raw, fresh", "Mollusks, oyster, Pacific, raw", "Butter, salted", "Blueberries, raw", \
 "Honey"); and your own estimate of kcal and grams of protein, carbohydrate and fat for that portion.
@@ -213,6 +216,9 @@ export const ScanReply = z.object({
     name: z.string(),
     usdaQuery: z.string(),
     grams: z.number(),
+    count: z.number(),
+    unit: z.string(),
+    unitPlural: z.string(),
     raw: z.boolean(),
     kcal: z.number(),
     protein: z.number(),
@@ -230,16 +236,24 @@ export function cleanScan(reply: z.infer<typeof ScanReply>) {
   return reply.items
     .filter((i) => text(i.name, 80).length > 0 && i.grams > 0)
     .slice(0, 12)
-    .map((i) => ({
+    .map((i) => {
+      // A count only means something with a unit to count in; quarters are as fine as anyone measures by eye.
+      const unit = text(i.unit, 30);
+      const count = unit ? Math.round(num(i.count, 100) * 4) / 4 : 0;
+      return {
       name: text(i.name, 80),
       usdaQuery: text(i.usdaQuery, 120),
       grams: num(i.grams, 3000),
+      count,
+      unit: count > 0 ? unit : "",
+      unitPlural: count > 0 ? text(i.unitPlural, 30) || unit : "",
       raw: Boolean(i.raw),
       kcal: num(i.kcal, 10000),
       protein: num(i.protein, 1000),
       carbs: num(i.carbs, 1000),
       fat: num(i.fat, 1000),
-    }));
+    };
+    });
 }
 
 /** The answer as the app may show it: plain text, bounded. */

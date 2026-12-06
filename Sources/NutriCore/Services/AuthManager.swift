@@ -84,6 +84,11 @@ class AuthManager: ObservableObject {
             _ = try await supabase.auth.signInWithIdToken(
                 credentials: .init(provider: .apple, idToken: idToken, nonce: nonce)
             )
+            // Apple gives the name only the first time, and not in the token: keep it on the account, where the
+            // profile reads it ("full_name"), so the person is never asked for it again.
+            if let name = appleSignInManager.fullName {
+                _ = try? await supabase.auth.update(user: UserAttributes(data: ["full_name": .string(name)]))
+            }
             
             print("Successfully signed in with Apple via native sheet.")
         } catch let error as ASAuthorizationError where error.code == .canceled {

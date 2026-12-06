@@ -66,6 +66,16 @@ final class USDAService: ObservableObject {
         }
     }
 
+    /// A food's household units from USDA ("medium" banana = 118 g, "large" egg = 50 g), through the same function.
+    /// Empty when USDA lists none (most raw cuts), or when it can't be reached: grams and ounces always work.
+    nonisolated static func portions(fdcId: Int) async -> [ServingUnit] {
+        guard fdcId > 0, await AuthManager.shared.ensureSession() else { return [] }
+        struct Reply: Decodable { let portions: [ServingUnit] }
+        let reply: Reply? = try? await supabase.functions.invoke(
+            "food-search", options: FunctionInvokeOptions(body: ["fdcId": fdcId]))
+        return reply?.portions ?? []
+    }
+
     private struct SearchBody: Encodable { let query: String; let dataTypes: [String]; let pageSize: Int }
     private struct ErrorBody: Decodable { let message: String }
     struct SearchError: LocalizedError { let message: String; var errorDescription: String? { message } }

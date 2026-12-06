@@ -12,8 +12,22 @@ enum MealLogger {
             print("Failed to save meal: \(error)")
         }
         SocialService.shared.publish(entry)
-        HealthKitManager.shared.saveDietaryEnergy(calories: entry.calories, date: entry.date, mealID: entry.id)
-        HealthKitManager.shared.saveDietaryProtein(grams: entry.protein, date: entry.date, mealID: entry.id)
+        HealthKitManager.shared.saveMealSamples(forMeal: entry.id, calories: entry.calories, protein: entry.protein,
+                                                date: entry.date)
+    }
+
+    /// A new portion for a logged meal: every nutrient rescales, and Apple Health and shared feeds follow.
+    static func update(_ entry: MealEntry, grams: Double, unit: ServingUnit, in context: ModelContext) {
+        entry.resize(to: grams)
+        entry.unit = unit
+        do {
+            try context.save()
+        } catch {
+            print("Failed to save meal: \(error)")
+        }
+        SocialService.shared.publish(entry)   // an upsert: the shared copy takes the new numbers
+        HealthKitManager.shared.replaceDietarySamples(forMeal: entry.id, calories: entry.calories,
+                                                      protein: entry.protein, date: entry.date)
     }
 
     static func delete(_ entry: MealEntry, in context: ModelContext) {

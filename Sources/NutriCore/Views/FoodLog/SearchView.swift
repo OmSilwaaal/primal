@@ -12,6 +12,9 @@ struct SearchView: View {
     @State private var query: String = ""
     @State private var selectedFood: FoodSearchResult? = nil
     @State private var servingSize: Double = 100.0
+    @State private var unit: ServingUnit = .gram
+    @State private var units: [ServingUnit] = ServingUnit.options([])
+    @State private var portionsTask: Task<Void, Never>?
     @FocusState private var isSearchFocused: Bool
 
     var body: some View {
@@ -44,9 +47,12 @@ struct SearchView: View {
 
             if let food = selectedFood {
                 QuickLogSheet(title: food.brandOwner ?? "Per serving", foodName: food.description, per100g: .init(food),
-                              servingSize: $servingSize,
+                              servingSize: $servingSize, unit: $unit, units: units, secondaryTitle: "Cancel",
                               onLog: { log(food) },
-                              onCancel: { withAnimation(.easeOut(duration: 0.2)) { selectedFood = nil } })
+                              onCancel: {
+                                  portionsTask?.cancel()
+                                  withAnimation(.easeOut(duration: 0.2)) { selectedFood = nil }
+                              })
             }
         }
         .onAppear { isSearchFocused = true }
@@ -96,7 +102,7 @@ struct SearchView: View {
                 ForEach(Array(usdaService.results.enumerated()), id: \.element.id) { i, food in
                     SearchResultRow(food: food) {
                         isSearchFocused = false
-                        servingSize = food.defaultServingGrams
+                        select(food)
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selectedFood = food }
                     }
                     .overlay(alignment: .top) {
@@ -108,10 +114,34 @@ struct SearchView: View {
         }
     }
 
+    /// Opens the card on the label serving (packaged foods) or 100 g, then fetches the food's household units from
+    /// USDA and, if the amount hasn't been touched yet, switches to a natural one ("1 medium" banana, "1 large" egg).
+    private func select(_ food: FoodSearchResult) {
+        portionsTask?.cancel()
+        let label = food.householdUnit
+        servingSize = food.defaultServingGrams
+        unit = label ?? .gram
+        units = ServingUnit.options([label].compactMap { $0 })
+        guard food.hasUSDAPortions else { return }
+        let opening = servingSize
+        portionsTask = Task {
+            let portions = await USDAService.portions(fdcId: food.fdcId)
+            guard !Task.isCancelled, selectedFood?.fdcId == food.fdcId, !portions.isEmpty else { return }
+            units = ServingUnit.options([label].compactMap { $0 } + portions)
+            if unit.isGram, servingSize == opening, let natural = ServingUnit.preferred(in: portions) {
+                withAnimation(.smooth) {
+                    unit = natural
+                    servingSize = natural.grams
+                }
+            }
+        }
+    }
+
     private func log(_ food: FoodSearchResult) {
         let entry = MealEntry(from: food, servingSize: servingSize)
+        entry.unit = unit
         MealLogger.log(entry, in: modelContext)
-        ToastCenter.shared.show(QuickLogCard.loggedMessage(food.description, grams: servingSize), branded: true)
+        ToastCenter.shared.show(QuickLogCard.loggedMessage(food.description, amount: entry.amountText), branded: true)
         selectedFood = nil
         close()
     }

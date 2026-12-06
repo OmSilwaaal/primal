@@ -10,6 +10,11 @@ final class MealEntry {
     var fdcId: Int = 0
     var servingSize: Double = 100.0  // grams
     var source: String = ""          // "USDA" | "Open Food Facts" | "AI estimate"
+    // The unit the portion was given in ("3 bananas", "2 large"): shown on the meal and offered when it's edited.
+    // Empty means grams. `servingSize` stays the amount in grams either way.
+    var unitName: String = ""
+    var unitPlural: String = ""
+    var unitGrams: Double = 0
 
     // ── Macros ──────────────────────────────────────────────────────────────
     var calories: Double = 0
@@ -124,6 +129,43 @@ final class MealEntry {
         vitaminK2 = result.nutrient(1183) * f
         omega3 = (result.nutrient(1404) + result.nutrient(1278) + result.nutrient(1272) + result.nutrient(1280)) * f
         omega6 = (result.nutrient(1316) + result.nutrient(1313)) * f
+    }
+}
+
+// MARK: - Portion
+
+extension MealEntry {
+    /// The unit the portion was logged in (grams when none was chosen).
+    var unit: ServingUnit {
+        get {
+            guard unitGrams > 0, !unitName.isEmpty else { return .gram }
+            return ServingUnit(name: unitName, plural: unitPlural.isEmpty ? unitName : unitPlural, grams: unitGrams)
+        }
+        set {
+            unitName = newValue.isGram ? "" : newValue.name
+            unitPlural = newValue.isGram ? "" : newValue.plural
+            unitGrams = newValue.isGram ? 0 : newValue.grams
+        }
+    }
+
+    /// "3 bananas", "250 g".
+    var amountText: String { unit.describe(grams: servingSize) }
+
+    /// Everything that grows with the portion: energy, macros, every vitamin and mineral, water and cost.
+    static let scaledFields: [ReferenceWritableKeyPath<MealEntry, Double>] = [
+        \.calories, \.protein, \.carbohydrates, \.totalFat, \.fiber, \.sugar, \.saturatedFat, \.cholesterol, \.sodium,
+        \.water, \.vitaminA, \.vitaminC, \.vitaminD, \.vitaminE, \.vitaminK, \.thiamin, \.riboflavin, \.niacin,
+        \.vitaminB6, \.folate, \.vitaminB12, \.calcium, \.iron, \.magnesium, \.phosphorus, \.potassium, \.zinc,
+        \.selenium, \.copper, \.manganese, \.choline, \.iodine, \.vitaminK2, \.hemeIron, \.omega3, \.omega6,
+        \.purines, \.costUSD,
+    ]
+
+    /// Changes the portion to `grams`, scaling every nutrient with it (all are per-portion, linear in weight).
+    func resize(to grams: Double) {
+        guard grams > 0, servingSize > 0 else { return }
+        let f = grams / servingSize
+        for field in Self.scaledFields { self[keyPath: field] *= f }
+        servingSize = grams
     }
 }
 

@@ -105,39 +105,69 @@ class HealthKitManager: ObservableObject {
         mealID.map { [mealIDKey: $0.uuidString] }
     }
 
-    /// Removes the energy and protein samples saved for a meal (when it's deleted or edited).
-    func deleteDietarySamples(forMeal mealID: UUID) {
-        guard isAuthorized else { return }
+    /// Each meal's Health changes run one after another (an edit's delete-then-write, a later edit, a removal), so a
+    /// quick second edit can't double-count and a removal right after an edit can't leave the edit's samples behind.
+    private var mealChains: [UUID: Task<Void, Never>] = [:]
+
+    private func chain(_ mealID: UUID, _ work: @escaping @MainActor () async -> Void) {
+        let previous = mealChains[mealID]
+        let task = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+        mealChains[mealID] = task
+        Task { @MainActor [weak self] in
+            await task.value
+            if self?.mealChains[mealID] == task { self?.mealChains[mealID] = nil }
+        }
+    }
+
+    private func removeSamples(forMeal mealID: UUID) async {
         let predicate = HKQuery.predicateForObjects(withMetadataKey: Self.mealIDKey, allowedValues: [mealID.uuidString])
         for id in [HKQuantityTypeIdentifier.dietaryEnergyConsumed, .dietaryProtein] {
             guard let type = HKObjectType.quantityType(forIdentifier: id),
                   healthStore.authorizationStatus(for: type) == .sharingAuthorized else { continue }
-            healthStore.deleteObjects(of: type, predicate: predicate) { _, _, error in
-                if let error { print("Error removing \(id.rawValue) from HealthKit: \(error)") }
-            }
+            do { _ = try await healthStore.deleteObjects(of: type, predicate: predicate) }
+            catch { print("Error removing \(id.rawValue) from HealthKit: \(error)") }
         }
     }
 
-    func saveDietaryEnergy(calories: Double, date: Date = Date(), mealID: UUID? = nil) {
-        guard isAuthorized, calories > 0, let energyType = HKObjectType.quantityType(forIdentifier: .dietaryEnergyConsumed),
-              healthStore.authorizationStatus(for: energyType) == .sharingAuthorized else { return }
-        let quantity = HKQuantity(unit: HKUnit.kilocalorie(), doubleValue: calories)
-        let sample = HKQuantitySample(type: energyType, quantity: quantity, start: date, end: date, metadata: Self.metadata(mealID))
-        healthStore.save(sample) { _, error in
-            if let error = error { print("Error saving calories to HealthKit: \(error)") }
+    /// Removes the energy and protein samples saved for a meal (when it's deleted).
+    func deleteDietarySamples(forMeal mealID: UUID) {
+        guard isAuthorized else { return }
+        chain(mealID) { [weak self] in await self?.removeSamples(forMeal: mealID) }
+    }
+
+    /// An edited meal: its old samples are removed first and the new ones written after, so the removal (which
+    /// matches on the meal's id) can never catch the new ones.
+    func replaceDietarySamples(forMeal mealID: UUID, calories: Double, protein: Double, date: Date) {
+        guard isAuthorized else { return }
+        chain(mealID) { [weak self] in
+            guard let self else { return }
+            await removeSamples(forMeal: mealID)
+            await saveSample(.dietaryEnergyConsumed, HKQuantity(unit: .kilocalorie(), doubleValue: calories), date, mealID)
+            await saveSample(.dietaryProtein, HKQuantity(unit: .gram(), doubleValue: protein), date, mealID)
         }
     }
-    
-    func saveDietaryProtein(grams: Double, date: Date = Date(), mealID: UUID? = nil) {
-        guard isAuthorized, grams > 0, let proteinType = HKObjectType.quantityType(forIdentifier: .dietaryProtein),
-              healthStore.authorizationStatus(for: proteinType) == .sharingAuthorized else { return }
-        let quantity = HKQuantity(unit: HKUnit.gram(), doubleValue: grams)
-        let sample = HKQuantitySample(type: proteinType, quantity: quantity, start: date, end: date, metadata: Self.metadata(mealID))
-        healthStore.save(sample) { _, error in
-            if let error = error { print("Error saving protein to HealthKit: \(error)") }
+
+    /// A newly logged meal's energy and protein, in the meal's chain (so removing it right away removes these too).
+    func saveMealSamples(forMeal mealID: UUID, calories: Double, protein: Double, date: Date) {
+        guard isAuthorized else { return }
+        chain(mealID) { [weak self] in
+            await self?.saveSample(.dietaryEnergyConsumed, HKQuantity(unit: .kilocalorie(), doubleValue: calories), date, mealID)
+            await self?.saveSample(.dietaryProtein, HKQuantity(unit: .gram(), doubleValue: protein), date, mealID)
         }
     }
-    
+
+    /// Waits for the write to land, so the next change in the meal's chain sees it.
+    private func saveSample(_ id: HKQuantityTypeIdentifier, _ quantity: HKQuantity, _ date: Date, _ mealID: UUID) async {
+        guard let type = HKObjectType.quantityType(forIdentifier: id), quantity.doubleValue(for: id == .dietaryProtein ? .gram() : .kilocalorie()) > 0,
+              healthStore.authorizationStatus(for: type) == .sharingAuthorized else { return }
+        let sample = HKQuantitySample(type: type, quantity: quantity, start: date, end: date, metadata: Self.metadata(mealID))
+        do { try await healthStore.save(sample) }
+        catch { print("Error saving \(id.rawValue) to HealthKit: \(error)") }
+    }
+
     func saveDietaryWater(ounces: Double, date: Date = Date()) {
         guard isAuthorized, ounces > 0, let waterType = HKObjectType.quantityType(forIdentifier: .dietaryWater),
               healthStore.authorizationStatus(for: waterType) == .sharingAuthorized else { return }

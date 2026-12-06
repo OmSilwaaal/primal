@@ -28,7 +28,9 @@ final class AIService: ObservableObject {
             let jpeg = try await Task.detached(priority: .userInitiated) { try Self.prepare(imageData) }.value
             let reply = try await VitalisAI.scan(jpeg: jpeg)
             scansLeftToday = reply.remaining
-            result = await PhotoMeal.resolve(reply.items)
+            let meal = await PhotoMeal.resolve(reply.items)
+            if meal.parts.isEmpty { errorMessage = "No food recognised. Try again with the plate centred." }
+            else { result = meal }
         } catch let failure as VitalisAI.Failure {
             errorMessage = failure.message
             if failure.code == "quota" { scansLeftToday = 0; limitReached = !SubscriptionManager.shared.isSubscribed }

@@ -19,6 +19,7 @@ struct DashboardView: View {
     var onSearch: () -> Void = {}
     @State private var pushed: SecondaryScreen?
     @State private var showWater = false
+    @State private var editingMeal: MealEntry?
     @State private var showSun = false
     /// Bumped after adding water / time outside, to play the tile's drawing animation.
     @State private var waterRipple = 0
@@ -163,7 +164,7 @@ struct DashboardView: View {
                         .accessibilityHint(isToday ? "Adds time outside" : "")
                     }
 
-                    MealsTile(meals: dayMeals, readOnly: !isToday, onAdd: onSearch) { meal in
+                    MealsTile(meals: dayMeals, readOnly: !isToday, onAdd: onSearch, onEdit: { editingMeal = $0 }) { meal in
                         Haptics.success()
                         let name = meal.foodName.components(separatedBy: ",").first ?? meal.foodName
                         withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { MealLogger.delete(meal, in: modelContext) }
@@ -181,6 +182,7 @@ struct DashboardView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Home") // names the back button on pushed screens
             .navigationDestination(item: $pushed) { $0.destination }
+            .sheet(item: $editingMeal) { MealEditSheet(meal: $0) }
             .sheet(isPresented: $showWater) {
                 WaterSheet(drinksMl: drinksMl, foodMl: foodWaterMl) { ml in
                     guard let hydration = todaysHydration else { return }
@@ -922,12 +924,13 @@ struct LineRuler: View {
 
 // MARK: - Meals
 
-/// The day's meals, newest first: meal (by time of day), food, kcal. Long-press to remove (confirmed first, since it
-/// also leaves Apple Health and friends' feeds). Past days are view-only.
+/// The day's meals, newest first: meal (by time of day) and portion, food, kcal. Tap to change the portion (any day);
+/// long-press to remove (confirmed first, since it also leaves Apple Health and friends' feeds) — today only.
 private struct MealsTile: View {
     let meals: [MealEntry]
     let readOnly: Bool
     let onAdd: () -> Void
+    let onEdit: (MealEntry) -> Void
     let onDelete: (MealEntry) -> Void
     @State private var pendingDelete: MealEntry?
 
@@ -956,6 +959,7 @@ private struct MealsTile: View {
                             if i > 0 { Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1) }
                         }
                         .contextMenu {
+                            Button { onEdit(meal) } label: { Label("Edit portion", systemImage: "slider.horizontal.3") }
                             if !readOnly {
                                 Button(role: .destructive) { pendingDelete = meal } label: { Label("Remove", systemImage: "trash") }
                             }
@@ -978,9 +982,11 @@ private struct MealsTile: View {
     }
 
     private func row(_ meal: MealEntry) -> some View {
+        Button { onEdit(meal) } label: {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(MealSlot.name(for: meal.date)).font(.ui(size: 12, weight: .medium)).foregroundColor(Mono.label)
+                Text("\(MealSlot.name(for: meal.date)) · \(meal.amountText)").font(.ui(size: 12, weight: .medium))
+                    .foregroundColor(Mono.label).lineLimit(1)
                 Text(meal.foodName.components(separatedBy: ",").first?.capitalized ?? meal.foodName)
                     .font(.bentoBody).foregroundColor(Mono.text).lineLimit(1)
             }
@@ -992,7 +998,9 @@ private struct MealsTile: View {
         }
         .padding(.vertical, 11)
         .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(readOnly ? "" : "Touch and hold to remove")
+        .accessibilityHint(readOnly ? "Opens the portion" : "Opens the portion. Touch and hold to remove")
     }
 }

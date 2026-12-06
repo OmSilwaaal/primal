@@ -15,6 +15,7 @@ struct CameraView: View {
 
     @State private var selectedMode = "Image"
     @State private var servingSize: Double = 100.0
+    @State private var unit: ServingUnit = .gram
     @State private var currentZoomFactor: CGFloat = 1.0
     /// Bumped when a barcode or photo locks on; flashes the ᛉ in the frame.
     @State private var lockFlash = 0
@@ -87,9 +88,7 @@ struct CameraView: View {
         }
         .onChange(of: barcodeService.state.foodServing) { _, grams in
             if let grams { servingSize = grams }
-        }
-        .onChange(of: aiService.result?.grams) { _, grams in
-            if let grams { servingSize = grams.rounded() }
+            unit = barcodeService.state.foundFood?.householdUnit ?? .gram
         }
         .onChange(of: selectedMode) { _, mode in
             resetBarcode()
@@ -181,44 +180,52 @@ struct CameraView: View {
     private var quickLogSheet: some View {
         if selectedMode == "Barcode", case .found(let food) = barcodeService.state {
             QuickLogSheet(title: food.subtitle.isEmpty ? "Scanned" : "Scanned · \(food.subtitle)", foodName: food.description,
-                          per100g: .init(food), servingSize: $servingSize,
-                          onLog: { log(MealEntry(from: food, servingSize: servingSize)); resetBarcode() },
+                          per100g: .init(food), servingSize: $servingSize, unit: $unit,
+                          units: ServingUnit.options([food.householdUnit].compactMap { $0 }),
+                          onLog: {
+                              let entry = MealEntry(from: food, servingSize: servingSize)
+                              entry.unit = unit
+                              log([entry])
+                              resetBarcode()
+                          },
                           onCancel: { resetBarcode() })
         } else if let meal = aiService.result {
-            // Say how much of it is real USDA data, so an estimate never passes for a measurement.
-            let detail = meal.matched == meal.items.count ? "matched to USDA" : "\(meal.matched) of \(meal.items.count) matched to USDA"
-            QuickLogSheet(title: "Detected · \(detail)",
-                          foodName: meal.items.map { "\($0.name) \(Int($0.grams.rounded())) g" }.joined(separator: " · "),
-                          per100g: .init(meal.food), servingSize: $servingSize,
-                          onLog: { log(MealEntry(from: meal.food, servingSize: servingSize)); resetAI() },
-                          onCancel: { resetAI() })
+            PhotoMealSheet(meal: meal, onLog: { entries in log(entries); resetAI() }, onCancel: { resetAI() })
         }
     }
 
     // MARK: - Actions
 
-    private func log(_ entry: MealEntry) {
-        MealLogger.log(entry, in: modelContext)
-        ToastCenter.shared.show(QuickLogCard.loggedMessage(entry.foodName, grams: entry.servingSize), branded: true)
+    private func log(_ entries: [MealEntry]) {
+        for entry in entries { MealLogger.log(entry, in: modelContext) }
+        guard let first = entries.first else { return }
+        let message = entries.count == 1
+            ? QuickLogCard.loggedMessage(first.foodName, amount: first.amountText)
+            : "Logged — " + entries.map { // "3 bananas, Ribeye steak"
+                $0.unit.isWeight ? ($0.foodName.components(separatedBy: ",").first ?? $0.foodName) : $0.amountText
+            }.joined(separator: ", ")
+        ToastCenter.shared.show(message, branded: true)
     }
 
     private func resetBarcode() {
         cameraManager.resetBarcode()
         barcodeService.reset()
         servingSize = 100.0
+        unit = .gram
     }
 
     private func resetAI() {
         cameraManager.capturedPhotoData = nil
         aiService.clearResult()
-        servingSize = 100.0
     }
 }
 
 private extension BarcodeLookupService.State {
     /// The default portion for a found product, so the card opens on the label serving.
-    var foodServing: Double? {
-        if case .found(let food) = self { return food.defaultServingGrams }
+    var foodServing: Double? { foundFood?.defaultServingGrams }
+
+    var foundFood: FoodSearchResult? {
+        if case .found(let food) = self { return food }
         return nil
     }
 }
@@ -302,14 +309,30 @@ struct Per100g {
     init(_ food: FoodSearchResult) {
         kcal = food.caloriesPer100g; protein = food.proteinPer100g; carbs = food.carbsPer100g; fat = food.fatPer100g
     }
+
+    /// A logged meal's own numbers, per 100 g (every nutrient is linear in the portion).
+    init(_ meal: MealEntry) {
+        let k = meal.servingSize > 0 ? 100 / meal.servingSize : 0
+        kcal = meal.calories * k; protein = meal.protein * k; carbs = meal.carbohydrates * k; fat = meal.totalFat * k
+    }
 }
 
-/// Thick-glass card over a dimmed screen: what was found, energy and macros for the serving, a 25 g stepper.
+private struct CardGlass: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.glass(.thick, in: RoundedRectangle(cornerRadius: 30, style: .continuous)) } else { content }
+    }
+}
+
+/// Thick-glass card over a dimmed screen: what was found, energy and macros for the serving, the portion control.
 struct QuickLogSheet: View {
     let title: String
     let foodName: String
     let per100g: Per100g
     @Binding var servingSize: Double
+    @Binding var unit: ServingUnit
+    var units: [ServingUnit] = ServingUnit.options([])
+    var secondaryTitle = "Retake"
     let onLog: () -> Void
     let onCancel: () -> Void
 
@@ -320,7 +343,7 @@ struct QuickLogSheet: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Dismiss")
             QuickLogCard(title: title, foodName: foodName, per100g: per100g, servingSize: $servingSize,
-                         onLog: onLog, onCancel: onCancel)
+                         unit: $unit, units: units, secondaryTitle: secondaryTitle, onLog: onLog, onCancel: onCancel)
                 .padding(10)
         }
         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -333,6 +356,13 @@ struct QuickLogCard: View {
     let foodName: String
     let per100g: Per100g
     @Binding var servingSize: Double
+    @Binding var unit: ServingUnit
+    var units: [ServingUnit] = ServingUnit.options([])
+    var secondaryTitle = "Retake"
+    /// Nil: "Add to Lunch" (whichever meal it is now).
+    var primaryTitle: String? = nil
+    /// Inside a system sheet, which is already the glass panel: no second panel of its own.
+    var inSheet = false
     let onLog: () -> Void
     let onCancel: () -> Void
 
@@ -371,25 +401,14 @@ struct QuickLogCard: View {
                 macro("Fat", per100g.fat * k)
             }
 
-            HStack {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("Serving").font(.ui(size: 13, weight: .medium)).foregroundColor(Mono.label)
-                Spacer()
-                HStack(spacing: 4) {
-                    step("minus", "Less") { servingSize = max(25, servingSize - 25) }
-                    Text("\(Int(servingSize)) g").font(.ui(size: 16, weight: .semibold)).monospacedDigit()
-                        .foregroundColor(Mono.text)
-                        .contentTransition(.numericText())
-                        .frame(minWidth: 72)
-                    step("plus", "More") { servingSize = min(2000, servingSize + 25) }
-                }
-                .padding(4)
-                .glass(.clear, in: Capsule())
-                .animation(.smooth, value: Int(servingSize))
+                PortionControl(grams: $servingSize, unit: $unit, units: units)
             }
 
             HStack(spacing: 10) {
-                Button("Retake", action: onCancel).buttonStyle(.bentoSecondary)
-                Button("Add to \(MealSlot.name())") {
+                Button(secondaryTitle, action: onCancel).buttonStyle(.bentoSecondary)
+                Button(primaryTitle ?? "Add to \(MealSlot.name())") {
                     Haptics.success()
                     onLog()
                 }
@@ -397,7 +416,7 @@ struct QuickLogCard: View {
             }
         }
         .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 18)
-        .glass(.thick, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .modifier(CardGlass(on: !inSheet))
     }
 
     /// A small tile: the macro's name over its grams for this serving.
@@ -415,22 +434,9 @@ struct QuickLogCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func step(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button {
-            Haptics.selection()
-            action()
-        } label: {
-            Image(systemName: symbol).font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(Color.white.opacity(0.1)))
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.92))
-        .accessibilityLabel(label)
-    }
-
-    /// "LOGGED — RIBEYE STEAK 250 G"
-    static func loggedMessage(_ name: String, grams: Double) -> String {
-        "Logged — \(name.components(separatedBy: ",").first ?? name) \(Int(grams)) g"
+    /// "Logged — Bananas, 3 bananas"
+    static func loggedMessage(_ name: String, amount: String) -> String {
+        "Logged — \(name.components(separatedBy: ",").first ?? name), \(amount)"
     }
 }
 

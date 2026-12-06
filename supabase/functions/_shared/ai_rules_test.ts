@@ -98,15 +98,31 @@ Deno.test("request schema rejects extra fields and oversize logs", () => {
   assertFalse(AIRequest.safeParse({ action: "ask", question: "iron?", log: big }).success);
 });
 
+const none = { count: 0, unit: "", unitPlural: "" };
+
 Deno.test("scan replies are clamped to sane values", () => {
   const items = cleanScan({ items: [
-    { name: "Steak", usdaQuery: "Beef, raw", grams: 99999, raw: true, kcal: -5, protein: 40, carbs: 0, fat: 20 },
-    { name: "  ", usdaQuery: "", grams: 10, raw: false, kcal: 1, protein: 0, carbs: 0, fat: 0 },
-    ...Array.from({ length: 20 }, (_, i) => ({ name: `f${i}`, usdaQuery: "", grams: 1, raw: false, kcal: 1, protein: 0, carbs: 0, fat: 0 })),
+    { name: "Steak", usdaQuery: "Beef, raw", grams: 99999, ...none, raw: true, kcal: -5, protein: 40, carbs: 0, fat: 20 },
+    { name: "  ", usdaQuery: "", grams: 10, ...none, raw: false, kcal: 1, protein: 0, carbs: 0, fat: 0 },
+    ...Array.from({ length: 20 }, (_, i) => ({ name: `f${i}`, usdaQuery: "", grams: 1, ...none, raw: false, kcal: 1, protein: 0, carbs: 0, fat: 0 })),
   ] });
   assertEquals(items.length, 12);
   assertEquals(items[0].grams, 3000);
   assertEquals(items[0].kcal, 0);
+});
+
+Deno.test("scan counts: kept with their unit, rounded to quarters, dropped without one", () => {
+  const base = { usdaQuery: "", grams: 354, raw: true, kcal: 300, protein: 4, carbs: 80, fat: 1 };
+  const [bananas, half, noUnit, noPlural] = cleanScan({ items: [
+    { name: "Bananas", ...base, count: 3, unit: "banana", unitPlural: "bananas" },
+    { name: "Banana", ...base, count: 0.4, unit: "banana", unitPlural: "bananas" },
+    { name: "Ground beef", ...base, count: 2, unit: "", unitPlural: "" },
+    { name: "Egg", ...base, count: 2, unit: "egg", unitPlural: "" },
+  ] });
+  assertEquals([bananas.count, bananas.unit, bananas.unitPlural], [3, "banana", "bananas"]);
+  assertEquals(half.count, 0.5);
+  assertEquals([noUnit.count, noUnit.unit], [0, ""]);
+  assertEquals(noPlural.unitPlural, "egg");
 });
 
 Deno.test("answers are plain and bounded", () => {

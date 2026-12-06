@@ -8,6 +8,8 @@ class AppleSignInManager: NSObject, ObservableObject, ASAuthorizationControllerD
     
     private var currentNonce: String?
     private var continuation: CheckedContinuation<String, Error>?
+    /// The person's name, which Apple shares only on the very first sign-in with this app (nil after that).
+    private(set) var fullName: String?
     
     // Generates a random string
     private func randomNonceString(length: Int = 32) -> String {
@@ -84,6 +86,10 @@ class AppleSignInManager: NSObject, ObservableObject, ASAuthorizationControllerD
                 return
             }
             
+            let name = appleIDCredential.fullName.map {
+                PersonNameComponentsFormatter.localizedString(from: $0, style: .default)
+            }?.trimmingCharacters(in: .whitespaces)
+            fullName = (name?.isEmpty ?? true) ? nil : name
             let result = idTokenString + "|" + nonce
             continuation?.resume(returning: result)
             continuation = nil
@@ -99,14 +105,12 @@ class AppleSignInManager: NSObject, ObservableObject, ASAuthorizationControllerD
     
     // MARK: - ASAuthorizationControllerPresentationContextProviding
     
+    /// Called by the system on the main thread, so no hop is needed (a `DispatchQueue.main.sync` here deadlocks).
     nonisolated func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        return DispatchQueue.main.sync {
-            // Find key window
-            guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                  let window = windowScene.windows.first(where: { $0.isKeyWindow }) else {
-                return UIWindow()
-            }
-            return window
+        MainActor.assumeIsolated {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let windows = scenes.flatMap(\.windows)
+            return windows.first(where: \.isKeyWindow) ?? windows.first ?? ASPresentationAnchor()
         }
     }
 }

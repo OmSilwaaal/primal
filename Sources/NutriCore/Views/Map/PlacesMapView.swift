@@ -1,20 +1,21 @@
 import SwiftUI
 import MapKit
 
-/// Real food sources within 20 km: distance tags on a dark map, category chips, thick-glass place detail.
+/// Real food sources nearby (see `PlaceSearch`): line-drawn pins with the distance on a dark map, category chips,
+/// thick-glass place detail. Each category's results are kept until you move about 2 km, so switching chips is
+/// instant and stays inside Apple's search limits.
 struct PlacesMapView: View {
     @StateObject private var locationManager = LocationManager()
     @State private var searchResults: [MKMapItem] = []
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
-    @State private var selectedQuery = "Butcher"
+    @State private var selectedKind: PlaceKind = .farm
     @State private var isSearching = false
 
     @State private var selectedItem: MKMapItem?
     @State private var searchError: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var hasAutoSearched = false
-
-    let queries = ["Butcher", "Farm", "Organic Food"]
+    @State private var cache: [PlaceKind: (center: CLLocation, items: [MKMapItem])] = [:]
 
     var body: some View {
         ZStack {
@@ -22,7 +23,7 @@ struct PlacesMapView: View {
             switch locationManager.authorizationStatus {
             case .notDetermined:
                 permissionPrompt(label: "Find sources nearby",
-                                 text: "Allow location to find butchers, farms and raw-food suppliers within 20 km.",
+                                 text: "Allow location to find farms, butchers, farmers markets and organic shops near you.",
                                  button: "Enable location") { locationManager.requestPermission() }
             case .denied, .restricted:
                 permissionPrompt(label: "Location off", text: "Turn on location in Settings to use the map.",
@@ -67,15 +68,22 @@ struct PlacesMapView: View {
                             Haptics.selection()
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selectedItem = item }
                         } label: {
-                            Text(distance(to: item) ?? "•")
-                                .font(.mono(11, .semibold)).tracking(0.6)
-                                .foregroundColor(on ? .ncOnPrimary : .ncPrimary)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .frame(minHeight: 32)
-                                .background(on ? Color.ncPrimary : Color.ncBg)
-                                .overlay(Rectangle().strokeBorder(Color.ncPrimary, lineWidth: 1))
+                            HStack(spacing: 5) {
+                                Image(selectedKind.pinIcon).renderingMode(.template).resizable().scaledToFit()
+                                    .frame(width: 16, height: 16)
+                                if let d = distance(to: item) {
+                                    Text(d).font(.mono(11, .semibold)).tracking(0.6)
+                                }
+                            }
+                            .foregroundColor(on ? .ncOnPrimary : .ncPrimary)
+                            .padding(.leading, 8).padding(.trailing, 10)
+                            .frame(minHeight: 32)
+                            .background(Capsule().fill(on ? Color.ncPrimary : Color.ncBg))
+                            .overlay(Capsule().strokeBorder(Color.ncPrimary, lineWidth: 1))
+                            .scaleEffect(on ? 1.08 : 1)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("\(item.name ?? selectedKind.noun.one), \(distance(to: item) ?? "")")
                     }
                     .annotationTitles(.hidden)
                 }
@@ -90,15 +98,15 @@ struct PlacesMapView: View {
                 Spacer()
                 if let searchError { StatusPill(text: searchError) }
                 if let item = selectedItem {
-                    PlaceDetailCard(item: item, distance: distance(to: item)) {
+                    PlaceDetailCard(item: item, kind: selectedKind, distance: distance(to: item)) {
                         withAnimation(.easeOut(duration: 0.2)) { selectedItem = nil }
                     }
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                FilterWheel(options: queries, selection: $selectedQuery)
+                FilterWheel(options: PlaceKind.allCases, selection: $selectedKind)
                     .padding(.bottom, 104) // clears the tab bar, including the edge chips' downward arc
-                    .onChange(of: selectedQuery) { _, _ in
+                    .onChange(of: selectedKind) { _, _ in
                         selectedItem = nil
                         searchPlaces()
                     }
@@ -106,12 +114,21 @@ struct PlacesMapView: View {
         }
     }
 
+    /// What the search is doing: no fix yet (it can't search without one), searching, or what it found.
+    private var headerText: String {
+        if locationManager.location == nil {
+            return locationManager.failed ? "CAN'T FIND YOUR LOCATION" : "FINDING YOUR LOCATION…"
+        }
+        if isSearching { return "SEARCHING \(selectedKind.noun.many.uppercased())…" }
+        let n = searchResults.count
+        return "\(n) \((n == 1 ? selectedKind.noun.one : selectedKind.noun.many).uppercased()) WITHIN \(Int(selectedKind.radiusMeters / 1000)) KM"
+    }
+
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Real food sources").font(.mono(11)).tracking(1.6).textCase(.uppercase).foregroundColor(.ncSecondary)
-                Text(isSearching ? "SEARCHING \(selectedQuery.uppercased())…"
-                                 : "\(searchResults.count) \(searchResults.count == 1 ? "PLACE" : "PLACES") WITHIN 20 KM")   // the category is the selected chip
+                Text(headerText)
                     .font(.ui(size: 15, weight: .bold)).foregroundColor(.ncPrimary)
                     .lineLimit(3).minimumScaleFactor(0.8)
             }
@@ -152,22 +169,28 @@ struct PlacesMapView: View {
 
     private func searchPlaces() {
         guard let location = locationManager.location else { return }
+        let kind = selectedKind
+        // Same category, still within 2 km of where it was searched: show what we have.
+        if let cached = cache[kind], cached.center.distance(from: location) < 2_000 {
+            searchTask?.cancel()
+            isSearching = false
+            searchResults = cached.items
+            searchError = cached.items.isEmpty ? "No \(kind.noun.many) found nearby" : nil
+            frame(cached.items, around: location)
+            return
+        }
         searchTask?.cancel()
         isSearching = true
         searchError = nil
-        let query = selectedQuery
 
         searchTask = Task {
-            let request = MKLocalSearch.Request()
-            request.naturalLanguageQuery = query
-            request.region = MKCoordinateRegion(center: location.coordinate, latitudinalMeters: 20000, longitudinalMeters: 20000)
-            request.resultTypes = .pointOfInterest
-
             do {
-                let response = try await MKLocalSearch(request: request).start()
+                let items = try await PlaceSearch.find(kind, near: location)
                 guard !Task.isCancelled else { return }
-                searchResults = response.mapItems
-                if response.mapItems.isEmpty { searchError = "No \(query.lowercased()) found nearby" }
+                cache[kind] = (location, items)
+                searchResults = items
+                if items.isEmpty { searchError = "No \(kind.noun.many) found nearby" }
+                frame(items, around: location)
             } catch {
                 guard !Task.isCancelled else { return }
                 searchResults = []
@@ -176,21 +199,65 @@ struct PlacesMapView: View {
             isSearching = false
         }
     }
+
+    /// Zooms so the nearest places are on screen (farms are often 20–40 km out, far past the street-level view),
+    /// keeping you in the middle. Extra room top and bottom for the header and the category chips.
+    private func frame(_ items: [MKMapItem], around location: CLLocation) {
+        let here = location.coordinate
+        let nearest = items.prefix(10).map(\.placemark.coordinate)
+        guard !nearest.isEmpty else { return }
+        let dLat = nearest.map { abs($0.latitude - here.latitude) }.max() ?? 0
+        let dLon = nearest.map { abs($0.longitude - here.longitude) }.max() ?? 0
+        let span = MKCoordinateSpan(latitudeDelta: max(0.02, dLat * 2 * 1.6), longitudeDelta: max(0.02, dLon * 2 * 1.25))
+        withAnimation(.smooth(duration: 0.8)) {
+            position = .region(MKCoordinateRegion(center: here, span: span))
+        }
+    }
+}
+
+extension PlaceKind {
+    /// The small line icon on the pins and chips.
+    var pinIcon: String { "map-\(rawValue)" }
+
+    /// The large line drawing in the corner of the place card, like the Home tiles'.
+    var lineArt: LineArt {
+        switch self {
+        case .farm: .barn
+        case .butcher: .cleaver
+        case .market: .market
+        case .organic: .leaf
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .farm: "Farm"
+        case .butcher: "Butcher"
+        case .market: "Market"
+        case .organic: "Organic & natural"
+        }
+    }
 }
 
 struct PlaceDetailCard: View {
     let item: MKMapItem
+    let kind: PlaceKind
     var distance: String? = nil
     let onClose: () -> Void
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.name ?? "Unknown place").font(.ui(size: 18, weight: .bold)).foregroundColor(.ncPrimary)
-                    if let distance {
-                        Text("\(distance) away".uppercased()).font(.mono(12)).foregroundColor(.ncSecondary)
+                    HStack(spacing: 6) {
+                        Image(kind.pinIcon).renderingMode(.template).resizable().scaledToFit().frame(width: 14, height: 14)
+                        Text([kind.label, distance.map { "\($0) away" }].compactMap { $0 }.joined(separator: " · ").uppercased())
+                            .font(.mono(12))
                     }
+                    .foregroundColor(.ncSecondary)
+                    Text(item.name ?? "Unknown place").font(.ui(size: 18, weight: .bold)).foregroundColor(.ncPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Button(action: onClose) { Image(systemName: "xmark") }
@@ -205,21 +272,40 @@ struct PlaceDetailCard: View {
                         Text(address).font(.ui(size: 14)).foregroundColor(.ncPrimary)
                     }
                 }
-                if let phone = item.phoneNumber {
+                if let phone = item.phoneNumber, let call = Self.callURL(phone) {
                     GridRow {
                         Text("PHONE").font(.mono(11)).foregroundColor(.ncSecondary).frame(width: 72, alignment: .leading)
-                        Text(phone).font(.ui(size: 14)).foregroundColor(.ncPrimary)
+                        Button(phone) { openURL(call) }
+                            .font(.ui(size: 14, weight: .semibold)).foregroundColor(.ncPrimary).underline()
+                            .accessibilityHint("Calls this place")
+                    }
+                }
+                if let site = item.url, let host = site.host() {
+                    GridRow {
+                        Text("WEBSITE").font(.mono(11)).foregroundColor(.ncSecondary).frame(width: 72, alignment: .leading)
+                        Button(host.replacingOccurrences(of: "www.", with: "")) { openURL(site) }
+                            .font(.ui(size: 14, weight: .semibold)).foregroundColor(.ncPrimary).underline()
+                            .lineLimit(1)
                     }
                 }
             }
             .padding(.top, 12)
             .overlay(alignment: .top) { Hairline(opacity: 0.14) }
 
-            Button("Open in Maps") { item.openInMaps(launchOptions: nil) }
-                .buttonStyle(.bentoPrimary)
+            Button("Directions") {
+                item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
+            }
+            .buttonStyle(.bentoPrimary)
         }
         .padding(20)
+        .lineArt(kind.lineArt, placement: .corner, radius: 30)
         .glass(.thick, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+    }
+
+    /// "+1 (608) 555-0100" → tel:+16085550100
+    static func callURL(_ phone: String) -> URL? {
+        let digits = phone.filter { $0.isNumber || $0 == "+" }
+        return digits.isEmpty ? nil : URL(string: "tel:\(digits)")
     }
 }
 
@@ -228,9 +314,9 @@ struct PlaceDetailCard: View {
 /// Categories on a dial: scroll sideways and each chip snaps to the centre, which selects it. Chips further
 /// from the centre turn away, shrink and fade round the edge of a drum, like the date wheel on Home.
 private struct FilterWheel: View {
-    let options: [String]
-    @Binding var selection: String
-    @State private var centered: String?
+    let options: [PlaceKind]
+    @Binding var selection: PlaceKind
+    @State private var centered: PlaceKind?
 
     private let chipWidth: CGFloat = 132
 
@@ -266,19 +352,22 @@ private struct FilterWheel: View {
         // VoiceOver and Switch Control get a plain picker instead of the wheel.
         .accessibilityRepresentation {
             Picker("Category", selection: $selection) {
-                ForEach(options, id: \.self) { Text($0).tag($0) }
+                ForEach(options) { Text($0.title).tag($0) }
             }
         }
     }
 
-    private func chip(_ option: String) -> some View {
+    private func chip(_ option: PlaceKind) -> some View {
         let on = option == selection
         return Button {
             withAnimation(.smooth) { centered = option }
         } label: {
-            Text(option)
-                .font(.mono(12, .semibold)).tracking(1.2).textCase(.uppercase)
-                .lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 7) {
+                Image(option.pinIcon).renderingMode(.template).resizable().scaledToFit().frame(width: 17, height: 17)
+                Text(option.title)
+                    .font(.mono(12, .semibold)).tracking(1.2).textCase(.uppercase)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
                 .foregroundColor(on ? .ncOnPrimary : .ncPrimary)
                 .frame(width: chipWidth, height: 44)
                 .background {

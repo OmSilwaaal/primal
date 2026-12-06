@@ -25,6 +25,9 @@ targets:
         createIntermediateGroups: true
       - path: Sources/Shared
       - path: Resources/Assets.xcassets
+      # Apple privacy manifest (required-reason APIs, data collected). Keep in step with App Store Connect.
+      - path: Resources/Privacy/App/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Resources/Fonts
         buildPhase: resources
       - path: Resources/Legal
@@ -62,7 +65,8 @@ targets:
       path: NutriCore/NutriCore.entitlements
       properties:
         com.apple.developer.healthkit: true
-        # TEMP: Sign in with Apple off so the app can be signed onto a personal device. Uncomment to restore.
+        # SIGN IN WITH APPLE — switch 1 of 2. Needs the paid Apple Developer Program: personal (free) teams can't
+        # sign it, so it's off until the team is enrolled. Required for the App Store (guideline 4.8, Google is offered).
         # com.apple.developer.applesignin: ["Default"]
         # Shared with the widgets, which read today's snapshot (WidgetSnapshot).
         com.apple.security.application-groups: ["group.com.omsilwal.NutriCorePrimal"]
@@ -82,6 +86,8 @@ targets:
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Ink AppIcon-Paper AppIcon-Ember AppIcon-Moss AppIcon-Desert AppIcon-Ocean AppIcon-Fog AppIcon-Night"
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
+        # SIGN IN WITH APPLE — switch 2 of 2: shows the "Continue with Apple" button. Turn on with switch 1.
+        # SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) APPLE_SIGN_IN"
 
   # Unit tests for the core maths (targets, food → meal, scores, streaks). Run with ⌘U or `xcodebuild test`.
   NutriCoreTests:
@@ -127,6 +133,8 @@ targets:
       - path: Sources/Widgets
       - path: Sources/Shared
       - path: Sources/NutriCore/DesignSystem/AlgizMark.swift
+      - path: Resources/Privacy/Widgets/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: Widgets/Info.plist
       properties:

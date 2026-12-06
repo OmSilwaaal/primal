@@ -34,6 +34,19 @@ final class PortionShotsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Directions"].waitForExistence(timeout: 5))
         sleep(1)
         shot(app, "p2-map-detail")
+
+        // Foodshed prototype: the same view over satellite terrain, then the butchers' (closer) rings.
+        app.buttons["Terrain"].firstMatch.tap()
+        sleep(4)
+        shot(app, "f1-terrain-detail")
+        app.buttons["Close"].firstMatch.tap()
+        sleep(2)
+        shot(app, "f2-terrain-farms")
+        app.buttons["Street map"].firstMatch.tap()
+        // The category wheel reads as a picker to accessibility, so tap the chip right of centre.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.81, dy: 0.815)).tap()
+        sleep(8)
+        shot(app, "f3-street-butchers")
     }
 
     func testSearchUnitsAndEditPortion() {

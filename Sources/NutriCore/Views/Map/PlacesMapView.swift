@@ -16,6 +16,13 @@ struct PlacesMapView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var hasAutoSearched = false
     @State private var cache: [PlaceKind: (center: CLLocation, items: [MKMapItem])] = [:]
+    /// Satellite with 3D terrain instead of the dark street map (remembered).
+    @AppStorage("mapTerrain") private var terrain = false
+    /// What the map is showing and how big it is, so ring labels can be placed clear of the pins on screen.
+    @State private var visibleRegion: MKCoordinateRegion?
+    @State private var mapSize: CGSize = .zero
+    /// Bumped every camera frame so the rune (drawn over the map, above the pins) follows pans and zooms.
+    @State private var cameraFrame = 0
 
     var body: some View {
         ZStack {
@@ -55,11 +62,33 @@ struct PlacesMapView: View {
 
     private var mapContent: some View {
         ZStack {
+            MapReader { proxy in
             Map(position: $position) {
-                UserAnnotation {
-                    Circle().fill(Color.ncMoss).frame(width: 16, height: 16)
-                        .padding(8)
-                        .background(Circle().fill(Color.ncMoss.opacity(0.18)))
+                // Foodshed: contour rings around you, labelled with how far food travels to reach you.
+                if let here = locationManager.location?.coordinate {
+                    ForEach(selectedKind.rings) { ring in
+                        // A fill is needed for MapKit to draw the stroke at all; this one is invisible.
+                        MapCircle(center: here, radius: ring.km * 1000)
+                            .foregroundStyle(Color.white.opacity(0.0001))
+                            .stroke(Color.ncPrimary.opacity(ring.major ? (terrain ? 0.85 : 0.6) : (terrain ? 0.4 : 0.22)),
+                                    lineWidth: ring.major ? 1.4 : 0.6)
+                            .mapOverlayLevel(level: .aboveRoads)
+                    }
+                    ForEach(selectedKind.rings.filter(\.major)) { ring in
+                        if let spot = Foodshed.labelPoint(around: here, ring: ring,
+                                                          avoiding: searchResults.map(\.placemark.coordinate),
+                                                          region: visibleRegion, size: mapSize) {
+                            Annotation("", coordinate: spot, anchor: .center) {
+                                FoodshedLabel(text: Foodshed.labelText(ring))
+                            }
+                            .annotationTitles(.hidden)
+                        }
+                    }
+                    // A supply line from you to the place you're looking at.
+                    if let item = selectedItem {
+                        MapPolyline(coordinates: [here, item.placemark.coordinate])
+                            .stroke(Color.ncPrimary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [1, 6]))
+                    }
                 }
                 ForEach(searchResults, id: \.self) { item in
                     Annotation(item.name ?? "Place", coordinate: item.placemark.coordinate, anchor: .bottom) {
@@ -88,9 +117,22 @@ struct PlacesMapView: View {
                     .annotationTitles(.hidden)
                 }
             }
-            .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
+            .onMapCameraChange(frequency: .onEnd) { visibleRegion = $0.region }
+            .onMapCameraChange(frequency: .continuous) { _ in cameraFrame &+= 1 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { mapSize = $0 }
+            .mapStyle(terrain ? .imagery(elevation: .realistic)
+                              : .standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
             .mapControls { }
             .environment(\.colorScheme, .dark)
+            // You, drawn over the map rather than as an annotation: MapKit stacks annotations its own way, and the
+            // places right next to you would cover the rune.
+            .overlay {
+                let _ = cameraFrame
+                if let here = locationManager.location?.coordinate, let at = proxy.convert(here, to: .local) {
+                    RuneMarker().position(at).allowsHitTesting(false)
+                }
+            }
+            }
             .ignoresSafeArea()
 
             VStack(spacing: 12) {
@@ -133,8 +175,21 @@ struct PlacesMapView: View {
                     .lineLimit(3).minimumScaleFactor(0.8)
             }
             Spacer()
+            Button {
+                Haptics.selection()
+                withAnimation(.smooth) { terrain.toggle() }
+            } label: {
+                Image(systemName: terrain ? "map" : "mountain.2")
+                    .font(.ui(size: 15, weight: .semibold)).foregroundColor(.ncPrimary)
+                    .frame(width: 40, height: 40)
+                    .overlay(Circle().strokeBorder(Color.ncPrimary.opacity(0.4), lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressScaleStyle(scale: 0.92))
+            .accessibilityLabel(terrain ? "Street map" : "Terrain")
+            .accessibilityHint("Changes how the map looks")
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 12)
         .glass(.tinted, in: Capsule())
         .padding(.horizontal, 16)
         .padding(.top, 4)

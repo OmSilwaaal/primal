@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0297A42B078912163B5E9FC7 /* Foodshed.swift in Sources */ = {isa = PBXBuildFile; fileRef = F34840ECB3E50FFE22EE6BA4 /* Foodshed.swift */; };
 		05B7B2CB101819F6D681A2BB /* AlgizMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40AF724808D1E7FDBCA06C0 /* AlgizMark.swift */; };
 		064DDF0FEE8E06C40F395580 /* NutrientGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 474856B080FB52DA4FFD872C /* NutrientGoals.swift */; };
 		0691BE4573B0EE711B231383 /* PortionShotsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA29EAA2BBF6910BC2F38529 /* PortionShotsUITests.swift */; };
@@ -283,6 +284,7 @@
 		F1F43AEEE97508ADEB765043 /* HealthKitManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitManager.swift; sourceTree = "<group>"; };
 		F1FABA44CBED5392AD7FFB9D /* NutriCoreTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NutriCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F2E907E2F0A8AA847C698087 /* MealLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealLogger.swift; sourceTree = "<group>"; };
+		F34840ECB3E50FFE22EE6BA4 /* Foodshed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Foodshed.swift; sourceTree = "<group>"; };
 		F496E7479856A5090E10B5C1 /* PaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallView.swift; sourceTree = "<group>"; };
 		F78859EB1EF10E4D7B7F4E92 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
 		FB2900E28FAD8503B46089A9 /* NatureBrutal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NatureBrutal.swift; sourceTree = "<group>"; };
@@ -561,6 +563,7 @@
 		AD8AA247245852EA46AD2698 /* Map */ = {
 			isa = PBXGroup;
 			children = (
+				F34840ECB3E50FFE22EE6BA4 /* Foodshed.swift */,
 				DD082626A804F4A3A2E08C21 /* PlacesMapView.swift */,
 			);
 			path = Map;
@@ -896,6 +899,7 @@
 				8D0073D882FE6BBC37998A64 /* ExportService.swift in Sources */,
 				55CC0C95FCD1CF24CF7617F2 /* FoodSearchResult.swift in Sources */,
 				C0109886D000BEBEEE96E826 /* FoodWater.swift in Sources */,
+				0297A42B078912163B5E9FC7 /* Foodshed.swift in Sources */,
 				1836314A372BB7AF95625A12 /* FriendProfileView.swift in Sources */,
 				AFE323A571CF61E302779765 /* FriendsView.swift in Sources */,
 				CAD248835D9D8F49F262B14C /* Glass.swift in Sources */,

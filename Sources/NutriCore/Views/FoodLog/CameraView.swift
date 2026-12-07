@@ -19,6 +19,10 @@ struct CameraView: View {
     @State private var currentZoomFactor: CGFloat = 1.0
     /// Bumped when a barcode or photo locks on; flashes the ᛉ in the frame.
     @State private var lockFlash = 0
+    /// The photo just taken, held in the viewfinder while it's read, so it's clear a picture was taken.
+    @State private var frozenPhoto: UIImage?
+    /// A barcode photo had no barcode in it.
+    @State private var noBarcodeInPhoto = false
 
     private var sheetShown: Bool {
         if selectedMode == "Barcode" { if case .found = barcodeService.state { return true }; return false }
@@ -41,7 +45,16 @@ struct CameraView: View {
                             }
                     )
 
-                ViewfinderCorners(showsScanLine: selectedMode == "Barcode")
+                if let frozenPhoto {
+                    Image(uiImage: frozenPhoto).resizable().scaledToFill()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+
+                ViewfinderCorners(showsScanLine: selectedMode == "Barcode" && frozenPhoto == nil)
                     .offset(y: -25)
                     .allowsHitTesting(false)
                 // The tool's signature: a small ᛉ under the frame (outside what the camera reads), and a brief
@@ -84,7 +97,18 @@ struct CameraView: View {
             if let code, selectedMode == "Barcode" { barcodeService.lookup(code) }
         }
         .onChange(of: cameraManager.capturedPhotoData) { _, data in
-            if let data, selectedMode == "Image" { Task { await aiService.analyzeImage(data) } }
+            frozenPhoto = data.flatMap(UIImage.init(data:))
+            guard let data else { return }
+            if selectedMode == "Image" {
+                Task { await aiService.analyzeImage(data) }
+            } else {
+                // A photo of a barcode: read it on the phone, then look it up as if it had been scanned live.
+                Task {
+                    let code = await Task.detached(priority: .userInitiated) { CameraManager.barcode(in: data) }.value
+                    guard selectedMode == "Barcode", cameraManager.capturedPhotoData == data else { return }
+                    if let code { barcodeService.lookup(code) } else { noBarcodeInPhoto = true }
+                }
+            }
         }
         .onChange(of: barcodeService.state.foodServing) { _, grams in
             if let grams { servingSize = grams }
@@ -139,10 +163,19 @@ struct CameraView: View {
     @ViewBuilder
     private var bottomControls: some View {
         VStack(spacing: 14) {
-            if selectedMode == "Barcode" {
+            if cameraManager.captureFailed {
+                ErrorCard(text: "Couldn't take the photo", actionTitle: "Try again") { cameraManager.captureFailed = false }
+            } else if selectedMode == "Barcode" {
                 switch barcodeService.state {
+                case .idle where noBarcodeInPhoto:
+                    ErrorCard(text: "No barcode in that photo. Get closer so it fills the frame.", actionTitle: "Try again") {
+                        resetBarcode()
+                    }
+                case .idle where cameraManager.capturedPhotoData != nil:
+                    StatusPill(text: "Reading barcode…")
                 case .idle:
-                    StatusPill(text: "Align barcode within frame")
+                    Text("Take a photo of the barcode").font(.ui(size: 13, weight: .medium)).foregroundColor(Mono.label)
+                    shutter
                 case .loading:
                     StatusPill(text: "Looking up product…")
                 case .found:
@@ -165,15 +198,25 @@ struct CameraView: View {
                     Text(aiService.scansLeftToday.map { "\($0) of 4 free photo scans left today" } ?? "4 free photo scans a day")
                         .font(.ui(size: 12)).foregroundColor(Mono.label)
                 }
-                Button { cameraManager.capturePhoto() } label: {
-                    Circle().fill(Mono.text).padding(5)
-                        .overlay(Circle().strokeBorder(Mono.text, lineWidth: 3))
-                        .frame(width: 76, height: 76)
-                }
-                .buttonStyle(PressScaleStyle(scale: 0.94))
-                .accessibilityLabel("Capture")
+                shutter
             }
         }
+    }
+
+    /// Takes the picture: of the meal, or of a barcode, so you needn't hold the phone over it until it reads.
+    private var shutter: some View {
+        Button {
+            Haptics.tap()
+            cameraManager.capturePhoto()
+        } label: {
+            Circle().fill(Mono.text).padding(5)
+                .overlay(Circle().strokeBorder(Mono.text, lineWidth: 3))
+                .frame(width: 76, height: 76)
+                .opacity(cameraManager.isCapturing ? 0.5 : 1)
+        }
+        .buttonStyle(PressScaleStyle(scale: 0.94))
+        .disabled(cameraManager.isCapturing)
+        .accessibilityLabel(selectedMode == "Barcode" ? "Take photo of barcode" : "Capture")
     }
 
     @ViewBuilder
@@ -209,6 +252,8 @@ struct CameraView: View {
 
     private func resetBarcode() {
         cameraManager.resetBarcode()
+        cameraManager.capturedPhotoData = nil
+        noBarcodeInPhoto = false
         barcodeService.reset()
         servingSize = 100.0
         unit = .gram

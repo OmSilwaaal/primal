@@ -45,6 +45,9 @@ supabase functions deploy app-store-notifications --no-verify-jwt
 
 - `ai`: removes web addresses, emails and @handles from AI food names. Guests now get **2** photo scans a day
   (`AI_SCAN_GUEST_PER_DAY`).
+- `ai` also accepts the Ask chat's earlier messages, so follow-ups ("and yesterday?") make sense. Once it's
+  deployed, set `VitalisAI.sendsConversation = true` in the app (the live version refuses the extra field, so it
+  stays off until then; each question is answered on its own meanwhile).
 - **Demo note:** if you're demoing as a guest, set `supabase secrets set AI_SCAN_GUEST_PER_DAY=1000` the same way the
   free limit was raised, and put both back (`4` free, `2` guest) before release.
 

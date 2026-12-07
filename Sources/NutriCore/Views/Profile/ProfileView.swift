@@ -62,18 +62,9 @@ struct ProfileView: View {
                     }
                 }
                 .padding(.horizontal, Bento.margin)
-                .padding(.bottom, subscription.isSubscribed ? 210 : 130)   // clears the ask bar (Pro) and the tab bar
+                .padding(.bottom, 130)   // clears the tab bar
             }
             .glassLightFollowsScroll()
-            // The ask bar rides just above the tab bar, fixed in place while the page scrolls.
-            // Ask is part of Vitalis Pro: without it the bar isn't shown at all.
-            .overlay(alignment: .bottom) {
-                if profile != nil && subscription.isSubscribed {
-                    askBar
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 80)   // the tab bar is 62 pt tall, 8 pt off the bottom
-                }
-            }
             .sharedBackdropRoot()
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Profile") // names the back button on pushed screens
@@ -357,42 +348,6 @@ struct ProfileView: View {
         .accessibilityValue(spoken)
     }
 
-    // MARK: - Ask
-
-    private var askBar: some View {
-        GlassGroup(spacing: 4) {
-            HStack(spacing: 10) {
-                Button { sheet = .ask } label: {
-                    HStack(spacing: 10) {
-                        Text("Ask").font(.ui(size: 13, weight: .semibold)).foregroundColor(.white)
-                            .padding(.horizontal, 12).frame(minHeight: 32)
-                            .background(Capsule().fill(Color.white.opacity(0.12)))
-                        Text("What has the most iron?").font(.ui(size: 15)).foregroundColor(.white.opacity(0.78))
-                            .lineLimit(1).minimumScaleFactor(0.85)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Ask about your food")
-                .accessibilityHint("Opens a question about what you've logged")
-
-                Button { showScan = true } label: {
-                    Image(systemName: "viewfinder").font(.ui(size: 17, weight: .semibold)).foregroundColor(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Color.white.opacity(0.12)))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Scan food")
-            }
-            .padding(.leading, 8).padding(.trailing, 7)
-            .frame(minHeight: 58)
-            .vitalisGlass(Capsule(), interactive: true, dark: true)
-        }
-    }
-
     // MARK: - No profile and More
 
     private var setUp: some View {
@@ -471,7 +426,7 @@ struct ProfileView: View {
                     save("Plan saved")
                 }
             case .ask:
-                AskSheet(meals: recentMeals)
+                AskChatView(meals: recentMeals)
             case .addFood:
                 SearchView(onClose: { self.sheet = nil })
             case .addWater:
@@ -602,7 +557,7 @@ private struct Bloom: ViewModifier {
 /// Native Liquid Glass on iOS 26 (tinted, clear, interactive on tappable shapes); ultra-thin material with a thin
 /// white highlight before; a solid dark surface under Reduce Transparency. `holder` is the clear frame around a
 /// group of glass tiles: drawn see-through, so the tiles inside it keep their own edges instead of merging into it.
-private struct VitalisGlass<S: Shape>: ViewModifier {
+struct VitalisGlass<S: Shape>: ViewModifier {
     let shape: S
     var tint: Color?
     var interactive = false
@@ -653,14 +608,15 @@ private struct VitalisGlass<S: Shape>: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
+    /// Vitalis's glass (Liquid Glass on iOS 26, a frosted fallback before): Profile's panels, Ask's bar and chat.
     func vitalisGlass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false, holder: Bool = false,
                                 dark: Bool = false) -> some View {
         modifier(VitalisGlass(shape: shape, tint: tint, interactive: interactive, holder: holder, dark: dark))
     }
 
     /// Lets a glass shape morph as it changes (iOS 26), unless Reduce Motion is on.
-    @ViewBuilder func vitalisGlassID(_ id: String, in ns: Namespace.ID) -> some View {
+    @ViewBuilder fileprivate func vitalisGlassID(_ id: String, in ns: Namespace.ID) -> some View {
         if #available(iOS 26.0, *), !UIAccessibility.isReduceMotionEnabled {
             glassEffectID(id, in: ns)
         } else {
@@ -1161,144 +1117,6 @@ struct MealDetailSheet: View {
         .padding(12)
         .liquidGlassPanel(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// Ask about what you've logged: name a nutrient ("What has the most iron?") and see the foods from the last 30 days
-/// that gave you the most of it per serving. Answers come only from your own log.
-private struct AskSheet: View {
-    let meals: [MealEntry]
-    @State private var question = "What has the most iron?"
-    @FocusState private var focused: Bool
-    @State private var aiAnswer: String?
-    @State private var aiError: String?
-    @State private var asking = false
-    @State private var asksLeft: Int?
-
-    private static let nutrients: [(words: [String], name: String, unit: String, value: (MealEntry) -> Double)] = [
-        (["iron"], "Iron", "mg", { $0.iron }),
-        (["protein"], "Protein", "g", { $0.protein }),
-        (["fat"], "Fat", "g", { $0.totalFat }),
-        (["carb"], "Carbs", "g", { $0.carbohydrates }),
-        (["fiber", "fibre"], "Fiber", "g", { $0.fiber }),
-        (["calorie", "kcal", "energy"], "Energy", "kcal", { $0.calories }),
-        (["vitamin a"], "Vitamin A", "mcg", { $0.vitaminA }),
-        (["vitamin c"], "Vitamin C", "mg", { $0.vitaminC }),
-        (["vitamin d"], "Vitamin D", "mcg", { $0.vitaminD }),
-        (["vitamin e"], "Vitamin E", "mg", { $0.vitaminE }),
-        (["vitamin k"], "Vitamin K", "mcg", { $0.vitaminK }),
-        (["b12"], "Vitamin B12", "mcg", { $0.vitaminB12 }),
-        (["folate", "b9"], "Folate", "mcg", { $0.folate }),
-        (["calcium"], "Calcium", "mg", { $0.calcium }),
-        (["magnesium"], "Magnesium", "mg", { $0.magnesium }),
-        (["potassium"], "Potassium", "mg", { $0.potassium }),
-        (["zinc"], "Zinc", "mg", { $0.zinc }),
-        (["selenium"], "Selenium", "mcg", { $0.selenium }),
-        (["copper"], "Copper", "mg", { $0.copper }),
-        (["omega", "omega-3"], "Omega-3", "g", { $0.omega3 }),
-        (["sodium", "salt"], "Sodium", "mg", { $0.sodium }),
-    ]
-
-    private var match: (name: String, unit: String, value: (MealEntry) -> Double)? {
-        let q = question.lowercased()
-        return Self.nutrients.first { $0.words.contains { q.contains($0) } }.map { ($0.name, $0.unit, $0.value) }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Ask").font(.ui(size: 22, weight: .bold)).foregroundColor(.white)
-            TextField("Ask about food or your log", text: $question)
-                .font(.ui(size: 15)).foregroundColor(.white)
-                .focused($focused)
-                .submitLabel(.send)
-                .onSubmit { if match == nil { askAI() } }
-                .onChange(of: question) { _, new in
-                    if new.count > VitalisAI.maxQuestionLength { question = String(new.prefix(VitalisAI.maxQuestionLength)) }
-                    aiAnswer = nil; aiError = nil
-                }
-                .padding(.horizontal, 18).frame(minHeight: 52)
-                .vitalisGlass(Capsule())
-            if let match {
-                // Ranking your own log is done here on the phone: instant, and it costs nothing.
-                answer(match)
-            } else if let aiAnswer {
-                Text(aiAnswer).font(.ui(size: 15)).foregroundColor(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            } else if let aiError {
-                Text(aiError).font(.ui(size: 14)).foregroundColor(.ncEmber).fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("Name a nutrient to rank what you've logged, or ask anything about food and your log.")
-                    .font(.ui(size: 14)).foregroundColor(.white.opacity(0.72)).fixedSize(horizontal: false, vertical: true)
-            }
-            if match == nil && aiAnswer == nil {
-                Button { askAI() } label: {
-                    ZStack {
-                        if asking { ProgressView().tint(Mono.onWhite) } else { Text("Ask Vitalis") }
-                    }
-                }
-                .buttonStyle(.bentoPrimary)
-                .disabled(asking || question.trimmingCharacters(in: .whitespaces).count < 3)
-            }
-            Spacer(minLength: 0)
-            Text(asksLeft.map { "Answers draw on your last 30 days of meals · \($0) questions left today" }
-                 ?? "Answers draw on your last 30 days of meals. General information, not medical advice.")
-                .font(.ui(size: 12)).foregroundColor(.white.opacity(0.6))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(22)
-        .presentationDetents([.medium, .large])
-        .glassSheetBackground()
-        .presentationCornerRadius(Bento.radius)
-    }
-
-    private func askAI() {
-        guard !asking else { return }
-        asking = true
-        aiError = nil
-        Task {
-            defer { asking = false }
-            do {
-                let reply = try await VitalisAI.ask(question, meals: meals)
-                aiAnswer = reply.answer
-                asksLeft = reply.remaining
-            } catch let failure as VitalisAI.Failure {
-                aiError = failure.message
-                if let left = failure.remaining { asksLeft = left }
-            } catch {
-                aiError = "That didn't work. Try again."
-            }
-        }
-    }
-
-    private func answer(_ m: (name: String, unit: String, value: (MealEntry) -> Double)) -> some View {
-        // The best serving of each food.
-        var best: [String: Double] = [:]
-        for meal in meals {
-            let name = meal.foodName.components(separatedBy: ",").first?.capitalized ?? meal.foodName
-            best[name] = max(best[name] ?? 0, m.value(meal))
-        }
-        let top = best.filter { $0.value > 0 }.sorted { $0.value > $1.value }.prefix(5)
-        return VStack(alignment: .leading, spacing: 0) {
-            if top.isEmpty {
-                Text("Nothing you've logged in the last 30 days has \(m.name.lowercased()) recorded yet.")
-                    .font(.ui(size: 14)).foregroundColor(.white.opacity(0.72)).fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("Most \(m.name.lowercased()) per serving").font(.mono(11, .semibold)).tracking(0.88)
-                    .textCase(.uppercase).foregroundColor(.white.opacity(0.72)).padding(.bottom, 4)
-                ForEach(Array(top.enumerated()), id: \.offset) { i, item in
-                    HStack {
-                        Text(item.key).font(.ui(size: 15, weight: i == 0 ? .semibold : .regular)).foregroundColor(.white)
-                            .lineLimit(1)
-                        Spacer()
-                        Text("\(NutrientRow.dec(item.value)) \(m.unit)").font(.ui(size: 15, weight: .medium)).foregroundColor(.white)
-                    }
-                    .frame(minHeight: 46)
-                    .overlay(alignment: .top) { if i > 0 { Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1) } }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-        }
     }
 }
 

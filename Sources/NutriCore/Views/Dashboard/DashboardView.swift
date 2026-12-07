@@ -18,6 +18,7 @@ struct DashboardView: View {
 
     var onSearch: () -> Void = {}
     @State private var pushed: SecondaryScreen?
+    @State private var showAsk = false
     @State private var showWater = false
     @State private var editingMeal: MealEntry?
     @State private var showSun = false
@@ -92,6 +93,9 @@ struct DashboardView: View {
                                        waterLitres: (drinksMl + foodWaterMl) / 1000, sunMinutes: daySunMinutes)
                     }
                     .padding(.top, 8)
+
+                    // Ask: right under the day's summary, so a question is one tap from opening the app.
+                    AskBar { showAsk = true }
 
                     // Past days: scroll the drum back; the tiles below follow the day it lands on (view-only).
                     DateWheel(days: EatingCycle(meals: meals, calorieGoal: baseGoals.calories).history,
@@ -183,6 +187,7 @@ struct DashboardView: View {
             .navigationTitle("Home") // names the back button on pushed screens
             .navigationDestination(item: $pushed) { $0.destination }
             .sheet(item: $editingMeal) { MealEditSheet(meal: $0) }
+            .sheet(isPresented: $showAsk) { AskChatView(meals: meals) }
             .sheet(isPresented: $showWater) {
                 WaterSheet(drinksMl: drinksMl, foodMl: foodWaterMl) { ml in
                     guard let hydration = todaysHydration else { return }

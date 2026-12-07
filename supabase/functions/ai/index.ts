@@ -12,7 +12,7 @@ import { zodOutputFormat } from "npm:@anthropic-ai/sdk@1.3.0/helpers/zod";
 import { admin, ipHash, requireUser } from "../_shared/supabase.ts";
 import { verifyPro } from "../_shared/apple_entitlement.ts";
 import {
-  AIRequest, ASK_SYSTEM, AskReply, buckets, checkQuestion, cleanAnswer, cleanLog, cleanScan, dailyLimit,
+  AIRequest, ASK_SYSTEM, AskReply, buckets, checkQuestion, cleanAnswer, cleanHistory, cleanLog, cleanScan, dailyLimit,
   decodeJpeg, type Kind, MAX_BODY_BYTES, MODEL, type Plan, REFUSALS, SCAN_SYSTEM, ScanReply,
 } from "../_shared/ai_rules.ts";
 
@@ -128,6 +128,7 @@ Deno.serve(async (req) => {
       if (!items.length) return fail(422, "no_food", "No food recognised. Try again with the plate centred.");
       return json({ items, remaining, plan });
     } else {
+      const history = cleanHistory(body.history);
       const response = await claude.messages.parse({
         model: MODEL,
         max_tokens: 600,
@@ -135,7 +136,8 @@ Deno.serve(async (req) => {
         system: ASK_SYSTEM,
         messages: [{
           role: "user",
-          content: `<food_log>\n${cleanLog(body.log)}\n</food_log>\n\nQuestion: ${question}`,
+          content: (history ? `<previous_conversation>\n${history}\n</previous_conversation>\n\n` : "")
+            + `<food_log>\n${cleanLog(body.log)}\n</food_log>\n\nQuestion: ${question}`,
         }],
       });
       const reply = response.parsed_output;

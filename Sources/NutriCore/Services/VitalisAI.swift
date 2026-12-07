@@ -36,7 +36,22 @@ enum VitalisAI {
     }
 
     private struct ScanBody: Encodable { let action = "scan"; let image: String; let entitlement: String? }
-    private struct AskBody: Encodable { let action = "ask"; let question: String; let log: [LoggedFood]; let entitlement: String? }
+    /// One earlier message of an Ask chat (oldest first), so a follow-up like "and yesterday?" makes sense.
+    struct Turn: Encodable, Equatable {
+        let role: String   // "user" | "assistant"
+        let text: String
+    }
+
+    /// Whether Ask sends the conversation so far. The `ai` function accepts it from its December 2026 update on;
+    /// an older deployment refuses requests with fields it doesn't know, so this stays off until that's deployed
+    /// (supabase/SECURITY_DEPLOY.md, step 3). Off, each question is answered on its own, still with the meal log.
+    static let sendsConversation = false
+
+    private struct AskBody: Encodable {
+        let action = "ask"; let question: String; let log: [LoggedFood]; let entitlement: String?
+        /// Omitted from the request when nil.
+        let history: [Turn]?
+    }
     private struct ErrorBody: Decodable { let error: String; let message: String; let remaining: Int? }
 
     static let maxQuestionLength = 200
@@ -50,9 +65,12 @@ enum VitalisAI {
         try await call(ScanBody(image: jpeg.base64EncodedString(), entitlement: entitlement))
     }
 
-    static func ask(_ question: String, meals: [MealEntry]) async throws -> AskResult {
+    static func ask(_ question: String, meals: [MealEntry], history: [Turn] = []) async throws -> AskResult {
         let trimmed = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxQuestionLength))
-        let body = AskBody(question: trimmed, log: logged(meals), entitlement: await SubscriptionManager.shared.entitlementJWS())
+        let turns = sendsConversation && !history.isEmpty
+            ? Array(history.suffix(6)).map { Turn(role: $0.role, text: String($0.text.prefix(1000))) } : nil
+        let body = AskBody(question: trimmed, log: logged(meals), entitlement: await SubscriptionManager.shared.entitlementJWS(),
+                           history: turns)
         return try await call(body)
     }
 

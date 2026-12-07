@@ -5,6 +5,7 @@ import SwiftData
 /// rounded white viewfinder corners, and a thick glass sheet when food is found: what it is and its kcal side by side,
 /// three macro tiles, the serving, and Retake / Add. Monochrome.
 struct CameraView: View {
+
     /// Close: leaves Scan for Home.
     var onClose: () -> Void = {}
     @Environment(\.modelContext) private var modelContext
@@ -46,8 +47,10 @@ struct CameraView: View {
                     )
 
                 if let frozenPhoto {
-                    Image(uiImage: frozenPhoto).resizable().scaledToFill()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // Drawn as an overlay on a screen-sized clear view: a 3:4 photo filled to the screen is wider
+                    // than it, and as a plain view it widened the whole screen and pushed every control off-centre.
+                    Color.clear
+                        .overlay { Image(uiImage: frozenPhoto).resizable().scaledToFill() }
                         .clipped()
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
@@ -87,6 +90,18 @@ struct CameraView: View {
         .onAppear {
             cameraManager.checkPermissions()
             cameraManager.setBarcodeScanning(selectedMode == "Barcode")
+            #if DEBUG
+            // `-uiTestAnalyzing`: a portrait photo frozen on screen while "Analyzing" shows, as after the shutter,
+            // so the layout can be checked in the Simulator (which has no camera).
+            if ProcessInfo.processInfo.arguments.contains("-uiTestAnalyzing") {
+                cameraManager.isAuthorized = true
+                frozenPhoto = UIGraphicsImageRenderer(size: CGSize(width: 756, height: 1008)).image { ctx in
+                    UIColor(red: 0.45, green: 0.2, blue: 0.15, alpha: 1).setFill()
+                    ctx.fill(CGRect(x: 0, y: 0, width: 756, height: 1008))
+                }
+                aiService.isAnalyzing = true
+            }
+            #endif
         }
         .onDisappear { cameraManager.stopSession() }
         .onChange(of: sheetShown) { _, shown in if shown && cameraManager.torchOn { cameraManager.setTorch(false) } }

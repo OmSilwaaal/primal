@@ -99,7 +99,11 @@ private struct AnimatedLineArt: View {
     let art: LineArt
     let trigger: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.pageVisible) private var pageVisible
     @State private var boostStart: Date?
+    /// During a boost the drawing races, so it's drawn every frame; the slow idle roll moves a third of a point a
+    /// frame and looks the same at 30.
+    @State private var boosting = false
     private static let boostLength = 2.2
 
     var body: some View {
@@ -109,7 +113,8 @@ private struct AnimatedLineArt: View {
                 if reduceMotion {
                     frame(at: .now, still: true)
                 } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+                    // Paused on a tab kept alive behind the current one.
+                    TimelineView(.animation(minimumInterval: boosting ? 1.0 / 60 : 1.0 / 30, paused: !pageVisible)) { context in
                         frame(at: context.date, still: false)
                     }
                 }
@@ -117,7 +122,15 @@ private struct AnimatedLineArt: View {
                 Image(art.rawValue).resizable().scaledToFit()
             }
         }
-        .onChange(of: trigger) { _, _ in boostStart = .now }
+        .onChange(of: trigger) { _, _ in
+            boostStart = .now
+            boosting = true
+        }
+        .task(id: boostStart) {
+            guard boostStart != nil else { return }
+            try? await Task.sleep(for: .seconds(Self.boostLength))
+            if !Task.isCancelled { boosting = false }
+        }
     }
 
     /// 0 → 1 → 0 over the boost, smooth at both ends (sin²), and how far through it is (eased).
@@ -151,6 +164,7 @@ private struct AnimatedLineArt: View {
 private struct WaveLines: View {
     let phase: Double
     let swell: Double
+    private static let ink = Color(hex: "#F2F1EC")
 
     var body: some View {
         Canvas { ctx, size in
@@ -167,7 +181,7 @@ private struct WaveLines: View {
                     if x == x0 { path.move(to: CGPoint(x: x, y: yy)) } else { path.addLine(to: CGPoint(x: x, y: yy)) }
                     x += 2
                 }
-                ctx.stroke(path, with: .color(Color(hex: "#F2F1EC")),
+                ctx.stroke(path, with: .color(Self.ink),
                            style: StrokeStyle(lineWidth: 1.5 * s, lineCap: .round, lineJoin: .round))
             }
         }

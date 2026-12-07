@@ -16,6 +16,9 @@ import CoreMotion
 //   • Each surface is a small stack of Core Animation layers; every frame the display link updates their gradients
 //     directly. No SwiftUI view is invalidated by the light, so scrolling and taps aren't slowed by it.
 //   • The light breathes: its brightness swells and eases over about five seconds.
+//   • Only surfaces you can see are redrawn: not those on a tab kept alive behind the current one, nor those
+//     scrolled off screen. Once the light has come to rest, only the slow breathing changes, so the link drops to
+//     20 frames a second until the light moves again; at full rate while it moves.
 //
 // Colour comes from the session's background photo (green in the forest, sand in the desert, blue at night), sampled
 // in three strips and blended as the light slides across. Reduce Motion holds the light still and stops the breathing;
@@ -41,8 +44,11 @@ final class GlassLight {
     private var scrollShift = 0.0
     /// Brightness multiplier from the breathing (1 = rest).
     private(set) var breath = 1.0
-    private(set) var color = UIColor.white
-    private(set) var fadeColor = UIColor.white
+    /// The light's colour where it shines and on the far rim, as RGB components.
+    private(set) var color = SIMD3<Double>(1, 1, 1)
+    private(set) var fadeColor = SIMD3<Double>(1, 1, 1)
+    /// Moving at full frame rate (true), or at rest with only the breathing changing.
+    private var moving = true
 
     private let motion = CMMotionManager()
     private var link: CADisplayLink?
@@ -102,9 +108,10 @@ final class GlassLight {
             }
         }
         let link = CADisplayLink(target: DisplayLinkProxy(self), selector: #selector(DisplayLinkProxy.tick(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 60)
+        link.preferredFrameRateRange = Self.movingRate
         link.add(to: .main, forMode: .common)
         self.link = link
+        moving = true
         lastTime = 0
     }
 
@@ -120,6 +127,17 @@ final class GlassLight {
     /// away and it slides down, like a reflection of a fixed light.
     private func setTilt(_ g: CMAcceleration) {
         tiltTarget = CGPoint(x: Self.resting.x - g.x * 1.25, y: Self.resting.y + (g.y + 0.75) * 1.3)
+        wakeIfMoved()
+    }
+
+    /// Back to full frame rate the moment the light has somewhere to go.
+    private func wakeIfMoved() {
+        guard !moving, let link else { return }
+        let tx = min(1.25, max(-0.25, tiltTarget.x)), ty = min(1.25, max(-0.25, tiltTarget.y + scrollShift))
+        let targetGap = zip(palette, target).map { a, b in max(abs(a.x - b.x), abs(a.y - b.y), abs(a.z - b.z)) }.max() ?? 0
+        guard hypot(tx - point.x, ty - point.y) > 0.002 || targetGap > 0.002 else { return }
+        moving = true
+        link.preferredFrameRateRange = Self.movingRate
     }
 
     /// A screen's vertical scroll offset, in points. The light drifts gently against the scroll — about a tenth of
@@ -127,6 +145,7 @@ final class GlassLight {
     func scrolled(to offset: CGFloat) {
         let screens = Double(offset / max(UIScreen.main.bounds.height, 1))
         scrollShift = -0.1 * min(1.5, max(-0.3, screens))
+        wakeIfMoved()
     }
 
     // MARK: Scene
@@ -135,7 +154,7 @@ final class GlassLight {
     func setScene(_ a: Backdrop?, _ b: Backdrop?, mix: Double) {
         if let a, let b { scene = (a, b, min(1, max(0, mix))) } else { scene = nil }
         retarget()
-        if reduceMotion || link == nil { palette = target; updateColors(); redrawAll() }
+        if reduceMotion || link == nil { palette = target; updateColors(); redrawAll() } else { wakeIfMoved() }
     }
 
     private func retarget() {
@@ -147,6 +166,10 @@ final class GlassLight {
     }
 
     // MARK: Frame
+
+    private static let movingRate = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 60)
+    /// At rest the breathing changes brightness by under 1% in a twentieth of a second: invisible steps.
+    private static let restingRate = CAFrameRateRange(minimum: 10, maximum: 30, preferred: 20)
 
     fileprivate func tick(_ link: CADisplayLink) {
         let now = link.targetTimestamp
@@ -170,15 +193,29 @@ final class GlassLight {
         }
         // The colour glides to its target (about 0.4 s to settle): exponential, so it never overshoots or steps.
         let k = reduceMotion ? 1 : 1 - exp(-dt * 7)
-        palette = zip(palette, target).map { $0 + ($1 - $0) * k }
+        var colourGap = 0.0
+        for i in palette.indices {
+            palette[i] += (target[i] - palette[i]) * k
+            let d = target[i] - palette[i]
+            colourGap = max(colourGap, Swift.abs(d.x), Swift.abs(d.y), Swift.abs(d.z))
+        }
         updateColors()
         redrawAll()
+
+        // At rest (spring settled on its target, colour arrived) only the breathing moves: drop the frame rate.
+        let tx = min(1.25, max(-0.25, tiltTarget.x)), ty = min(1.25, max(-0.25, tiltTarget.y + scrollShift))
+        let settled = reduceMotion || (hypot(velocity.x, velocity.y) < 0.004
+                                       && hypot(tx - point.x, ty - point.y) < 0.002 && colourGap < 0.002)
+        if settled == moving {
+            moving = !settled
+            link.preferredFrameRateRange = moving ? Self.movingRate : Self.restingRate
+        }
     }
 
     private func redrawAll() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for surface in surfaces.allObjects { surface.redraw(light: self) }
+        for surface in surfaces.allObjects where surface.isShowing { surface.redraw(light: self) }
         CATransaction.commit()
     }
 
@@ -186,15 +223,13 @@ final class GlassLight {
 
     private func updateColors() {
         let t = min(1, max(0, Double(point.x)))
-        color = Self.uiColor(Self.blend(palette, at: t))
-        fadeColor = Self.uiColor(Self.blend(palette, at: 1 - t))
+        color = Self.blend(palette, at: t)
+        fadeColor = Self.blend(palette, at: 1 - t)
     }
 
     private static func blend(_ p: [SIMD3<Double>], at t: Double) -> SIMD3<Double> {
         t < 0.5 ? p[0] + (p[1] - p[0]) * (t * 2) : p[1] + (p[2] - p[1]) * ((t - 0.5) * 2)
     }
-
-    private static func uiColor(_ v: SIMD3<Double>) -> UIColor { UIColor(red: v.x, green: v.y, blue: v.z, alpha: 1) }
 
     /// Averages the photo's left, centre and right thirds by drawing it into a 3×1 bitmap, then lifts each to full
     /// brightness with moderate saturation so it reads as coloured light rather than a dark photo tone.
@@ -268,6 +303,14 @@ final class SheenSurfaceView: UIView {
         }
         haloMask.lineWidth = 7
         rimMask.lineWidth = 2.4   // half of it lies outside the shape and is clipped: ~1.2 pt visible
+        for conic in [halo, rim] {
+            conic.startPoint = CGPoint(x: 0.5, y: 0.5)
+            conic.locations = [0, 0.07, 0.17, 0.38, 0.5, 0.62, 0.83, 0.93, 1]
+        }
+        pool.locations = [0, 0.32, 0.68, 1]
+        // The uniform wash and base line are off: they made every block look the same.
+        volume.colors = nil
+        baseLine.colors = nil
         halo.mask = haloMask
         rim.mask = rimMask
         baseLineMask.lineWidth = 3
@@ -305,6 +348,25 @@ final class SheenSurfaceView: UIView {
     }
     
 
+    /// On screen and not inside something faded out (a tab kept alive behind the current one) or hidden.
+    var isShowing: Bool {
+        guard let window, !isHidden else { return false }
+        guard convert(bounds, to: window).intersects(window.bounds) else { return false }
+        var layer: CALayer? = self.layer
+        while let l = layer {
+            if l.isHidden || l.opacity < 0.01 { return false }
+            layer = l.superlayer
+        }
+        return true
+    }
+
+    private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    private static let clearColor = CGColor(colorSpace: space, components: [0, 0, 0, 0])!
+
+    private static func cg(_ c: SIMD3<Double>, _ alpha: Double) -> CGColor {
+        CGColor(colorSpace: space, components: [c.x, c.y, c.z, min(1, max(0, alpha))]) ?? clearColor
+    }
+
     func redraw(light: GlassLight) {
         guard let window, bounds.width > 1, bounds.height > 1 else { return }
         let frame = convert(bounds, to: window)
@@ -318,17 +380,14 @@ final class SheenSurfaceView: UIView {
         let distance = (dx * dx + dy * dy).squareRoot() / screen.height
         let k = strength * min(1, max(0.45, 1.15 - distance)) * light.breath
         let lit = light.color, far = light.fadeColor
+        let clear = Self.clearColor
 
         // Conic gradients start at the trailing edge and run clockwise; aim the start at the light.
         let dir = CGPoint(x: 0.5 + cos(angle) * 0.5, y: 0.5 + sin(angle) * 0.5)
         for (layer, main, back) in [(halo, 0.4 * k, 0.1 * k), (rim, 0.85 * k, 0.26 * k)] {
-            layer.startPoint = CGPoint(x: 0.5, y: 0.5)
             layer.endPoint = dir
-            layer.colors = [lit.withAlphaComponent(min(1, main)), lit.withAlphaComponent(min(1, main * 0.4)),
-                            UIColor.clear, UIColor.clear, far.withAlphaComponent(min(1, back)), UIColor.clear,
-                            UIColor.clear, lit.withAlphaComponent(min(1, main * 0.4)),
-                            lit.withAlphaComponent(min(1, main))].map(\.cgColor)
-            layer.locations = [0, 0.07, 0.17, 0.38, 0.5, 0.62, 0.83, 0.93, 1]
+            let full = Self.cg(lit, main), soft = Self.cg(lit, main * 0.4)
+            layer.colors = [full, soft, clear, clear, Self.cg(far, back), clear, clear, soft, full]
         }
 
         // The pool: one glow in screen space, centred on the light itself and about two thirds of the screen wide.
@@ -341,12 +400,7 @@ final class SheenSurfaceView: UIView {
                              y: (light.point.y * screen.height - frame.minY) / h)
         pool.startPoint = centre
         pool.endPoint = CGPoint(x: centre.x + radius / w, y: centre.y + radius / h)
-        pool.colors = [lit.withAlphaComponent(min(1, 0.42 * p)), lit.withAlphaComponent(min(1, 0.2 * p)),
-                       far.withAlphaComponent(min(1, 0.06 * p)), UIColor.clear].map(\.cgColor)
-        pool.locations = [0, 0.32, 0.68, 1]
-        // The uniform wash and base line are gone: they made every block look the same.
-        volume.colors = nil
-        baseLine.colors = nil
+        pool.colors = [Self.cg(lit, 0.42 * p), Self.cg(lit, 0.2 * p), Self.cg(far, 0.06 * p), clear]
 
         // Bloom: just inside the edge facing the light.
         let reachX = dx / max(abs(dx), abs(dy) * w / h, 1) * 0.42
@@ -354,7 +408,7 @@ final class SheenSurfaceView: UIView {
         let r = min(w, h) * 0.55
         bloom.startPoint = CGPoint(x: 0.5 + reachX, y: 0.5 + reachY)
         bloom.endPoint = CGPoint(x: bloom.startPoint.x + r / w, y: bloom.startPoint.y + r / h)
-        bloom.colors = [lit.withAlphaComponent(min(1, 0.16 * k)), lit.withAlphaComponent(0)].map(\.cgColor)
+        bloom.colors = [Self.cg(lit, 0.16 * k), Self.cg(lit, 0)]
     }
 }
 

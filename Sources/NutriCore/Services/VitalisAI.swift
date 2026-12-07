@@ -42,8 +42,12 @@ enum VitalisAI {
     static let maxQuestionLength = 200
 
     static func scan(jpeg: Data) async throws -> ScanResult {
-        let body = ScanBody(image: jpeg.base64EncodedString(), entitlement: await SubscriptionManager.shared.entitlementJWS())
-        return try await call(body)
+        try await scan(jpeg: jpeg, entitlement: await SubscriptionManager.shared.entitlementJWS())
+    }
+
+    /// With the subscription proof already in hand (fetched while the photo was being shrunk).
+    static func scan(jpeg: Data, entitlement: String?) async throws -> ScanResult {
+        try await call(ScanBody(image: jpeg.base64EncodedString(), entitlement: entitlement))
     }
 
     static func ask(_ question: String, meals: [MealEntry]) async throws -> AskResult {

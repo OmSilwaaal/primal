@@ -148,9 +148,10 @@ struct DataWheel: View {
         .simultaneousGesture(drag)
         .onAppear {
             if let k = centred, let i = summaries.firstIndex(where: { $0.kind == k }) { physics.jump(to: Double(i)) }
-            SceneMixer.shared.scenes = summaries.map(\.kind.scene)
+            let scenes = summaries.map(\.kind.scene)
+            if SceneMixer.shared.scenes != scenes { SceneMixer.shared.scenes = scenes }
             physics.onFrame = { SceneMixer.shared.position = $0 }   // the scene rides the same motion, frame by frame
-            SceneMixer.shared.position = physics.position
+            if SceneMixer.shared.position != physics.position { SceneMixer.shared.position = physics.position }
         }
         .onDisappear { physics.stop() }
         .onChange(of: index) { _, new in

@@ -63,6 +63,7 @@
 		5FCFF79115DFB2AF3A1314A2 /* NutrientAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 560B83020143CC838BC6F5D2 /* NutrientAnalyzer.swift */; };
 		64B269FD1AAE01171778F0D2 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C9CB56696939BD9DC16FF9F /* OnboardingView.swift */; };
 		6521971AF2F5022BF63A0E8B /* SunService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A1A1EEE304EF9FF344B5FE /* SunService.swift */; };
+		65244AB702154D3C84DD8778 /* PerfTourUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A75089B00A9BB3A88215A573 /* PerfTourUITests.swift */; };
 		664656CCC6A3F0F61FABC935 /* PortionControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BA6BC6DF3995A42BC131E41 /* PortionControl.swift */; };
 		6794DD1C4AC24278758616BE /* Bento.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95B2AAE49F9EB997F31DF39F /* Bento.swift */; };
 		6AA6BAFAB72F1F3AB70A3D46 /* DailyHydration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1082D74B25302B2EC64C638 /* DailyHydration.swift */; };
@@ -75,6 +76,7 @@
 		77BAD8C59581698F78094765 /* BiomarkersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC280A787F7031CC2EDA9DCE /* BiomarkersView.swift */; };
 		78BAAA27D7BFDC2A1C8A2756 /* PlacesMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD082626A804F4A3A2E08C21 /* PlacesMapView.swift */; };
 		7927F808E78F1D42559C06D1 /* DietRaterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D6FA7E66374E8996710C714 /* DietRaterView.swift */; };
+		7B5D95C487C7542EE4139128 /* HitchMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D769CCC7E68A8043EA63FE5F /* HitchMonitor.swift */; };
 		83271C448004FB5C865437EB /* PlaceSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A559C99831B64CEEC39210 /* PlaceSearch.swift */; };
 		872B186F016DFE4CA383591E /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C40E1E923AF5B43E2EBB1B /* Brand.swift */; };
 		875781566DE5DFE9445A464D /* NutrientPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 545E4E07743CA37C2C2FC4B8 /* NutrientPill.swift */; };
@@ -249,6 +251,7 @@
 		A1057EF263DDC3F56299B36C /* NutriCoreUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NutriCoreUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1082D74B25302B2EC64C638 /* DailyHydration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyHydration.swift; sourceTree = "<group>"; };
 		A336C044592CCC53D732B238 /* IBMPlexMono-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-SemiBold.ttf"; sourceTree = "<group>"; };
+		A75089B00A9BB3A88215A573 /* PerfTourUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerfTourUITests.swift; sourceTree = "<group>"; };
 		A96BE619D7E231B5AD304570 /* RawGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RawGuide.swift; sourceTree = "<group>"; };
 		A9877643B4EA57681697CFCA /* CameraDeviceUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraDeviceUITests.swift; sourceTree = "<group>"; };
 		AB0712DDAAF60F9760150B04 /* MealEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealEntry.swift; sourceTree = "<group>"; };
@@ -275,6 +278,7 @@
 		D399FAF59DB0AC5783943253 /* WeatherService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherService.swift; sourceTree = "<group>"; };
 		D40AF724808D1E7FDBCA06C0 /* AlgizMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlgizMark.swift; sourceTree = "<group>"; };
 		D64FDE299318AFBD383F4AFC /* ReviewShotsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewShotsUITests.swift; sourceTree = "<group>"; };
+		D769CCC7E68A8043EA63FE5F /* HitchMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HitchMonitor.swift; sourceTree = "<group>"; };
 		D7C1E509D1AC6621CA603E0A /* BatchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchViews.swift; sourceTree = "<group>"; };
 		D91C5E310CB05D3319FE282A /* RawTaxonomy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RawTaxonomy.swift; sourceTree = "<group>"; };
 		D9A77EBAD8D87738E365240C /* Constants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Constants.swift; sourceTree = "<group>"; };
@@ -544,6 +548,7 @@
 				AF125DA9A68420B8F434A5F6 /* GoalsUITests.swift */,
 				3E6AF28B2C4786E8AAD54180 /* PageSwipeUITests.swift */,
 				0247D184034FA3BCA91A898F /* PaymentUITests.swift */,
+				A75089B00A9BB3A88215A573 /* PerfTourUITests.swift */,
 				BA29EAA2BBF6910BC2F38529 /* PortionShotsUITests.swift */,
 				D64FDE299318AFBD383F4AFC /* ReviewShotsUITests.swift */,
 				0D21C12229FA392744A89F5A /* TourUITests.swift */,
@@ -600,6 +605,7 @@
 				6B7DF9F11867B82EFACF1261 /* BarcodeLookupService.swift */,
 				9139A9FEEF058D4EB56BD291 /* FoodWater.swift */,
 				769427C22DA958F77EB83F82 /* GoalCalendar.swift */,
+				D769CCC7E68A8043EA63FE5F /* HitchMonitor.swift */,
 				251F0BEBCB947BC76AB847EC /* LocationManager.swift */,
 				F2E907E2F0A8AA847C698087 /* MealLogger.swift */,
 				21FF1D7EDF634C3DBC0E2D5F /* PhotoMeal.swift */,
@@ -916,6 +922,7 @@
 				C1A5095B0B908CC77953FA7C /* GroupDetailSheet.swift in Sources */,
 				98511612CDB6663E002612FD /* HealthKitManager.swift in Sources */,
 				CF23A47B102473377F1995EA /* HealthPrimingView.swift in Sources */,
+				7B5D95C487C7542EE4139128 /* HitchMonitor.swift in Sources */,
 				7172BD5119E72912B6906701 /* InsightsEngine.swift in Sources */,
 				348285252845E60D65AF4711 /* LegalView.swift in Sources */,
 				AF61CA4D3AE070996A739D69 /* LocationManager.swift in Sources */,
@@ -978,6 +985,7 @@
 				1396D7EE5EDDEC709E08969B /* GoalsUITests.swift in Sources */,
 				AAC25FC421134816D819B7A5 /* PageSwipeUITests.swift in Sources */,
 				CE876616C9390D2C6F6E7D58 /* PaymentUITests.swift in Sources */,
+				65244AB702154D3C84DD8778 /* PerfTourUITests.swift in Sources */,
 				0691BE4573B0EE711B231383 /* PortionShotsUITests.swift in Sources */,
 				1EE8AF69384A9C063C85FEDA /* ReviewShotsUITests.swift in Sources */,
 				5169CB531E250B952AB8F9D1 /* TourUITests.swift in Sources */,

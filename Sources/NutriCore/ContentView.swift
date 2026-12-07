@@ -67,6 +67,7 @@ struct ContentView: View {
                 ForEach([AppTab.home, .data, .profile], id: \.self) { t in
                     if visited.contains(t) || tab == t {
                         page(t)
+                            .environment(\.pageVisible, tab == t)
                             .opacity(tab == t ? 1 : 0)
                             .allowsHitTesting(tab == t)
                             .accessibilityHidden(tab != t)
@@ -105,7 +106,7 @@ struct ContentView: View {
         .background(Color.ncBg.ignoresSafeArea())
         .onAppear {
             Backdrop.prewarm()
-            SceneMixer.shared.active = tab == .data
+            if SceneMixer.shared.active != (tab == .data) { SceneMixer.shared.active = tab == .data }
         }
     }
 
@@ -131,12 +132,21 @@ struct ContentView: View {
         // Set the direction first, then change tab on the next pass, so the outgoing screen's removal
         // transition already knows which way to go.
         forward = new > tab
-        visited.insert(tab)
-        visited.insert(new)
+        // Only write what changes: every write re-renders whatever reads it, mid-switch.
+        if !visited.contains(tab) || !visited.contains(new) { visited.formUnion([tab, new]) }
         withAnimation(.easeInOut(duration: 0.2)) { tab = new }
         // Data's scenes fade in and out a little slower than the content, so the photo change reads as one move.
-        withAnimation(.smooth(duration: 0.6)) { SceneMixer.shared.active = new == .data }
+        if SceneMixer.shared.active != (new == .data) {
+            withAnimation(.smooth(duration: 0.6)) { SceneMixer.shared.active = new == .data }
+        }
     }
+}
+
+// MARK: - Page visibility
+
+extension EnvironmentValues {
+    /// False on a tab kept alive behind the current one: continuous animations there pause (nothing to see).
+    @Entry var pageVisible: Bool = true
 }
 
 // MARK: - Page swiping

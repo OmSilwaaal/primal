@@ -55,7 +55,12 @@ struct SearchView: View {
                               })
             }
         }
-        .onAppear { isSearchFocused = true }
+        // The keyboard comes up once the sheet has slid in: both moving at once (and the keyboard's first load)
+        // made the sheet stutter on its way up.
+        .task {
+            try? await Task.sleep(for: .milliseconds(380))
+            if !Task.isCancelled { isSearchFocused = true }
+        }
     }
 
     private var searchField: some View {

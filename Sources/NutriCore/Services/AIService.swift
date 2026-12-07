@@ -1,5 +1,7 @@
 import Foundation
 import UIKit
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Photo meal recognition: the photo goes to the `ai` Edge Function (Claude Haiku 5.5, rate limited on the server);
 /// each food it names is then matched to USDA on the device for its full nutrient profile (see `PhotoMeal`).
@@ -25,8 +27,12 @@ final class AIService: ObservableObject {
         defer { isAnalyzing = false }
 
         do {
+            // Shrink the photo while the subscription proof and the sign-in are fetched: neither waits for the other.
+            async let entitlement = SubscriptionManager.shared.entitlementJWS()
+            async let signedIn = AuthManager.shared.ensureSession()
             let jpeg = try await Task.detached(priority: .userInitiated) { try Self.prepare(imageData) }.value
-            let reply = try await VitalisAI.scan(jpeg: jpeg)
+            _ = await signedIn
+            let reply = try await VitalisAI.scan(jpeg: jpeg, entitlement: await entitlement)
             scansLeftToday = reply.remaining
             let meal = await PhotoMeal.resolve(reply.items)
             if meal.parts.isEmpty { errorMessage = "No food recognised. Try again with the plate centred." }
@@ -47,7 +53,23 @@ final class AIService: ObservableObject {
 
     /// Downscale + recompress: full-resolution photos are several MB and slow the request for no accuracy gain.
     /// The server only accepts JPEGs up to 1.2 MB, so this also keeps every photo inside that.
+    /// Decodes straight to 1024 px (ImageIO reads a 12 MP photo at the smaller size, never the full ~48 MB bitmap),
+    /// upright, then encodes the JPEG; the full decode is only a fallback.
     nonisolated static func prepare(_ data: Data) throws -> Data {
+        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true,
+               kCGImageSourceCreateThumbnailWithTransform: true,
+               kCGImageSourceShouldCacheImmediately: true,
+               kCGImageSourceThumbnailMaxPixelSize: 1024,
+           ] as CFDictionary) {
+            for quality in [0.7, 0.55, 0.4] {
+                let out = NSMutableData()
+                guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { break }
+                CGImageDestinationAddImage(dest, small, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+                if CGImageDestinationFinalize(dest), out.length <= 1_100_000 { return out as Data }
+            }
+        }
         guard let image = UIImage(data: data) else { throw PrepareError.badImage }
         let maxSide: CGFloat = 1024
         let scale = min(1, maxSide / max(image.size.width, image.size.height))

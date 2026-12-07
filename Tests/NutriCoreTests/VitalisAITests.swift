@@ -1,4 +1,7 @@
 import XCTest
+import UIKit
+import ImageIO
+import UniformTypeIdentifiers
 @testable import NutriCore
 
 /// The app side of the AI: what it sends (only the last 30 days, at most 40 foods, no free text beyond names) and
@@ -52,5 +55,25 @@ final class VitalisAITests: XCTestCase {
         XCTAssertEqual(Array(jpeg.prefix(3)), [0xFF, 0xD8, 0xFF], "a JPEG, which is all the server accepts")
         let image = try XCTUnwrap(UIImage(data: jpeg))
         XCTAssertLessThanOrEqual(max(image.size.width, image.size.height), 1024)
+        XCTAssertEqual(image.size.width / image.size.height, 4.0 / 3.0, accuracy: 0.01)
+    }
+
+    func testAPortraitPhotoStaysUpright() throws {
+        // The camera stores a portrait shot sideways with an EXIF orientation; the shrunk photo must come out
+        // portrait (pixels turned), since the server and the model don't read EXIF.
+        let ctx = CGContext(data: nil, width: 4000, height: 3000, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(red: 0.8, green: 0.3, blue: 0.2, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: 4000, height: 3000))
+        let data = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, ctx.makeImage()!, [kCGImagePropertyOrientation: CGImagePropertyOrientation.right.rawValue] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let jpeg = try AIService.prepare(data as Data)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
+        let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        let w = try XCTUnwrap(props[kCGImagePropertyPixelWidth] as? Int), h = try XCTUnwrap(props[kCGImagePropertyPixelHeight] as? Int)
+        XCTAssertEqual(w, 768); XCTAssertEqual(h, 1024)
+        XCTAssertEqual((props[kCGImagePropertyOrientation] as? Int) ?? 1, 1)
     }
 }

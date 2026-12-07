@@ -5,6 +5,9 @@ import Supabase
 @main
 struct NutriCoreApp: App {
     init() {
+        #if DEBUG
+        HitchMonitor.startIfRequested()
+        #endif
         // SwiftData keeps its store in Application Support (inside the App Group, shared with the widgets). On a
         // fresh install that folder doesn't exist yet, and Core Data logs a page of errors before recovering, so
         // make it first.

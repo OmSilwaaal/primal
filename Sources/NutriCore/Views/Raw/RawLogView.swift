@@ -58,7 +58,7 @@ struct RawLogView: View {
                         FieldLabel(text: "Category")
                         FlowLayout(spacing: 8) {
                             ForEach(species.categories) { c in
-                                Chip(label: c.label, selected: c == category) { withAnimation(.smooth(duration: 0.3)) { category = c } }
+                                Chip(label: c.label, selected: c == category) { withAnimation(Motion.small) { category = c } }
                                     .transition(.scale(scale: 0.85).combined(with: .opacity))
                             }
                         }
@@ -208,7 +208,7 @@ struct RawLogView: View {
 
     /// Switches species and drops any choice that doesn't exist for it; the option chips animate in and out.
     private func select(_ s: RawSpecies) {
-        withAnimation(.smooth(duration: 0.3)) {
+        withAnimation(Motion.small) {
             species = s
             if batch?.species != s.rawValue { batchId = nil }
             if !s.categories.contains(category) { category = .muscle }
@@ -351,7 +351,7 @@ struct RiskSummaryCard: View {
                     }
                 }
                 Button {
-                    withAnimation(.snappy) { expanded.toggle() }
+                    withAnimation(Motion.small) { expanded.toggle() }
                 } label: {
                     HStack(spacing: 4) {
                         Text(expanded ? "Hide how it's scored" : "How it's scored")

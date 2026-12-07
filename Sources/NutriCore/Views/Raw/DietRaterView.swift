@@ -124,7 +124,7 @@ struct SpectrumBar: View {
                     if active {
                         Rectangle().fill(Color.ncPrimary).frame(width: 12, height: 12)
                             .offset(x: (w - 12) * position)
-                            .animation(.smooth(duration: 0.7), value: position)
+                            .animation(Motion.glide(0.7), value: position)
                     }
                 }
                 .frame(height: 14)
@@ -167,6 +167,6 @@ struct CompositionBar: View {
                 }
             }
         }
-        .animation(.smooth, value: segments.map { $0.1 })
+        .animation(Motion.page, value: segments.map { $0.1 })
     }
 }

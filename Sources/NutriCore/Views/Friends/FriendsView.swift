@@ -70,8 +70,8 @@ struct FriendsView: View {
             .sheet(isPresented: $showAdd) { AddFriendView() }
             .task { if social.myId != nil { await social.refreshFriends() } }
         }
-        .animation(.smooth, value: social.friends)
-        .animation(.smooth, value: social.incoming.count)
+        .animation(Motion.page, value: social.friends)
+        .animation(Motion.page, value: social.incoming.count)
     }
 
     private var header: some View {

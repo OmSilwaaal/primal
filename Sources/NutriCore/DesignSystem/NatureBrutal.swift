@@ -409,7 +409,7 @@ struct LineGauge: View {
                 }
                 Rectangle().fill(tint)
                     .frame(width: geo.size.width * min(max(value, 0), 1))
-                    .animation(.smooth(duration: 0.6), value: value)
+                    .animation(Motion.glide(0.6), value: value)
             }
         }
         .frame(height: height)

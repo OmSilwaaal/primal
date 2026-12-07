@@ -341,7 +341,7 @@ struct PressScaleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? scale : 1)
-            .animation(.spring(response: 0.22, dampingFraction: 0.75), value: configuration.isPressed)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 
@@ -499,8 +499,8 @@ private struct RuneFlash: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onChange(of: trigger) { _, _ in
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { visible = true }
-                withAnimation(.easeOut(duration: 0.4).delay(0.35)) { visible = false }
+                withAnimation(Motion.small) { visible = true }
+                withAnimation(Motion.small.delay(0.35)) { visible = false }
             }
     }
 }

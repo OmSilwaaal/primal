@@ -51,7 +51,7 @@ struct SearchView: View {
                               onLog: { log(food) },
                               onCancel: {
                                   portionsTask?.cancel()
-                                  withAnimation(.easeOut(duration: 0.2)) { selectedFood = nil }
+                                  withAnimation(Motion.small) { selectedFood = nil }
                               })
             }
         }
@@ -108,7 +108,7 @@ struct SearchView: View {
                     SearchResultRow(food: food) {
                         isSearchFocused = false
                         select(food)
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selectedFood = food }
+                        withAnimation(Motion.small) { selectedFood = food }
                     }
                     .overlay(alignment: .top) {
                         if i > 0 { Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1) }
@@ -134,7 +134,7 @@ struct SearchView: View {
             guard !Task.isCancelled, selectedFood?.fdcId == food.fdcId, !portions.isEmpty else { return }
             units = ServingUnit.options([label].compactMap { $0 } + portions)
             if unit.isGram, servingSize == opening, let natural = ServingUnit.preferred(in: portions) {
-                withAnimation(.smooth) {
+                withAnimation(Motion.page) {
                     unit = natural
                     servingSize = natural.grams
                 }

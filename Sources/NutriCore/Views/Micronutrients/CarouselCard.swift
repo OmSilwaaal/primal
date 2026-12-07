@@ -169,7 +169,7 @@ private struct NutrientBar: View {
                     .frame(width: max(h, geo.size.width * share))
             }
         }
-        .animation(.spring(response: 0.5, dampingFraction: 0.86), value: share)
+        .animation(Motion.page, value: share)
         .accessibilityHidden(true)
     }
 

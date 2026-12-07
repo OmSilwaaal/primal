@@ -281,7 +281,7 @@ struct ProfileView: View {
 
             Button {
                 Haptics.tap()
-                withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.38)) { expanded.toggle() }
+                withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : Motion.expand) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
                     Text(expanded ? "Less info" : "More info").font(.ui(size: 15, weight: .medium))
@@ -685,7 +685,7 @@ private struct TileRing: View {
                 .trim(from: 0, to: min(progress, 1))
                 .stroke(Color.white, style: StrokeStyle(lineWidth: width, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.smooth(duration: 0.6), value: progress)
+                .animation(Motion.glide(0.6), value: progress)
             VStack(spacing: 0) {
                 AlgizMark().fill(Color.white.opacity(progress >= 1 ? 1 : 0.5)).frame(width: 8, height: 10)
                     .padding(.bottom, 3)
@@ -1520,7 +1520,7 @@ private struct WeightTrendSheet: View {
                     let on = span == s
                     Button {
                         Haptics.selection()
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { span = s; selected = nil }
+                        withAnimation(reduceMotion ? nil : Motion.small) { span = s; selected = nil }
                     } label: {
                         Text(s.rawValue).font(.mono(11, .semibold))
                             .foregroundColor(on ? Mono.onWhite : .white)
@@ -1627,11 +1627,11 @@ private struct WeightTrendSheet: View {
                             let nearest = logs.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
                             if nearest != selected {
                                 Haptics.selection()
-                                withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.86)) { selected = nearest }
+                                withAnimation(reduceMotion ? nil : Motion.small) { selected = nearest }
                             }
                         }
                         .onEnded { _ in
-                            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { selected = nil }
+                            withAnimation(reduceMotion ? nil : Motion.small) { selected = nil }
                         })
             }
         }
@@ -1698,7 +1698,7 @@ private struct PlanEditor: View {
                     let on = activity == key
                     Button {
                         Haptics.selection()
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { activity = key }
+                        withAnimation(Motion.small) { activity = key }
                     } label: {
                         Text(label).font(.ui(size: 14, weight: .semibold))
                             .foregroundColor(on ? Mono.onWhite : Mono.text)
@@ -1879,7 +1879,7 @@ struct MonthCalendar: View {
         if let selected {
             Button {
                 Haptics.selection()
-                withAnimation(.smooth(duration: 0.25)) { selected.wrappedValue = MonthMath.cal.startOfDay(for: day) }
+                withAnimation(Motion.small) { selected.wrappedValue = MonthMath.cal.startOfDay(for: day) }
             } label: { face }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -1910,7 +1910,7 @@ struct MonthSwitcher: View {
     private func step(_ by: Int, _ icon: String, _ label: String) -> some View {
         Button {
             Haptics.selection()
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { month = MonthMath.adding(by, to: month) }
+            withAnimation(Motion.page) { month = MonthMath.adding(by, to: month) }
         } label: {
             Image(systemName: icon).font(.ui(size: 12, weight: .semibold)).foregroundColor(Mono.text)
                 .frame(width: 32, height: 32)
@@ -1931,7 +1931,7 @@ extension View {
             guard abs(value.translation.width) > abs(value.translation.height), abs(value.translation.width) > 40
             else { return }
             Haptics.selection()
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) {
+            withAnimation(Motion.page) {
                 month.wrappedValue = MonthMath.adding(value.translation.width < 0 ? 1 : -1, to: month.wrappedValue)
             }
         })
@@ -2076,7 +2076,7 @@ struct GoalsView: View {
             }
         }
         .bentoTile(padding: 18, art: .sprig)
-        .animation(.smooth(duration: 0.25), value: selected)
+        .animation(Motion.small, value: selected)
     }
 
     private func goalRow(_ goal: Goal, canTick: Bool, first: Bool) -> some View {
@@ -2101,7 +2101,7 @@ struct GoalsView: View {
             Spacer(minLength: 8)
             Button {
                 Haptics.selection()
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { goal.toggle(on: selected) }
+                withAnimation(Motion.small) { goal.toggle(on: selected) }
                 try? context.save()
                 if !isDone { Haptics.success() }
             } label: {
@@ -2138,7 +2138,7 @@ struct GoalsView: View {
             }
             Button(role: .destructive) {
                 GoalCalendar.remove(goal)
-                withAnimation(.smooth) { context.delete(goal) }
+                withAnimation(Motion.page) { context.delete(goal) }
                 try? context.save()
             } label: { Label("Delete goal", systemImage: "trash") }
         }
@@ -2256,7 +2256,7 @@ private struct GoalEditor: View {
                     }
                     dateRow(schedule == .once ? "On" : "Starts", $date)
                     if schedule != .once {
-                        Toggle(isOn: $hasEnd.animation(.smooth)) {
+                        Toggle(isOn: $hasEnd.animation(Motion.page)) {
                             Text("Ends").font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
                         }
                         .tint(.ncMoss)
@@ -2279,7 +2279,7 @@ private struct GoalEditor: View {
                     .padding(.top, 4)
             }
             .padding(.horizontal, 20).padding(.bottom, 30)
-            .animation(.smooth(duration: 0.25), value: schedule)
+            .animation(Motion.small, value: schedule)
         }
         .scrollDismissesKeyboard(.interactively)
         .presentationDetents([.large])

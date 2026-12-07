@@ -57,7 +57,7 @@ struct PortionControl: View {
             }
             .padding(4)
             .glass(.clear, in: Capsule())
-            .animation(.smooth, value: grams)
+            .animation(Motion.page, value: grams)
         }
     }
 

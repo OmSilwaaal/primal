@@ -61,7 +61,7 @@ struct BatchEditView: View {
                     if species.categories.count > 1 {
                         FlowLayout(spacing: 8) {
                             ForEach(species.categories) { c in
-                                Chip(label: c.label, selected: c == category) { withAnimation(.smooth(duration: 0.3)) { category = c } }
+                                Chip(label: c.label, selected: c == category) { withAnimation(Motion.small) { category = c } }
                                     .transition(.scale(scale: 0.85).combined(with: .opacity))
                             }
                         }
@@ -154,7 +154,7 @@ struct BatchEditView: View {
 
     /// Switches species and drops any choice that doesn't exist for it (see RawSpecies rules).
     private func selectSpecies(_ s: RawSpecies) {
-        withAnimation(.smooth(duration: 0.3)) {
+        withAnimation(Motion.small) {
             species = s
             if !s.categories.contains(category) { category = .muscle }
             if !s.organs.contains(organ), let first = s.organs.first { organ = first }

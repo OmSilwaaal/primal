@@ -538,7 +538,7 @@ struct PaymentView: View {
                         let on = plan == p
                         Button {
                             Haptics.selection()
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { plan = p }
+                            withAnimation(Motion.small) { plan = p }
                         } label: {
                             VStack(spacing: 2) {
                                 HStack(spacing: 6) {
@@ -574,7 +574,7 @@ struct PaymentView: View {
                         let on = m == method
                         Button {
                             Haptics.selection()
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { methodRaw = m.rawValue }
+                            withAnimation(Motion.small) { methodRaw = m.rawValue }
                         } label: {
                             Label(m.short, systemImage: m.icon).font(.ui(size: 14, weight: .semibold))
                                 .foregroundColor(on ? Mono.onWhite : .white)

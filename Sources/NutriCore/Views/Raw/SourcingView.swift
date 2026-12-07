@@ -111,7 +111,7 @@ struct DietModeView: View {
                     ForEach(DietMode.allCases) { m in
                         Button {
                             Haptics.selection()
-                            withAnimation(.snappy) { modeRaw = m.rawValue }
+                            withAnimation(Motion.small) { modeRaw = m.rawValue }
                         } label: {
                             VStack(spacing: 0) {
                                 HStack(alignment: .top, spacing: 16) {

@@ -114,7 +114,7 @@ struct DashboardView: View {
                                 .transition(.scale(scale: 0.85).combined(with: .opacity))
                             }
                         }
-                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isToday)
+                        .animation(Motion.small, value: isToday)
 
                     CalorieTile(total: dayMeals.totalCalories, goal: goals.calories, isToday: isToday, macros: [
                         ("Protein", dayMeals.totalProtein, goals.protein),
@@ -167,7 +167,7 @@ struct DashboardView: View {
                     MealsTile(meals: dayMeals, readOnly: !isToday, onAdd: onSearch, onEdit: { editingMeal = $0 }) { meal in
                         Haptics.success()
                         let name = meal.foodName.components(separatedBy: ",").first ?? meal.foodName
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { MealLogger.delete(meal, in: modelContext) }
+                        withAnimation(Motion.page) { MealLogger.delete(meal, in: modelContext) }
                         ToastCenter.shared.show("Removed — \(name)")
                     }
                     // Each day's list fades in rather than snapping when the date changes.
@@ -187,7 +187,7 @@ struct DashboardView: View {
                 WaterSheet(drinksMl: drinksMl, foodMl: foodWaterMl) { ml in
                     guard let hydration = todaysHydration else { return }
                     let ounces = ml / WaterSheet.mlPerOunce
-                    withAnimation(.smooth(duration: 0.45)) { hydration.waterOunces += ounces }
+                    withAnimation(Motion.page) { hydration.waterOunces += ounces }
                     try? modelContext.save()
                     healthManager.saveDietaryWater(ounces: ounces)
                     waterRipple += 1
@@ -201,7 +201,7 @@ struct DashboardView: View {
                     session.start = .now
                     session.minutes = minutes
                     session.source = "manual"
-                    withAnimation(.smooth(duration: 0.45)) { modelContext.insert(session) }
+                    withAnimation(Motion.page) { modelContext.insert(session) }
                     try? modelContext.save()
                     sunSpin += 1
                     Haptics.success()
@@ -276,7 +276,7 @@ struct DashboardView: View {
     private func select(_ day: Date) {
         let day = Calendar.current.startOfDay(for: day)
         guard day != selectedDay else { return }
-        withAnimation(.smooth(duration: 0.45)) { selectedDay = day }
+        withAnimation(Motion.page) { selectedDay = day }
     }
 }
 
@@ -446,14 +446,14 @@ private struct DateWheel: View {
             onSelect(new)
         }
         .onChange(of: selected) { _, new in
-            if centered != new { withAnimation(.smooth(duration: 0.45)) { centered = new } }
+            if centered != new { withAnimation(Motion.page) { centered = new } }
         }
     }
 
     private func pill(_ day: EatingCycle.Day) -> some View {
         let on = day.id == selected
         return Button {
-            withAnimation(.smooth(duration: 0.45)) { centered = day.id }
+            withAnimation(Motion.page) { centered = day.id }
         } label: {
             VStack(spacing: 6) {
                 Text(day.weekday.capitalized).font(.ui(size: 12, weight: .medium)).opacity(0.8)
@@ -475,7 +475,7 @@ private struct DateWheel: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .animation(.smooth(duration: 0.3), value: on)
+        .animation(Motion.small, value: on)
         .accessibilityLabel("\(day.id.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(day.mark.spoken)")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -542,17 +542,17 @@ private struct CalorieTile: View {
                     .trim(from: 0, to: min(progress, 1))
                     .stroke(Mono.text, style: StrokeStyle(lineWidth: ringWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.smooth(duration: 0.6), value: progress)
+                    .animation(Motion.glide(0.6), value: progress)
                 VStack(spacing: 2) {
                     AlgizMark().fill(Mono.text.opacity(reached ? 1 : 0.45))
                         .frame(width: 14, height: 18)
                         .padding(.bottom, 6)
-                        .animation(.smooth(duration: 0.4), value: reached)
+                        .animation(Motion.small, value: reached)
                     Text(Int(total).formatted()).font(.bentoNumber(56)).tracking(Font.bentoTracking(56))
                         .foregroundColor(Mono.text)
                         .lineLimit(1).minimumScaleFactor(0.5)
                         .contentTransition(.numericText())
-                        .animation(.smooth, value: Int(total))
+                        .animation(Motion.page, value: Int(total))
                     Text("kcal").font(.ui(size: 14, weight: .medium)).foregroundColor(Mono.label)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(remaining.value).font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
@@ -632,7 +632,7 @@ struct WaterSheet: View {
                 Text(amount >= 1000 ? String(format: "%.2g", amount / 1000) : "\(Int(amount))")
                     .font(.bentoNumber(44)).tracking(Font.bentoTracking(44))
                     .contentTransition(.numericText())
-                    .animation(.snappy(duration: 0.2), value: amount)
+                    .animation(Motion.small, value: amount)
                 Text(amount >= 1000 ? "L" : "ml").font(.ui(size: 15, weight: .medium)).foregroundColor(Mono.label)
             }
             .foregroundColor(Mono.text)
@@ -680,7 +680,7 @@ struct SunSheet: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("\(Int(amount))").font(.bentoNumber(44)).tracking(Font.bentoTracking(44))
                     .contentTransition(.numericText())
-                    .animation(.snappy(duration: 0.2), value: amount)
+                    .animation(Motion.small, value: amount)
                 Text("min").font(.ui(size: 15, weight: .medium)).foregroundColor(Mono.label)
             }
             .foregroundColor(Mono.text)

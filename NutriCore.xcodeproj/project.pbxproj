@@ -32,6 +32,7 @@
 		25260171DFF845CA05C8ACE7 /* UserProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97522CB9E8D36549A45F50D7 /* UserProfile.swift */; };
 		26F69C488D1F94583362F41B /* ScanningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA6B1D307D347BECD6437424 /* ScanningTests.swift */; };
 		2C32FA2EBC12A8D487F12DC7 /* VitalisWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FF8A251BD74245E399900274 /* VitalisWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		31AFFB4F2520BC204AA6FFA5 /* Motion.swift in Sources */ = {isa = PBXBuildFile; fileRef = F44F92BB0B3E133EC6826FD5 /* Motion.swift */; };
 		3379C215384E0B161195038B /* GoalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA611EACB126E6FCB40A6A8 /* GoalTests.swift */; };
 		339F3F8D06EB24AAE684932D /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F7638AF465E74372A0689C3 /* WidgetSnapshot.swift */; };
 		346DB15E16EDD928196A767F /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F78859EB1EF10E4D7B7F4E92 /* ProfileView.swift */; };
@@ -293,6 +294,7 @@
 		F1F43AEEE97508ADEB765043 /* HealthKitManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitManager.swift; sourceTree = "<group>"; };
 		F1FABA44CBED5392AD7FFB9D /* NutriCoreTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NutriCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F2E907E2F0A8AA847C698087 /* MealLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealLogger.swift; sourceTree = "<group>"; };
+		F44F92BB0B3E133EC6826FD5 /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
 		F496E7479856A5090E10B5C1 /* PaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallView.swift; sourceTree = "<group>"; };
 		F78859EB1EF10E4D7B7F4E92 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
 		FB2900E28FAD8503B46089A9 /* NatureBrutal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NatureBrutal.swift; sourceTree = "<group>"; };
@@ -651,6 +653,7 @@
 				AC465D780DCE4BD10AD5E9A1 /* Color+Extensions.swift */,
 				C1BBE5253355C28064890C87 /* Glass.swift */,
 				980C1948FB1B261D3DAAF19B /* GlassLight.swift */,
+				F44F92BB0B3E133EC6826FD5 /* Motion.swift */,
 				FB2900E28FAD8503B46089A9 /* NatureBrutal.swift */,
 			);
 			path = DesignSystem;
@@ -930,6 +933,7 @@
 				124173302101384832CB9559 /* MealEntry.swift in Sources */,
 				750F6508177D60A155055D46 /* MealLogger.swift in Sources */,
 				D0CCA8172B9F7CE11D248C2E /* MicronutrientsView.swift in Sources */,
+				31AFFB4F2520BC204AA6FFA5 /* Motion.swift in Sources */,
 				525E04D2521C2588CE875FCE /* NatureBrutal.swift in Sources */,
 				C3DBAB9B35225D2538E31F07 /* NutriCoreApp.swift in Sources */,
 				5FCFF79115DFB2AF3A1314A2 /* NutrientAnalyzer.swift in Sources */,

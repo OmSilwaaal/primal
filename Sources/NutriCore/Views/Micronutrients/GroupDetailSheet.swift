@@ -138,7 +138,7 @@ struct GroupDetailSheet: View {
         return VStack(alignment: .leading, spacing: 0) {
             Button {
                 Haptics.selection()
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                withAnimation(Motion.page) {
                     if open { expanded.remove(n.id) } else { expanded.insert(n.id) }
                 }
             } label: {

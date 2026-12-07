@@ -76,7 +76,7 @@ struct OnboardingView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .animation(.easeOut(duration: 0.22), value: emailMode)
+        .animation(Motion.small, value: emailMode)
         .onSubmit {
             if focus == .email { focus = .password } else { submit() }
         }
@@ -102,7 +102,7 @@ struct OnboardingView: View {
         .frame(maxWidth: .infinity)
         // The words follow the rune as it finishes drawing.
         .opacity(wordmarkShown ? 1 : 0)
-        .animation(.easeOut(duration: 0.5).delay(0.55), value: wordmarkShown)
+        .animation(Motion.page.delay(0.55), value: wordmarkShown)
         .onAppear { wordmarkShown = true }
         .accessibilityElement(children: .combine)
     }
@@ -255,7 +255,7 @@ struct CapsuleAuthButtonStyle: ButtonStyle {
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.spring(response: 0.22, dampingFraction: 0.75), value: configuration.isPressed)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 

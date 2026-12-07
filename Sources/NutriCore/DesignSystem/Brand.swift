@@ -89,14 +89,14 @@ struct LaunchHandoff: View {
 
     private func play() async {
         if reduceMotion {
-            withAnimation(.easeOut(duration: 0.25)) { leaving = true }
+            withAnimation(Motion.small) { leaving = true }
             try? await Task.sleep(for: .milliseconds(280))
         } else {
             // Short: the rune turns upright and fades in under half a second, so the app is in your hands fast.
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) { upright = true }
+            withAnimation(Motion.small) { upright = true }
             try? await Task.sleep(for: .milliseconds(240))
             Haptics.tap()
-            withAnimation(.easeOut(duration: 0.22)) { leaving = true }
+            withAnimation(Motion.small) { leaving = true }
             try? await Task.sleep(for: .milliseconds(230))
         }
         Self.played = true
@@ -117,7 +117,7 @@ struct RuneReveal: View {
                 Rectangle().frame(height: shown || reduceMotion ? height : 0)
             }
             .frame(width: width, height: height)
-            .onAppear { withAnimation(.easeOut(duration: 0.7).delay(0.15)) { shown = true } }
+            .onAppear { withAnimation(Motion.glide(0.7).delay(0.15)) { shown = true } }
             .accessibilityHidden(true)
     }
 }

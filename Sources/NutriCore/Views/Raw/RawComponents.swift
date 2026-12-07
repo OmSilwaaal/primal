@@ -75,7 +75,7 @@ struct Chip: View {
     var body: some View {
         Button {
             Haptics.selection()
-            withAnimation(.snappy(duration: 0.2)) { action() }
+            withAnimation(Motion.small) { action() }
         } label: {
             HStack(spacing: 6) {
                 if let icon { Image(systemName: icon).font(.ui(size: 12, weight: .medium)) }
@@ -139,7 +139,7 @@ struct RawField: View {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .strokeBorder(Color.white.opacity(focused ? 0.45 : 0), lineWidth: 1)
                 }
-                .animation(.easeOut(duration: 0.2), value: focused)
+                .animation(Motion.small, value: focused)
         }
     }
 }
@@ -161,7 +161,7 @@ struct ScalePicker: View {
                 ForEach(1...5, id: \.self) { n in
                     Button {
                         Haptics.selection()
-                        withAnimation(.snappy(duration: 0.2)) { value = (value == n ? 0 : n) }
+                        withAnimation(Motion.small) { value = (value == n ? 0 : n) }
                     } label: {
                         Rectangle()
                             .fill(n <= value ? Color.ncPrimary : Color.clear)

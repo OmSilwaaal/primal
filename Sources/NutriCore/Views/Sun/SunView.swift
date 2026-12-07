@@ -73,7 +73,7 @@ struct SunView: View {
         RawCard(title: "Outside today", trailing: streak > 0 ? "\(streak)-day streak" : "Goal \(goal) min", index: "01") {
             VStack(alignment: .leading, spacing: 20) {
                 Metric(value: "\(Int(todayMin))", unit: "min", caption: "of a \(goal)-minute goal", size: 64)
-                    .animation(.smooth, value: Int(todayMin))
+                    .animation(Motion.page, value: Int(todayMin))
                 LineGauge(value: todayMin / Double(max(goal, 1)))
                 HStack {
                     Text("Daily goal").font(.ui(size: 15)).foregroundColor(.ncSecondary)

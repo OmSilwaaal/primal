@@ -94,7 +94,7 @@ struct ContentView: View {
             ToastOverlay().zIndex(60)
         }
         .onPreferenceChange(HidesTabBarKey.self) { hidden in
-            withAnimation(.easeOut(duration: 0.2)) { childHidesTabBar = hidden }
+            withAnimation(Motion.small) { childHidesTabBar = hidden }
         }
         .onPreferenceChange(ShowsPushedScreenKey.self) { showsPushedScreen = $0 }
         // A standard sheet: swipe down to dismiss, like any iOS search or compose screen.
@@ -134,10 +134,10 @@ struct ContentView: View {
         forward = new > tab
         // Only write what changes: every write re-renders whatever reads it, mid-switch.
         if !visited.contains(tab) || !visited.contains(new) { visited.formUnion([tab, new]) }
-        withAnimation(.easeInOut(duration: 0.2)) { tab = new }
+        withAnimation(Motion.small) { tab = new }
         // Data's scenes fade in and out a little slower than the content, so the photo change reads as one move.
         if SceneMixer.shared.active != (new == .data) {
-            withAnimation(.smooth(duration: 0.6)) { SceneMixer.shared.active = new == .data }
+            withAnimation(Motion.sheet) { SceneMixer.shared.active = new == .data }
         }
     }
 }
@@ -238,7 +238,7 @@ struct VitalisTabBar: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
                     .scaleEffect(lifted && !reduceMotion ? 1.22 : 1)
-                    .animation(.spring(response: 0.3, dampingFraction: 0.62), value: lifted)
+                    .animation(Motion.small, value: lifted)
                     .background {
                         if on && touchX == nil {
                             Capsule().fill(Mono.text)
@@ -259,8 +259,8 @@ struct VitalisTabBar: View {
         }
         .padding(inset)
         .background { lens }
-        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: selected)
-        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: touchX == nil)
+        .animation(Motion.small, value: selected)
+        .animation(Motion.small, value: touchX == nil)
         .dynamicTypeSize(...DynamicTypeSize.large)
         .modifier(GlassIsland())
         .scaleEffect(touchX != nil && !reduceMotion ? 1.025 : 1)

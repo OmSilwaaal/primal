@@ -201,7 +201,7 @@ struct LegalConsentView: View {
 
                     Button {
                         Haptics.selection()
-                        withAnimation(.snappy) { agreed.toggle() }
+                        withAnimation(Motion.small) { agreed.toggle() }
                     } label: {
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: agreed ? "checkmark.circle.fill" : "circle")

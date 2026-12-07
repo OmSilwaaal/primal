@@ -66,7 +66,7 @@ struct PlacesMapView: View {
                         let on = selectedItem == item
                         Button {
                             Haptics.selection()
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selectedItem = item }
+                            withAnimation(Motion.small) { selectedItem = item }
                         } label: {
                             HStack(spacing: 5) {
                                 Image(selectedKind.pinIcon).renderingMode(.template).resizable().scaledToFit()
@@ -99,7 +99,7 @@ struct PlacesMapView: View {
                 if let searchError { StatusPill(text: searchError) }
                 if let item = selectedItem {
                     PlaceDetailCard(item: item, kind: selectedKind, distance: distance(to: item)) {
-                        withAnimation(.easeOut(duration: 0.2)) { selectedItem = nil }
+                        withAnimation(Motion.small) { selectedItem = nil }
                     }
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -209,7 +209,7 @@ struct PlacesMapView: View {
         let dLat = nearest.map { abs($0.latitude - here.latitude) }.max() ?? 0
         let dLon = nearest.map { abs($0.longitude - here.longitude) }.max() ?? 0
         let span = MKCoordinateSpan(latitudeDelta: max(0.02, dLat * 2 * 1.6), longitudeDelta: max(0.02, dLon * 2 * 1.25))
-        withAnimation(.smooth(duration: 0.8)) {
+        withAnimation(Motion.glide(0.8)) {
             position = .region(MKCoordinateRegion(center: here, span: span))
         }
     }
@@ -347,7 +347,7 @@ private struct FilterWheel: View {
             selection = new
         }
         .onChange(of: selection) { _, new in
-            if centered != new { withAnimation(.smooth) { centered = new } }
+            if centered != new { withAnimation(Motion.page) { centered = new } }
         }
         // VoiceOver and Switch Control get a plain picker instead of the wheel.
         .accessibilityRepresentation {
@@ -360,7 +360,7 @@ private struct FilterWheel: View {
     private func chip(_ option: PlaceKind) -> some View {
         let on = option == selection
         return Button {
-            withAnimation(.smooth) { centered = option }
+            withAnimation(Motion.page) { centered = option }
         } label: {
             HStack(spacing: 7) {
                 Image(option.pinIcon).renderingMode(.template).resizable().scaledToFit().frame(width: 17, height: 17)
@@ -381,6 +381,6 @@ private struct FilterWheel: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .animation(.smooth(duration: 0.25), value: on)
+        .animation(Motion.small, value: on)
     }
 }

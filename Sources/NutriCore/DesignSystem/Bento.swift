@@ -224,7 +224,7 @@ struct BentoBar: View {
             }
         }
         .frame(height: height)
-        .animation(.smooth(duration: 0.5), value: value)
+        .animation(Motion.page, value: value)
         .accessibilityHidden(true)
     }
 }
@@ -343,7 +343,7 @@ struct BentoRoundButtonStyle: ButtonStyle {
             .contentShape(Circle())
             .dynamicTypeSize(...DynamicTypeSize.large)
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
-            .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 
@@ -361,7 +361,7 @@ struct BentoCapsuleButtonStyle: ButtonStyle {
             .modifier(ClearCapsule(active: !solid))
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.spring(response: 0.22, dampingFraction: 0.75), value: configuration.isPressed)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 
     private struct ClearCapsule: ViewModifier {
@@ -396,7 +396,7 @@ struct BentoSegmented<T: Hashable>: View {
                 Button {
                     guard !on else { return }
                     Haptics.selection()
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { selection = option.value }
+                    withAnimation(Motion.small) { selection = option.value }
                 } label: {
                     Text(option.label)
                         .font(.ui(size: 14, weight: .semibold))

@@ -110,7 +110,7 @@ struct RootView: View {
             ContentView()
         } else if (authManager.isAuthenticated || authManager.isGuest) && !legalAccepted {
             // Nothing past the login screen is usable until the current policies are accepted.
-            LegalConsentView { withAnimation(.smooth) { legalAccepted = true } }
+            LegalConsentView { withAnimation(Motion.page) { legalAccepted = true } }
         } else if authManager.isGuest {
             // Guests skip profile setup (it stays available from the Profile tab). They see the paywall once,
             // since an App Store subscription doesn't need an account, and can dismiss it with "Not now".

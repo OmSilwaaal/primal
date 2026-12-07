@@ -178,7 +178,7 @@ private struct BottomPanelModifier<Panel: View>: ViewModifier {
     @State private var drag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var animation: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.9) }
+    private var animation: Animation { reduceMotion ? .easeInOut(duration: 0.2) : Motion.page }
 
     func body(content: Content) -> some View {
         content
@@ -277,7 +277,7 @@ struct GlassButtonStyle: ButtonStyle {
             .frame(minHeight: height)
             .glass(.clear, interactive: true)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.spring(response: 0.22, dampingFraction: 0.75), value: configuration.isPressed)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 
@@ -308,7 +308,7 @@ struct GlassDotButtonStyle: ButtonStyle {
             .contentShape(Circle())
             .dynamicTypeSize(...DynamicTypeSize.large)
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
-            .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 
@@ -338,7 +338,7 @@ struct WhiteGlassButtonStyle: ButtonStyle {
         }
         .contentShape(Capsule())
         .scaleEffect(configuration.isPressed ? 0.97 : 1)
-        .animation(.spring(response: 0.22, dampingFraction: 0.75), value: configuration.isPressed)
+        .animation(Motion.press, value: configuration.isPressed)
         .onChange(of: configuration.isPressed) { _, pressed in
             if pressed { Haptics.tap() }
         }
@@ -439,7 +439,7 @@ final class ToastCenter: ObservableObject {
     private var hideTask: Task<Void, Never>?
 
     func show(_ text: String, branded: Bool = false) {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+        withAnimation(Motion.small) {
             message = text.uppercased()
             self.branded = branded
         }
@@ -448,7 +448,7 @@ final class ToastCenter: ObservableObject {
         hideTask = Task {
             try? await Task.sleep(for: .seconds(2.2))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.25)) { message = nil }
+            withAnimation(Motion.small) { message = nil }
         }
     }
 }

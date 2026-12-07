@@ -64,7 +64,7 @@ struct ProfileSetupView: View {
                 }
             }
         }
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: currentStep)
+        .animation(Motion.page, value: currentStep)
     }
     
     private func nextStep() {
@@ -296,7 +296,7 @@ struct OptionList: View {
                 let on = selected == option
                 Button {
                     Haptics.selection()
-                    withAnimation(.snappy(duration: 0.2)) { selected = option }
+                    withAnimation(Motion.small) { selected = option }
                 } label: {
                     HStack(spacing: 14) {
                         Text(option).font(.ui(size: 17, weight: .semibold)).foregroundColor(.ncPrimary)

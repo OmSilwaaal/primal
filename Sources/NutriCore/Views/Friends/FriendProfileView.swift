@@ -92,7 +92,7 @@ struct FriendProfileView: View {
     private var daySection: some View {
         VStack(spacing: 14) {
             HStack {
-                Button { withAnimation(.snappy) { dayOffset -= 1 } } label: {
+                Button { withAnimation(Motion.small) { dayOffset -= 1 } } label: {
                     Image(systemName: "chevron.left").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Previous day")
@@ -100,7 +100,7 @@ struct FriendProfileView: View {
                 Text(dayLabel).font(.ui(size: 15, weight: .semibold)).foregroundColor(.ncPrimary)
                     .contentTransition(.opacity)
                 Spacer()
-                Button { withAnimation(.snappy) { dayOffset += 1 } } label: {
+                Button { withAnimation(Motion.small) { dayOffset += 1 } } label: {
                     Image(systemName: "chevron.right").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Next day")
@@ -127,7 +127,7 @@ struct FriendProfileView: View {
             }
             .padding(.vertical, 16)
             .overlay(alignment: .bottom) { Hairline(opacity: 0.12) }
-            .animation(.smooth, value: summary.calories)
+            .animation(Motion.page, value: summary.calories)
 
             if meals.isEmpty {
                 Text(isLoading ? "Loading…" : "Nothing logged this day")

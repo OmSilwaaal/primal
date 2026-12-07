@@ -51,7 +51,7 @@ struct PaywallView: View {
                                     savings: plan == .annual ? subManager.annualSavingsPercent : nil,
                                     isSelected: selectedPlan == plan) {
                                 Haptics.selection()
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { selectedPlan = plan }
+                                withAnimation(Motion.small) { selectedPlan = plan }
                             }
                         }
                     }
@@ -459,7 +459,7 @@ struct VitalisCard: View {
         .shadow(color: .black.opacity(0.3), radius: 18, x: -roll * 10, y: 14 + pitch * 6)
         .rotation3DEffect(.degrees(pitch * -16), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
         .rotation3DEffect(.degrees(roll * 20), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: method)
+        .animation(Motion.small, value: method)
         .onAppear { tilt.start() }
         .onDisappear { tilt.stop() }
         .accessibilityElement(children: .ignore)

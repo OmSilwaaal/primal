@@ -18,9 +18,6 @@ struct PlacesMapView: View {
     @State private var cache: [PlaceKind: (center: CLLocation, items: [MKMapItem])] = [:]
     /// Satellite with 3D terrain instead of the dark street map (remembered).
     @AppStorage("mapTerrain") private var terrain = false
-    /// What the map is showing and how big it is, so ring labels can be placed clear of the pins on screen.
-    @State private var visibleRegion: MKCoordinateRegion?
-    @State private var mapSize: CGSize = .zero
     /// Camera frames for the rune only: kept out of this view's state so following the camera never rebuilds the map
     /// (which reports a camera change, which would rebuild it again).
     @State private var cameraTick = CameraTick()
@@ -65,19 +62,6 @@ struct PlacesMapView: View {
         ZStack {
             MapReader { proxy in
             Map(position: $position) {
-                // Foodshed: how far food travels to reach you, marked at those distances (no lines; they distracted).
-                if let here = locationManager.location?.coordinate {
-                    ForEach(selectedKind.rings) { ring in
-                        if let spot = Foodshed.labelPoint(around: here, ring: ring,
-                                                          avoiding: searchResults.map(\.placemark.coordinate),
-                                                          region: visibleRegion, size: mapSize) {
-                            Annotation("", coordinate: spot, anchor: .center) {
-                                FoodshedLabel(text: Foodshed.labelText(ring))
-                            }
-                            .annotationTitles(.hidden)
-                        }
-                    }
-                }
                 ForEach(searchResults, id: \.self) { item in
                     Annotation(item.name ?? "Place", coordinate: item.placemark.coordinate, anchor: .bottom) {
                         let on = selectedItem == item
@@ -105,11 +89,7 @@ struct PlacesMapView: View {
                     .annotationTitles(.hidden)
                 }
             }
-            .onMapCameraChange(frequency: .onEnd) { context in
-                if !Foodshed.same(visibleRegion, context.region) { visibleRegion = context.region }
-            }
             .onMapCameraChange(frequency: .continuous) { _ in cameraTick.frame &+= 1 }
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { mapSize = $0 }
             .mapStyle(terrain ? .imagery(elevation: .realistic)
                               : .standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
             .mapControls { }

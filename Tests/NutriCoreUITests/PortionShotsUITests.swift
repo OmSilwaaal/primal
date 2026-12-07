@@ -35,7 +35,7 @@ final class PortionShotsUITests: XCTestCase {
         sleep(1)
         shot(app, "p2-map-detail")
 
-        // Foodshed prototype: the same view over satellite terrain, then the butchers' (closer) rings.
+        // The same view over satellite terrain, then butchers on the street map.
         app.buttons["Terrain"].firstMatch.tap()
         sleep(4)
         shot(app, "f1-terrain-detail")

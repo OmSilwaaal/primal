@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0297A42B078912163B5E9FC7 /* Foodshed.swift in Sources */ = {isa = PBXBuildFile; fileRef = F34840ECB3E50FFE22EE6BA4 /* Foodshed.swift */; };
 		05B7B2CB101819F6D681A2BB /* AlgizMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40AF724808D1E7FDBCA06C0 /* AlgizMark.swift */; };
 		064DDF0FEE8E06C40F395580 /* NutrientGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 474856B080FB52DA4FFD872C /* NutrientGoals.swift */; };
 		0691BE4573B0EE711B231383 /* PortionShotsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA29EAA2BBF6910BC2F38529 /* PortionShotsUITests.swift */; };
@@ -36,6 +35,7 @@
 		339F3F8D06EB24AAE684932D /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F7638AF465E74372A0689C3 /* WidgetSnapshot.swift */; };
 		346DB15E16EDD928196A767F /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F78859EB1EF10E4D7B7F4E92 /* ProfileView.swift */; };
 		348285252845E60D65AF4711 /* LegalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29170599826277F533BBD18 /* LegalView.swift */; };
+		37D29075FD8E4AE2A21614C4 /* RuneMarker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F9B8FE3024D6296DD396D25 /* RuneMarker.swift */; };
 		3A95FC56916E7D22DF1FAFE1 /* BarcodeLookupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B7DF9F11867B82EFACF1261 /* BarcodeLookupService.swift */; };
 		3EE6CB6E9C4DC3E3B960F890 /* VitalisAITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D31FB809715DE5F11E7B2CB /* VitalisAITests.swift */; };
 		4187EBF652B96E36CF81A36A /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FBA9BC66A5E8719FDFECF6C /* DashboardView.swift */; };
@@ -192,6 +192,7 @@
 		2A9F566DAB98A5C47CC58095 /* AddFriendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddFriendView.swift; sourceTree = "<group>"; };
 		2D31FB809715DE5F11E7B2CB /* VitalisAITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VitalisAITests.swift; sourceTree = "<group>"; };
 		2DC557DC944A171CF514CC1A /* health-safety-policy.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "health-safety-policy.md"; sourceTree = "<group>"; };
+		2F9B8FE3024D6296DD396D25 /* RuneMarker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuneMarker.swift; sourceTree = "<group>"; };
 		3619314069F75ECB5F473603 /* CheckInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckInView.swift; sourceTree = "<group>"; };
 		3C7736E564069E5E8A1822BA /* FoodSearchResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodSearchResult.swift; sourceTree = "<group>"; };
 		3D29E9A7EF6D5F44C6A9702A /* OFL-ArchivoBlack.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-ArchivoBlack.txt"; sourceTree = "<group>"; };
@@ -284,7 +285,6 @@
 		F1F43AEEE97508ADEB765043 /* HealthKitManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitManager.swift; sourceTree = "<group>"; };
 		F1FABA44CBED5392AD7FFB9D /* NutriCoreTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NutriCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F2E907E2F0A8AA847C698087 /* MealLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealLogger.swift; sourceTree = "<group>"; };
-		F34840ECB3E50FFE22EE6BA4 /* Foodshed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Foodshed.swift; sourceTree = "<group>"; };
 		F496E7479856A5090E10B5C1 /* PaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallView.swift; sourceTree = "<group>"; };
 		F78859EB1EF10E4D7B7F4E92 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
 		FB2900E28FAD8503B46089A9 /* NatureBrutal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NatureBrutal.swift; sourceTree = "<group>"; };
@@ -563,8 +563,8 @@
 		AD8AA247245852EA46AD2698 /* Map */ = {
 			isa = PBXGroup;
 			children = (
-				F34840ECB3E50FFE22EE6BA4 /* Foodshed.swift */,
 				DD082626A804F4A3A2E08C21 /* PlacesMapView.swift */,
+				2F9B8FE3024D6296DD396D25 /* RuneMarker.swift */,
 			);
 			path = Map;
 			sourceTree = "<group>";
@@ -899,7 +899,6 @@
 				8D0073D882FE6BBC37998A64 /* ExportService.swift in Sources */,
 				55CC0C95FCD1CF24CF7617F2 /* FoodSearchResult.swift in Sources */,
 				C0109886D000BEBEEE96E826 /* FoodWater.swift in Sources */,
-				0297A42B078912163B5E9FC7 /* Foodshed.swift in Sources */,
 				1836314A372BB7AF95625A12 /* FriendProfileView.swift in Sources */,
 				AFE323A571CF61E302779765 /* FriendsView.swift in Sources */,
 				CAD248835D9D8F49F262B14C /* Glass.swift in Sources */,
@@ -941,6 +940,7 @@
 				A3FEE26475F3027899272BDE /* ReferenceNutrition.swift in Sources */,
 				A408D166DCBEE96D8F6B1217 /* Reminders.swift in Sources */,
 				D3D2ACB1B1ADC9CF11B120F4 /* RiskEngine.swift in Sources */,
+				37D29075FD8E4AE2A21614C4 /* RuneMarker.swift in Sources */,
 				E3E89EC70672CB4AF7E3F51D /* SearchView.swift in Sources */,
 				8FE4FE68813686A46CBB5343 /* SeasonalGuide.swift in Sources */,
 				5E5D0B0C334B469D83E89FC8 /* ServingUnit.swift in Sources */,

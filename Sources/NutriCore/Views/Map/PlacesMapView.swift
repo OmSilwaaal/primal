@@ -21,8 +21,9 @@ struct PlacesMapView: View {
     /// What the map is showing and how big it is, so ring labels can be placed clear of the pins on screen.
     @State private var visibleRegion: MKCoordinateRegion?
     @State private var mapSize: CGSize = .zero
-    /// Bumped every camera frame so the rune (drawn over the map, above the pins) follows pans and zooms.
-    @State private var cameraFrame = 0
+    /// Camera frames for the rune only: kept out of this view's state so following the camera never rebuilds the map
+    /// (which reports a camera change, which would rebuild it again).
+    @State private var cameraTick = CameraTick()
 
     var body: some View {
         ZStack {
@@ -64,17 +65,9 @@ struct PlacesMapView: View {
         ZStack {
             MapReader { proxy in
             Map(position: $position) {
-                // Foodshed: contour rings around you, labelled with how far food travels to reach you.
+                // Foodshed: how far food travels to reach you, marked at those distances (no lines; they distracted).
                 if let here = locationManager.location?.coordinate {
                     ForEach(selectedKind.rings) { ring in
-                        // A fill is needed for MapKit to draw the stroke at all; this one is invisible.
-                        MapCircle(center: here, radius: ring.km * 1000)
-                            .foregroundStyle(Color.white.opacity(0.0001))
-                            .stroke(Color.ncPrimary.opacity(ring.major ? (terrain ? 0.85 : 0.6) : (terrain ? 0.4 : 0.22)),
-                                    lineWidth: ring.major ? 1.4 : 0.6)
-                            .mapOverlayLevel(level: .aboveRoads)
-                    }
-                    ForEach(selectedKind.rings.filter(\.major)) { ring in
                         if let spot = Foodshed.labelPoint(around: here, ring: ring,
                                                           avoiding: searchResults.map(\.placemark.coordinate),
                                                           region: visibleRegion, size: mapSize) {
@@ -83,11 +76,6 @@ struct PlacesMapView: View {
                             }
                             .annotationTitles(.hidden)
                         }
-                    }
-                    // A supply line from you to the place you're looking at.
-                    if let item = selectedItem {
-                        MapPolyline(coordinates: [here, item.placemark.coordinate])
-                            .stroke(Color.ncPrimary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [1, 6]))
                     }
                 }
                 ForEach(searchResults, id: \.self) { item in
@@ -117,8 +105,10 @@ struct PlacesMapView: View {
                     .annotationTitles(.hidden)
                 }
             }
-            .onMapCameraChange(frequency: .onEnd) { visibleRegion = $0.region }
-            .onMapCameraChange(frequency: .continuous) { _ in cameraFrame &+= 1 }
+            .onMapCameraChange(frequency: .onEnd) { context in
+                if !Foodshed.same(visibleRegion, context.region) { visibleRegion = context.region }
+            }
+            .onMapCameraChange(frequency: .continuous) { _ in cameraTick.frame &+= 1 }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { mapSize = $0 }
             .mapStyle(terrain ? .imagery(elevation: .realistic)
                               : .standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
@@ -127,9 +117,8 @@ struct PlacesMapView: View {
             // You, drawn over the map rather than as an annotation: MapKit stacks annotations its own way, and the
             // places right next to you would cover the rune.
             .overlay {
-                let _ = cameraFrame
-                if let here = locationManager.location?.coordinate, let at = proxy.convert(here, to: .local) {
-                    RuneMarker().position(at).allowsHitTesting(false)
+                if let here = locationManager.location?.coordinate {
+                    RuneOverlay(proxy: proxy, coordinate: here, tick: cameraTick)
                 }
             }
             }

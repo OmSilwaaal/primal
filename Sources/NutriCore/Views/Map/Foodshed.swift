@@ -1,29 +1,24 @@
 import SwiftUI
 import MapKit
 
-// PROTOTYPE (branch map-foodshed-prototype): the map as your foodshed — contour rings around you at the distances
-// food can travel by foot, bike and car, the Algiz rune as you, and a supply line to the place you're looking at.
+// PROTOTYPE (branch map-foodshed-prototype): the map as your foodshed — the distances food can travel by foot, bike
+// and car marked around you (labels only; drawn rings and a supply line were tried and found distracting), and the
+// Algiz rune as you.
 
-/// One contour ring around you. Major rings carry a label ("10 KM · A BIKE RIDE"); minor ones are faint, dashed
-/// contour lines in between, for the topographic look.
+/// A distance from you worth marking: "10 KM · A BIKE RIDE".
 struct FoodshedRing: Identifiable {
     let km: Double
-    let label: String?
+    let label: String
     var id: Double { km }
-    var major: Bool { label != nil }
 }
 
 extension PlaceKind {
-    /// Farms are a drive out; shops and markets are local. Majors at walk / bike / drive distances, minors between.
+    /// Farms are a drive out; shops and markets are local.
     var rings: [FoodshedRing] {
-        let majors: [(Double, String)] = self == .farm
+        let marks: [(Double, String)] = self == .farm
             ? [(10, "A BIKE RIDE"), (25, "A SHORT DRIVE"), (50, "A DAY TRIP")]
             : [(2, "A WALK"), (5, "A BIKE RIDE"), (20, "A SHORT DRIVE")]
-        let step: Double = self == .farm ? 5 : 2.5
-        let minors = stride(from: step, through: radiusMeters / 1000, by: step)
-            .filter { km in !majors.contains { abs($0.0 - km) < 0.01 } }
-            .map { FoodshedRing(km: $0, label: nil) }
-        return (minors + majors.map { FoodshedRing(km: $0.0, label: $0.1) }).sorted { $0.km < $1.km }
+        return marks.map { FoodshedRing(km: $0.0, label: $0.1) }
     }
 }
 
@@ -37,7 +32,7 @@ enum Foodshed {
 
     /// Where a ring's label sits: the top of the ring if that's clear, otherwise the nearest spot round the ring where
     /// the label covers no pin and stays on screen. Worked out in screen points, since a pin's width on the ground
-    /// depends on the zoom. Nil if there's no such spot (the ring still shows; zoom out and its label appears), and
+    /// depends on the zoom. Nil if there's no such spot (zoom out and it appears), and
     /// nil until the map has reported what it shows.
     static func labelPoint(around center: CLLocationCoordinate2D, ring: FoodshedRing, avoiding pins: [CLLocationCoordinate2D],
                            region: MKCoordinateRegion?, size: CGSize) -> CLLocationCoordinate2D? {
@@ -66,10 +61,18 @@ enum Foodshed {
         return nil
     }
 
+    /// Whether two regions are the same view, give or take a pixel's worth of drift.
+    static func same(_ a: MKCoordinateRegion?, _ b: MKCoordinateRegion) -> Bool {
+        guard let a else { return false }
+        let tol = b.span.latitudeDelta / 1000
+        return abs(a.center.latitude - b.center.latitude) < tol && abs(a.center.longitude - b.center.longitude) < tol
+            && abs(a.span.latitudeDelta - b.span.latitudeDelta) < tol && abs(a.span.longitudeDelta - b.span.longitudeDelta) < tol
+    }
+
     /// "10 KM · A BIKE RIDE", "2 KM · A WALK".
     static func labelText(_ ring: FoodshedRing) -> String {
         let km = ring.km.rounded() == ring.km ? "\(Int(ring.km))" : String(format: "%.1f", ring.km)
-        return "\(km) KM · \(ring.label ?? "")"
+        return "\(km) KM · \(ring.label)"
     }
 }
 
@@ -85,6 +88,23 @@ struct FoodshedLabel: View {
             .overlay(Capsule().strokeBorder(Color.ncPrimary.opacity(0.35), lineWidth: 0.6))
             .fixedSize()
             .accessibilityHidden(true)
+    }
+}
+
+/// Camera frames, observed only by `RuneOverlay`.
+@Observable final class CameraTick { var frame = 0 }
+
+/// The rune at your spot on screen, moved with every camera frame.
+struct RuneOverlay: View {
+    let proxy: MapProxy
+    let coordinate: CLLocationCoordinate2D
+    let tick: CameraTick
+
+    var body: some View {
+        let _ = tick.frame
+        if let at = proxy.convert(coordinate, to: .local) {
+            RuneMarker().position(at).allowsHitTesting(false)
+        }
     }
 }
 

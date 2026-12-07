@@ -14,6 +14,8 @@ final class SocialService: ObservableObject {
     @Published private(set) var outgoing: [FriendRequest] = []
     @Published private(set) var friendCalories: [UUID: Double] = [:] // today, per friend
     @Published private(set) var isLoading = false
+    /// People I've blocked (hidden from me everywhere; I'm hidden from them).
+    @Published private(set) var blocked: Set<UUID> = []
     @Published var errorMessage: String?
 
     private var friendships: [Friendship] = []
@@ -105,10 +107,14 @@ final class SocialService: ObservableObject {
         guard username.range(of: "^[a-z0-9_]{3,20}$", options: .regularExpression) != nil else {
             return "Username must be 3–20 letters, numbers or underscores."
         }
+        let displayName = SocialRules.plain(edit.displayName)
+        guard displayName.count <= SocialRules.maxDisplayName else {
+            return "Name must be \(SocialRules.maxDisplayName) characters or fewer."
+        }
         let previousVisibility = profile.mealVisibility
         profile.username = username
-        profile.displayName = edit.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        profile.bio = String(edit.bio.prefix(160))
+        profile.displayName = displayName
+        profile.bio = String(SocialRules.plain(edit.bio).prefix(SocialRules.maxBio))
         profile.isPrivate = edit.isPrivate
         profile.mealVisibility = edit.mealVisibility
 
@@ -121,7 +127,9 @@ final class SocialService: ObservableObject {
             }
             return nil
         } catch {
-            return Self.isUniqueViolation(error) ? "That username is taken." : "Couldn't save changes. Try again."
+            if Self.isUniqueViolation(error) { return "That username is taken." }
+            if Self.isCheckViolation(error) { return "That name, username or bio isn't allowed. Try something else." }
+            return "Couldn't save changes. Try again."
         }
     }
 
@@ -129,7 +137,8 @@ final class SocialService: ObservableObject {
         guard let me = myId, var profile = myProfile else { return "Not signed in." }
         // Square-crop and shrink: avatars are shown small, so don't store a 12 MP photo.
         guard let data = Self.avatarJPEG(from: image) else { return "Couldn't read that image." }
-        let path = "\(me.uuidString)/avatar.jpg"
+        // Lowercase: the storage rule compares the folder with the account id as Postgres writes it.
+        let path = "\(me.uuidString.lowercased())/avatar.jpg"
         do {
             try await supabase.storage.from("avatars")
                 .upload(path, data: data, options: FileOptions(cacheControl: "3600", contentType: "image/jpeg", upsert: true))
@@ -147,7 +156,7 @@ final class SocialService: ObservableObject {
 
     func removeAvatar() async {
         guard let me = myId, var profile = myProfile else { return }
-        _ = try? await supabase.storage.from("avatars").remove(paths: ["\(me.uuidString)/avatar.jpg"])
+        _ = try? await supabase.storage.from("avatars").remove(paths: ["\(me.uuidString.lowercased())/avatar.jpg"])
         profile.avatarUrl = nil
         if (try? await supabase.from("public_profiles").update(profile).eq("user_id", value: me.uuidString).execute()) != nil {
             myProfile = profile
@@ -180,6 +189,9 @@ final class SocialService: ObservableObject {
                 .select().or("requester_id.eq.\(me.uuidString),addressee_id.eq.\(me.uuidString)")
                 .execute().value
             friendships = rows
+            struct Block: Decodable { let blocked_id: UUID }
+            let blocks: [Block] = (try? await supabase.from("blocks").select("blocked_id").execute().value) ?? []
+            blocked = Set(blocks.map(\.blocked_id))
 
             let otherIds = rows.map { $0.other(than: me) }
             let cards = try await basicProfiles(otherIds)
@@ -244,7 +256,9 @@ final class SocialService: ObservableObject {
             try await supabase.from("friendships").insert(NewRequest(requester_id: me, addressee_id: userId)).execute()
             await refreshFriends()
         } catch {
-            errorMessage = Self.isUniqueViolation(error) ? "A request already exists." : "Couldn't send request."
+            errorMessage = Self.isUniqueViolation(error) ? "A request already exists."
+                : Self.isRateLimited(error) ? "You've sent a lot of requests today. Try again tomorrow."
+                : "Couldn't send request."
         }
     }
 
@@ -293,7 +307,7 @@ final class SocialService: ObservableObject {
 
     func publish(_ meal: MealEntry) {
         guard sharingEnabled, let me = myId else { return }
-        let row = SharedMeal(meal, userId: me)
+        let row = SocialRules.shareable(SharedMeal(meal, userId: me))
         Task { _ = try? await supabase.from("shared_meals").upsert(row).execute() }
     }
 
@@ -306,7 +320,7 @@ final class SocialService: ObservableObject {
     func backfill(_ meals: [MealEntry]) async {
         guard sharingEnabled, let me = myId, !meals.isEmpty else { return }
         let cutoff = Date().addingTimeInterval(-7 * 86_400)
-        let rows = meals.filter { $0.date >= cutoff }.map { SharedMeal($0, userId: me) }
+        let rows = meals.filter { $0.date >= cutoff }.map { SocialRules.shareable(SharedMeal($0, userId: me)) }
         guard !rows.isEmpty else { return }
         _ = try? await supabase.from("shared_meals").upsert(rows).execute()
     }
@@ -320,5 +334,54 @@ final class SocialService: ObservableObject {
 
     private static func isUniqueViolation(_ error: Error) -> Bool {
         (error as? PostgrestError)?.code == "23505"
+    }
+
+    /// A server rule on what may be written (length, hidden characters, reserved names, the word filter).
+    private static func isCheckViolation(_ error: Error) -> Bool {
+        (error as? PostgrestError)?.code == "23514"
+    }
+
+    /// A server rate limit (friend requests, search, reports).
+    private static func isRateLimited(_ error: Error) -> Bool {
+        (error as? PostgrestError)?.code == "P0001"
+    }
+
+    // MARK: - Blocking and reporting
+
+    /// Blocks someone: each is hidden from the other everywhere, and any friendship or request between them ends.
+    func block(_ userId: UUID) async -> Bool {
+        guard let me = myId else { return false }
+        struct Row: Encodable { let blocker_id: UUID; let blocked_id: UUID }
+        do {
+            try await supabase.from("blocks").insert(Row(blocker_id: me, blocked_id: userId)).execute()
+            await refreshFriends()
+            return true
+        } catch {
+            if Self.isUniqueViolation(error) { await refreshFriends(); return true }
+            errorMessage = "Couldn't block. Try again."
+            return false
+        }
+    }
+
+    func unblock(_ userId: UUID) async {
+        guard myId != nil else { return }
+        do {
+            try await supabase.from("blocks").delete().eq("blocked_id", value: userId.uuidString).execute()
+            await refreshFriends()
+        } catch { errorMessage = "Couldn't unblock. Try again." }
+    }
+
+    /// Sends a report for review. Returns an error message, or nil once it's sent.
+    func report(_ userId: UUID, reason: ReportReason, detail: String = "") async -> String? {
+        guard let me = myId else { return "Sign in to report." }
+        struct Row: Encodable { let reporter_id: UUID; let reported_id: UUID; let reason: String; let detail: String }
+        do {
+            try await supabase.from("reports").insert(Row(reporter_id: me, reported_id: userId, reason: reason.rawValue,
+                                                          detail: String(SocialRules.plain(detail).prefix(500)))).execute()
+            return nil
+        } catch {
+            return Self.isRateLimited(error) ? "You've sent a lot of reports today. Try again tomorrow."
+                : "Couldn't send the report. Try again."
+        }
     }
 }

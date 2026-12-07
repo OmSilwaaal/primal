@@ -49,3 +49,29 @@ export async function verifyPro(jws: string | undefined, userId: string, now = n
   }
   return null;
 }
+
+export type Revocation = { originalTransactionId: string; through: Date; type: string };
+
+/** A refund or revocation from an App Store Server Notification (V2), verified as Apple's, or null for anything
+ *  else (other notification types, other apps, forgeries). `through` is the end of the refunded period: Pro
+ *  bought up to then stops working; a later purchase of the same subscription works again. Never throws. */
+export async function revocationFrom(signedPayload: string | undefined): Promise<Revocation | null> {
+  if (!signedPayload || signedPayload.split(".").length !== 3) return null;
+  for (const verifier of verifiers) {
+    try {
+      const n = await verifier.verifyAndDecodeNotification(signedPayload);
+      const type = String(n.notificationType ?? "");
+      if (type !== "REFUND" && type !== "REVOKE") return null;
+      const info = n.data?.signedTransactionInfo;
+      if (!info) return null;
+      const t = await verifier.verifyAndDecodeTransaction(info);
+      if (!t.productId || !PRO_PRODUCTS.has(t.productId) || !t.originalTransactionId) return null;
+      // With no end date, revoke everything bought so far.
+      const through = new Date(Math.max(t.expiresDate ?? 0, Date.now()));
+      return { originalTransactionId: t.originalTransactionId, through, type };
+    } catch {
+      // Not valid for this environment; try the next one.
+    }
+  }
+  return null;
+}

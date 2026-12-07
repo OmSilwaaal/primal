@@ -23,3 +23,15 @@ Deno.test("a forged record with a self-made certificate chain is not Pro", async
   const s = btoa(String.fromCharCode(...sig)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
   assertEquals(await verifyPro(`${header}.${body}.${s}`, "u1"), null);
 });
+
+Deno.test("refund notifications: nothing unsigned, forged or garbled revokes anything", async () => {
+  const { revocationFrom } = await import("./apple_entitlement.ts");
+  assertEquals(await revocationFrom(undefined), null);
+  assertEquals(await revocationFrom("garbage"), null);
+  const tx = b64url({ productId: "com.omsilwal.NutriCorePrimal.pro.annual", originalTransactionId: "victim-otid",
+    expiresDate: Date.now() + 86_400_000 });
+  const payload = { notificationType: "REFUND", data: { bundleId: "com.omsilwal.NutriCorePrimal", environment: "Sandbox",
+    signedTransactionInfo: `${b64url({ alg: "none" })}.${tx}.` } };
+  assertEquals(await revocationFrom(`${b64url({ alg: "none" })}.${b64url(payload)}.`), null,
+    "someone posting a made-up refund can't switch off another person's Pro");
+});

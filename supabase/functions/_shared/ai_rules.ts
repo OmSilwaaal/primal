@@ -24,6 +24,9 @@ const int = (name: string, fallback: number): number => {
 export const LIMITS = {
   /** Photo scans a day. Free accounts get 4. */
   scan: { free: int("AI_SCAN_FREE_PER_DAY", 4), pro: int("AI_SCAN_PRO_PER_DAY", 30) },
+  /** Guests (the anonymous account the app makes without sign-up) get fewer: each new one is free to make, so
+   *  this is what someone scripting throwaway accounts gets per account. */
+  scanGuest: int("AI_SCAN_GUEST_PER_DAY", 2),
   /** Ask is for Vitalis Pro only. */
   ask: { free: 0, pro: int("AI_ASK_PRO_PER_DAY", 40) },
   /** Any AI call, per account, per minute: stops scripted bursts even within the daily quota. */
@@ -35,18 +38,19 @@ export const LIMITS = {
   globalPerDay: int("AI_GLOBAL_PER_DAY", 5000),
 } as const;
 
-export function dailyLimit(kind: Kind, plan: Plan): number {
-  return LIMITS[kind][plan];
+export function dailyLimit(kind: Kind, plan: Plan, guest = false): number {
+  const limit = LIMITS[kind][plan];
+  return guest && plan === "free" ? Math.min(limit, kind === "scan" ? LIMITS.scanGuest : 0) : limit;
 }
 
 /** The buckets one call draws from, in a fixed order (the database locks them in this order). */
-export function buckets(userId: string, ipHash: string, kind: Kind, plan: Plan, now: Date) {
+export function buckets(userId: string, ipHash: string, kind: Kind, plan: Plan, now: Date, guest = false) {
   const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const minute = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
   return [
     { bucket: "global", window: day, limit: LIMITS.globalPerDay, reason: "busy" as const },
     { bucket: `ip:${ipHash}`, window: day, limit: LIMITS.perIpPerDay, reason: "quota" as const },
-    { bucket: `user:${userId}:${kind}`, window: day, limit: dailyLimit(kind, plan), reason: "quota" as const },
+    { bucket: `user:${userId}:${kind}`, window: day, limit: dailyLimit(kind, plan, guest), reason: "quota" as const },
     { bucket: `minute:${userId}`, window: minute, limit: LIMITS.perMinute, reason: "slow_down" as const },
   ];
 }
@@ -229,9 +233,23 @@ export const ScanReply = z.object({
 
 export const MAX_ANSWER_CHARS = 700;
 
+/** Removes web addresses, email addresses and @handles. A food's name comes from the model, which reads text in
+ *  the photo; a label saying "visit example.com" must not become a link-like name that's saved and shared. */
+export function stripLinks(s: string): string {
+  return s
+    .replace(/\b(?:https?|ftp):\/\/\S*/gi, " ")
+    .replace(/\bwww\.\S*/gi, " ")
+    .replace(/\S+@\S+\.\S+/g, " ")
+    .replace(/(^|\s)@\w+/g, " ")
+    .replace(/\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|co|app|xyz|info|biz|ru|cn|me|ly|gg|tv|link|site|online|shop|store|us|uk|de)\b\S*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Clamps a scan reply to sane values before it reaches the app. */
 export function cleanScan(reply: z.infer<typeof ScanReply>) {
-  const text = (s: string, n: number) => s.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
+  const text = (s: string, n: number) =>
+    stripLinks(s.normalize("NFKC").replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, " ")).slice(0, n);
   const num = (v: number, max: number) => Number.isFinite(v) ? Math.min(Math.max(v, 0), max) : 0;
   return reply.items
     .filter((i) => text(i.name, 80).length > 0 && i.grams > 0)

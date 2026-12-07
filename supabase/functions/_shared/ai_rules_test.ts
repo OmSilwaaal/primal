@@ -2,6 +2,7 @@
 import { assert, assertEquals, assertFalse } from "jsr:@std/assert@1.0.13";
 import {
   AIRequest, buckets, checkQuestion, cleanAnswer, cleanLog, cleanScan, dailyLimit, decodeJpeg, LIMITS, MODEL,
+  stripLinks,
 } from "./ai_rules.ts";
 
 Deno.test("uses Claude Haiku 5.5", () => assertEquals(MODEL, "claude-haiku-5-5"));
@@ -128,4 +129,29 @@ Deno.test("scan counts: kept with their unit, rounded to quarters, dropped witho
 Deno.test("answers are plain and bounded", () => {
   assertEquals(cleanAnswer("<b>Liver</b> is rich in B12."), "Liver is rich in B12.");
   assertEquals(cleanAnswer("x".repeat(2000)).length, 700);
+});
+
+Deno.test("guests get the smallest allowance; signing up or Pro lifts it", () => {
+  assertEquals(dailyLimit("scan", "free", true), 2);
+  assertEquals(dailyLimit("ask", "free", true), 0);
+  assertEquals(dailyLimit("scan", "free", false), 4);
+  assertEquals(dailyLimit("scan", "pro", true), dailyLimit("scan", "pro"));
+  const user = buckets("g1", "abc", "scan", "free", new Date(), true).find((b) => b.bucket.startsWith("user:"));
+  assertEquals(user?.limit, 2);
+});
+
+Deno.test("links in a photo can't become a food's name", () => {
+  for (const name of ["Visit https://example.com now", "www.cheap-pills.ru", "Email me: a@b.co", "Follow @spammer",
+                      "BEST DEALS AT shop.example.com/deal"]) {
+    const cleaned = stripLinks(name);
+    assertFalse(/https?:|www\.|@|\.(com|ru|co)\b/i.test(cleaned), `${name} -> ${cleaned}`);
+  }
+  // Real food names are untouched.
+  for (const name of ["Beef, ribeye, steak, raw", "Egg yolks", "Raw milk 3.25%", "St. Louis ribs", "Kefir (plain)"]) {
+    assertEquals(stripLinks(name), name);
+  }
+  const [item] = cleanScan({ items: [{ name: "Butter www.grassfed-scam.com", usdaQuery: "Butter, salted https://x.io",
+    grams: 10, count: 0, unit: "", unitPlural: "", raw: false, kcal: 70, protein: 0, carbs: 0, fat: 8 }] });
+  assertEquals(item.name, "Butter");
+  assertEquals(item.usdaQuery, "Butter, salted");
 });

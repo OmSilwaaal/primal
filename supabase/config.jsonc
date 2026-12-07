@@ -498,5 +498,9 @@
       // and column/key alignment. Set to "null" to emit raw, unformatted SQL.
       // "format_options": "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}",
     }
+  },
+  // Apple calls this one without a Supabase sign-in; it verifies Apple's signature itself.
+  "functions": {
+    "app-store-notifications": { "verify_jwt": false }
   }
 }

@@ -15,7 +15,8 @@ struct AvatarView: View {
     var body: some View {
         ZStack {
             Rectangle().fill(Color.ncSurfaceContHigh)
-            if let url, let parsed = URL(string: url) {
+            // Only from our own storage (see SocialRules.isOwnAvatar); anything else shows the initials.
+            if let url, let parsed = URL(string: url), SocialRules.isOwnAvatar(parsed) {
                 AsyncImage(url: parsed) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFill()

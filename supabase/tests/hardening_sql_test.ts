@@ -1,0 +1,249 @@
+// Runs every migration in an in-process Postgres (PGlite) with stand-ins for what Supabase provides (auth.uid(),
+// auth.jwt(), the storage schema, the default grants), then tries each attack from the security review as the
+// app's own roles would, with row-level security on.
+// deno test --allow-read --allow-env --allow-net supabase/tests/hardening_sql_test.ts
+import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1.0.13";
+import { PGlite } from "npm:@electric-sql/pglite@0.5.13";
+
+const A = "00000000-0000-0000-0000-00000000000a"; // a real account
+const B = "00000000-0000-0000-0000-00000000000b"; // a real account
+const C = "00000000-0000-0000-0000-00000000000c"; // the victim
+const G = "00000000-0000-0000-0000-00000000000f"; // a guest's anonymous account
+const REF = "ggxpqswpambvbnliopfv";
+
+async function db() {
+  const pg = new PGlite();
+  await pg.exec(`
+    create role anon nologin; create role authenticated nologin;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+    insert into auth.users values ('${A}'), ('${B}'), ('${C}'), ('${G}');
+    create function auth.uid() returns uuid language sql stable as
+      $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    create function auth.jwt() returns jsonb language sql stable as
+      $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text, public boolean,
+                                  file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+    alter table storage.objects enable row level security;
+    create function storage.foldername(name text) returns text[] language sql immutable as
+      $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+    grant usage on schema public, auth, storage to anon, authenticated;
+    grant all on storage.objects to anon, authenticated;
+    alter default privileges in schema public grant all on tables to anon, authenticated;
+    alter default privileges in schema public grant all on sequences to anon, authenticated;
+    alter default privileges in schema public grant execute on functions to anon, authenticated;
+  `);
+  for (const name of ["20261016000000_social.sql", "20261106000000_ai_limits.sql", "20261207000000_hardening.sql"]) {
+    await pg.exec(await Deno.readTextFile(new URL(`../migrations/${name}`, import.meta.url)));
+  }
+  // Profiles for the three real accounts, written as the service role would.
+  await pg.exec(`
+    insert into public_profiles (user_id, username, display_name) values
+      ('${A}', 'alice', 'Alice'), ('${B}', 'bob', 'Bob'), ('${C}', 'carol', 'Carol');
+    update public_profiles set is_private = true, meal_visibility = 'friends' where user_id = '${C}';
+    insert into shared_meals (id, user_id, food_name, eaten_at) values (gen_random_uuid(), '${C}', 'Ribeye, raw', now());
+  `);
+  return pg;
+}
+
+/** Runs `sql` as the app would for `user` (anonymous when `guest`), or as a signed-out visitor when user is null. */
+async function as<T>(pg: PGlite, user: string | null, sql: string, params: unknown[] = [], guest = false) {
+  await pg.exec(`reset role`);
+  await pg.query(`select set_config('request.jwt.claim.sub', $1, false),
+                         set_config('request.jwt.claims', $2, false)`,
+    [user ?? "", user ? JSON.stringify({ sub: user, is_anonymous: guest }) : ""]);
+  await pg.exec(`set role ${user ? "authenticated" : "anon"}`);
+  try {
+    return (await pg.query<T>(sql, params)).rows;
+  } finally {
+    await pg.exec(`reset role`);
+  }
+}
+
+const count = async (pg: PGlite, sql: string) => (await pg.query<{ n: number }>(sql)).rows[0].n;
+
+// ── 1. The friendship hole ──────────────────────────────────────────────────────────────────────────────
+
+Deno.test("accepting a request can't rewrite who sent it (the force-friend attack)", async () => {
+  const pg = await db();
+  // B gets a request from A, then tries to turn it into one from the victim C.
+  await as(pg, A, `insert into friendships (requester_id, addressee_id) values ($1, $2)`, [A, B]);
+  await assertRejects(() =>
+    as(pg, B, `update friendships set requester_id = $1, status = 'accepted' where addressee_id = $2`, [C, B]));
+  assertEquals(await count(pg, `select count(*)::int as n from friendships where requester_id = '${C}'`), 0);
+  // Plain accepting still works.
+  await as(pg, B, `update friendships set status = 'accepted' where addressee_id = $1`, [B]);
+  assertEquals(await count(pg, `select count(*)::int as n from friendships where status = 'accepted'`), 1);
+});
+
+Deno.test("so a stranger still can't see a private profile or its meals", async () => {
+  const pg = await db();
+  assertEquals((await as(pg, B, `select * from public_profiles where user_id = $1`, [C])).length, 0);
+  assertEquals((await as(pg, B, `select * from shared_meals where user_id = $1`, [C])).length, 0);
+});
+
+Deno.test("are_friends only answers about the caller", async () => {
+  const pg = await db();
+  await pg.exec(`insert into friendships (requester_id, addressee_id, status) values ('${B}', '${C}', 'accepted')`);
+  const [{ r }] = await as<{ r: boolean }>(pg, A, `select are_friends($1, $2) as r`, [B, C]);
+  assertEquals(r, false);
+  const [{ r: own }] = await as<{ r: boolean }>(pg, B, `select are_friends($1, $2) as r`, [B, C]);
+  assertEquals(own, true);
+});
+
+// ── 2. Guests and signed-out visitors ───────────────────────────────────────────────────────────────────
+
+Deno.test("a guest's anonymous account can't use the social features", async () => {
+  const pg = await db();
+  await assertRejects(() => as(pg, G,
+    `insert into public_profiles (user_id, username) values ($1, 'guest123')`, [G], true));
+  await assertRejects(() => as(pg, G,
+    `insert into friendships (requester_id, addressee_id) values ($1, $2)`, [G, A], true));
+  await assertRejects(() => as(pg, G,
+    `insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [`${G}/avatar.jpg`], true));
+  assertEquals(await as(pg, G, `select * from search_profiles('ali')`, [], true), []);
+});
+
+Deno.test("signed-out visitors can't read profiles or meals", async () => {
+  const pg = await db();
+  await pg.exec(`update public_profiles set meal_visibility = 'everyone' where user_id = '${A}';
+                 insert into shared_meals (id, user_id, food_name, eaten_at) values (gen_random_uuid(), '${A}', 'Eggs', now())`);
+  assertEquals((await as(pg, null, `select * from public_profiles`)).length, 0);
+  assertEquals((await as(pg, null, `select * from shared_meals`)).length, 0);
+  // Signed in, "everyone" still means every Vitalis user.
+  assertEquals((await as(pg, B, `select * from shared_meals where user_id = $1`, [A])).length, 1);
+});
+
+// ── 3. Blocking and reporting ───────────────────────────────────────────────────────────────────────────
+
+Deno.test("a block ends the friendship and hides each from the other", async () => {
+  const pg = await db();
+  await pg.exec(`insert into friendships (requester_id, addressee_id, status) values ('${A}', '${B}', 'accepted')`);
+  await as(pg, A, `insert into blocks (blocker_id, blocked_id) values ($1, $2)`, [A, B]);
+  assertEquals(await count(pg, `select count(*)::int as n from friendships`), 0);
+  assertEquals((await as(pg, B, `select * from public_profiles where user_id = $1`, [A])).length, 0);
+  assertEquals((await as(pg, A, `select * from public_profiles where user_id = $1`, [B])).length, 0);
+  assertEquals(await as(pg, B, `select * from search_profiles('ali')`), []);
+  await assertRejects(() => as(pg, B, `insert into friendships (requester_id, addressee_id) values ($1, $2)`, [B, A]));
+  // The blocked person can't see who blocked them.
+  assertEquals((await as(pg, B, `select * from blocks`)).length, 0);
+  // Unblocking brings them back.
+  await as(pg, A, `delete from blocks where blocked_id = $1`, [B]);
+  assertEquals((await as(pg, B, `select * from public_profiles where user_id = $1`, [A])).length, 1);
+});
+
+Deno.test("reports can be filed but not read back, and are rate limited", async () => {
+  const pg = await db();
+  await as(pg, A, `insert into reports (reporter_id, reported_id, reason) values ($1, $2, 'spam')`, [A, B]);
+  assertEquals((await as(pg, A, `select * from reports`)).length, 0);
+  await assertRejects(() => as(pg, A,
+    `insert into reports (reporter_id, reported_id, reason) values ($1, $2, 'spam')`, [B, C]), Error, "",
+    "can't file as someone else");
+  for (let i = 0; i < 19; i++) {
+    await as(pg, A, `insert into reports (reporter_id, reported_id, reason) values ($1, $2, 'spam')`, [A, B]);
+  }
+  await assertRejects(() => as(pg, A, `insert into reports (reporter_id, reported_id, reason) values ($1, $2, 'spam')`, [A, B]));
+});
+
+// ── 4. What may be written ──────────────────────────────────────────────────────────────────────────────
+
+Deno.test("names: length, hidden characters, reserved usernames and the word filter", async () => {
+  const pg = await db();
+  const upd = (set: string, params: unknown[] = []) => as(pg, A, `update public_profiles set ${set} where user_id = '${A}'`, params);
+  await assertRejects(() => upd(`display_name = $1`, ["x".repeat(41)]));
+  await assertRejects(() => upd(`display_name = $1`, ["Ali‮ce"]));
+  await assertRejects(() => upd(`display_name = $1`, ["Al​ice"]));
+  await assertRejects(() => upd(`username = 'vitalis_support'`));
+  await assertRejects(() => upd(`username = 'admin'`));
+  await assertRejects(() => upd(`bio = 'what the fuck'`));
+  await assertRejects(() => upd(`display_name = 'sh1t head'`));
+  // Ordinary words that merely contain a filtered word still work (Scunthorpe, cocktail, "mod" at a word's start).
+  await upd(`display_name = 'Scunthorpe Butcher', username = 'modern_mike', bio = 'Raw milk & suet. Cocktail sauce fan.'`);
+  const [p] = await as<{ username: string }>(pg, A, `select username from public_profiles where user_id = $1`, [A]);
+  assertEquals(p.username, "modern_mike");
+});
+
+Deno.test("avatars: only our own bucket, in the person's own folder", async () => {
+  const pg = await db();
+  const own = `https://${REF}.supabase.co/storage/v1/object/public/avatars/${A}/avatar.jpg?v=1765000000`;
+  await as(pg, A, `update public_profiles set avatar_url = $1 where user_id = $2`, [own, A]);
+  for (const bad of [
+    "https://tracker.example.com/pixel.jpg",
+    `https://${REF}.supabase.co/storage/v1/object/public/avatars/${B}/avatar.jpg`,
+    `https://${REF}.supabase.co.evil.com/storage/v1/object/public/avatars/${A}/avatar.jpg`,
+    `https://${REF}.supabase.co/storage/v1/object/public/avatars/${A}/avatar.jpg?v=1&next=https://x`,
+  ]) {
+    await assertRejects(() => as(pg, A, `update public_profiles set avatar_url = $1 where user_id = $2`, [bad, A]),
+      Error, "", bad);
+  }
+  const [bucket] = (await pg.query<{ file_size_limit: number }>(`select file_size_limit from storage.buckets where id = 'avatars'`)).rows;
+  assertEquals(Number(bucket.file_size_limit), 2097152);
+});
+
+Deno.test("shared meals: sane values, no hidden text, at most 200 a day", async () => {
+  const pg = await db();
+  const meal = (name: string, kcal = 100, at = "now()") => as(pg, A,
+    `insert into shared_meals (id, user_id, food_name, calories, eaten_at) values (gen_random_uuid(), $1, $2, $3, ${at})`,
+    [A, name, kcal]);
+  await meal("Beef liver, raw");
+  await assertRejects(() => meal("x".repeat(121)));
+  await assertRejects(() => meal("Eggs​"));
+  await assertRejects(() => meal("Eggs", 999999));
+  await assertRejects(() => meal("Eggs", 100, "now() + interval '30 days'"));
+  for (let i = 0; i < 199; i++) await meal(`Meal ${i}`);
+  await assertRejects(() => meal("one too many"));
+  // Re-sending a meal that's already shared (the app's backfill) still works.
+  await as(pg, A, `insert into shared_meals (id, user_id, food_name, eaten_at)
+                   select id, user_id, food_name, eaten_at from shared_meals where user_id = $1 limit 1
+                   on conflict (id) do update set food_name = excluded.food_name`, [A]);
+});
+
+Deno.test("friend requests and search are rate limited", async () => {
+  const pg = await db();
+  const extra = Array.from({ length: 31 }, (_, i) => `00000000-0000-0000-0001-${String(i).padStart(12, "0")}`);
+  await pg.exec(`insert into auth.users values ${extra.map((id) => `('${id}')`).join(",")}`);
+  for (const id of extra.slice(0, 30)) {
+    await as(pg, A, `insert into friendships (requester_id, addressee_id) values ($1, $2)`, [A, id]);
+  }
+  await assertRejects(() => as(pg, A, `insert into friendships (requester_id, addressee_id) values ($1, $2)`, [A, extra[30]]));
+  for (let i = 0; i < 10; i++) await as(pg, B, `select * from search_profiles('ali')`);
+  await assertRejects(() => as(pg, B, `select * from search_profiles('ali')`));
+  // Two letters isn't enough to search (stops scraping the whole list by prefix).
+  await pg.exec(`delete from ai_usage`);
+  assertEquals(await as(pg, B, `select * from search_profiles('al')`), []);
+});
+
+// ── 5. Refunds ──────────────────────────────────────────────────────────────────────────────────────────
+
+Deno.test("a refunded subscription stops unlocking Pro; buying again works", async () => {
+  const pg = await db();
+  const claim = async (expires: string) => (await pg.query<{ ok: boolean }>(
+    `select ai_claim_entitlement($1::uuid, 'otid-9', 'com.omsilwal.NutriCorePrimal.pro.annual', $2::timestamptz, 'Production') as ok`,
+    [A, expires])).rows[0].ok;
+  const yearOut = new Date(Date.now() + 365 * 86_400_000).toISOString();
+  assertEquals(await claim(yearOut), true);
+  await pg.query(`select ai_revoke_entitlement('otid-9', $1::timestamptz)`, [yearOut]);
+  assertEquals(await claim(yearOut), false, "the refunded purchase's record no longer works");
+  assertEquals(await claim(new Date(Date.now() + 400 * 86_400_000).toISOString()), true, "a new purchase does");
+});
+
+Deno.test("the app's roles can't call the internal functions or read reports", async () => {
+  const pg = await db();
+  const grants = await pg.query<{ fn: string }>(`
+    select p.proname as fn from pg_proc p
+    where p.proname in ('ai_take', 'ai_give_back', 'ai_used_today', 'ai_claim_entitlement', 'ai_prune',
+                        'ai_revoke_entitlement', 'social_take')
+      and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))`);
+  assertEquals(grants.rows, []);
+  const anonGrants = await pg.query<{ fn: string }>(`
+    select p.proname as fn from pg_proc p
+    where p.proname in ('are_friends', 'can_view_meals', 'is_blocked', 'search_profiles', 'profiles_basic')
+      and has_function_privilege('anon', p.oid, 'execute')`);
+  assertEquals(anonGrants.rows, []);
+  const rls = await pg.query<{ relname: string }>(`
+    select relname from pg_class where relname in ('blocks', 'reports') and not relrowsecurity`);
+  assertEquals(rls.rows, []);
+  assert((await as(pg, A, `select * from reports`)).length === 0);
+});

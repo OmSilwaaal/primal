@@ -8,6 +8,9 @@ struct FriendProfileView: View {
     @State private var dayOffset = 0 // 0 = today, -1 = yesterday...
     @State private var isLoading = true
     @State private var confirmRemove = false
+    @State private var confirmBlock = false
+    @State private var choosingReportReason = false
+    @Environment(\.dismiss) private var dismiss
 
     private var day: Date { Calendar.current.date(byAdding: .day, value: dayOffset, to: .now) ?? .now }
     private var summary: DaySummary { DaySummary(meals: meals) }
@@ -41,6 +44,51 @@ struct FriendProfileView: View {
         .onChange(of: social.friends) { _, _ in Task { await load() } }
         .confirmationDialog("Remove \(profile.name) from your friends?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove friend", role: .destructive) { Task { await social.removeFriendship(with: profile.userId) } }
+        }
+        // Report and Block (App Store guideline 1.2): always one tap away on anyone's profile.
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { choosingReportReason = true } label: { Label("Report", systemImage: "flag") }
+                    if social.blocked.contains(profile.userId) {
+                        Button { Task { await social.unblock(profile.userId) } } label: {
+                            Label("Unblock", systemImage: "hand.raised.slash")
+                        }
+                    } else {
+                        Button(role: .destructive) { confirmBlock = true } label: { Label("Block", systemImage: "hand.raised") }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").font(.ui(size: 17, weight: .semibold)).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("More options for \(profile.name)")
+            }
+        }
+        .confirmationDialog("Report \(profile.name)?", isPresented: $choosingReportReason, titleVisibility: .visible) {
+            ForEach(ReportReason.allCases) { reason in
+                Button(reason.label) { Task { await report(reason) } }
+            }
+        } message: {
+            Text("Reports are private. \(profile.name) won't know who sent it.")
+        }
+        .confirmationDialog("Block \(profile.name)?", isPresented: $confirmBlock, titleVisibility: .visible) {
+            Button("Block", role: .destructive) {
+                Task {
+                    if await social.block(profile.userId) {
+                        ToastCenter.shared.show("Blocked \(profile.name)")
+                        dismiss()
+                    }
+                }
+            }
+        } message: {
+            Text("You won't see each other anywhere in Vitalis, and any friendship or request between you ends.")
+        }
+    }
+
+    private func report(_ reason: ReportReason) async {
+        if let error = await social.report(profile.userId, reason: reason) {
+            ToastCenter.shared.show(error)
+        } else {
+            ToastCenter.shared.show("Thanks. We'll review it.")
         }
     }
 

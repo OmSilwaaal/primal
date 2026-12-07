@@ -77,14 +77,16 @@ Deno.serve(async (req) => {
     });
     if (claimed === true) plan = "pro";
   }
-  if (dailyLimit(kind, plan) === 0) {
+  // Guests have an anonymous account: free to make, so they get the smallest allowance.
+  const guest = Boolean(user.is_anonymous);
+  if (dailyLimit(kind, plan, guest) === 0) {
     await log(user.id, kind, plan, "pro_required");
     return fail(403, "pro_required", "Ask is part of Vitalis Pro.");
   }
 
   // Every limit at once, atomically.
   const now = new Date();
-  const bs = buckets(user.id, await ipHash(req), kind, plan, now);
+  const bs = buckets(user.id, await ipHash(req), kind, plan, now, guest);
   const take = { p_buckets: bs.map((b) => b.bucket), p_windows: bs.map((b) => b.window.toISOString()) };
   const { data: full, error: takeError } = await admin.rpc("ai_take", { ...take, p_limits: bs.map((b) => b.limit) });
   if (takeError) return fail(503, "busy", "Try again in a moment.");
@@ -93,6 +95,7 @@ Deno.serve(async (req) => {
     await log(user.id, kind, plan, hit.reason);
     const message = hit.reason === "busy" ? "AI is busy right now. Try again later."
       : hit.reason === "slow_down" ? "Slow down a little and try again in a minute."
+      : kind === "scan" && guest ? "You've used today's guest photo scans. Create a free account for more, or log by barcode or search."
       : kind === "scan" && plan === "free" ? "You've used today's 4 free photo scans. Get Vitalis Pro for more, or log by barcode or search."
       : "You've reached today's limit. It resets at midnight UTC.";
     return fail(hit.reason === "busy" ? 503 : 429, hit.reason, message);

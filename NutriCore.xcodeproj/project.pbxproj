@@ -71,6 +71,7 @@
 		664656CCC6A3F0F61FABC935 /* PortionControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BA6BC6DF3995A42BC131E41 /* PortionControl.swift */; };
 		6794DD1C4AC24278758616BE /* Bento.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95B2AAE49F9EB997F31DF39F /* Bento.swift */; };
 		6AA6BAFAB72F1F3AB70A3D46 /* DailyHydration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1082D74B25302B2EC64C638 /* DailyHydration.swift */; };
+		7050EE19A4CE6C4EE0CDCF5E /* Vitalis.storekit in Resources */ = {isa = PBXBuildFile; fileRef = AD6D30E99DC42BCD2D451BBC /* Vitalis.storekit */; };
 		7172BD5119E72912B6906701 /* InsightsEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC73FD0E9574B0DCE39E45EB /* InsightsEngine.swift */; };
 		7217318470105783FD5BAFA2 /* WeatherService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D399FAF59DB0AC5783943253 /* WeatherService.swift */; };
 		731AB24A35D0BC8DB7B9C0A7 /* Color+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC465D780DCE4BD10AD5E9A1 /* Color+Extensions.swift */; };
@@ -106,6 +107,7 @@
 		AB17BA9C480D45AE3E4102CA /* SubscriptionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB52BDB580959B47AE585E14 /* SubscriptionManager.swift */; };
 		AF61CA4D3AE070996A739D69 /* LocationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 251F0BEBCB947BC76AB847EC /* LocationManager.swift */; };
 		AFE323A571CF61E302779765 /* FriendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBB73B6DAC5C49D71952B63A /* FriendsView.swift */; };
+		B199177E3FF0267CF381BCC0 /* SubscriptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D40FA594618CDB4ADC8A9CA /* SubscriptionTests.swift */; };
 		B36FC690C4938D7B0EBEB256 /* OFL-ArchivoBlack.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3D29E9A7EF6D5F44C6A9702A /* OFL-ArchivoBlack.txt */; };
 		B3ECB307AEE36631A5E2397D /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 2C5F05EA7ECBF9CDB81E583C /* Supabase */; };
 		B7815FBC9B84DC33C9C0AA18 /* ArchivoBlack-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 2A884FFF0CF76B461BE6F271 /* ArchivoBlack-Regular.ttf */; };
@@ -234,6 +236,7 @@
 		66B754F67B6B6E0CB1AB4417 /* RawComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RawComponents.swift; sourceTree = "<group>"; };
 		6B7DF9F11867B82EFACF1261 /* BarcodeLookupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarcodeLookupService.swift; sourceTree = "<group>"; };
 		6BA6BC6DF3995A42BC131E41 /* PortionControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortionControl.swift; sourceTree = "<group>"; };
+		6D40FA594618CDB4ADC8A9CA /* SubscriptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionTests.swift; sourceTree = "<group>"; };
 		7004CAD6EE28C84C93837813 /* CameraManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraManager.swift; sourceTree = "<group>"; };
 		769427C22DA958F77EB83F82 /* GoalCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalCalendar.swift; sourceTree = "<group>"; };
 		78C6BF77B8657F9B7ABC7D04 /* CameraPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewView.swift; sourceTree = "<group>"; };
@@ -271,6 +274,7 @@
 		AB0712DDAAF60F9760150B04 /* MealEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealEntry.swift; sourceTree = "<group>"; };
 		AB7F10AF1EC87597030E11A3 /* OFL-IBMPlexMono.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-IBMPlexMono.txt"; sourceTree = "<group>"; };
 		AC465D780DCE4BD10AD5E9A1 /* Color+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Extensions.swift"; sourceTree = "<group>"; };
+		AD6D30E99DC42BCD2D451BBC /* Vitalis.storekit */ = {isa = PBXFileReference; path = Vitalis.storekit; sourceTree = "<group>"; };
 		AD8827C99C1BCDD5B2A5E877 /* knock.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = knock.wav; sourceTree = "<group>"; };
 		AF125DA9A68420B8F434A5F6 /* GoalsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalsUITests.swift; sourceTree = "<group>"; };
 		B01121074273574E03EA87A3 /* RecallService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecallService.swift; sourceTree = "<group>"; };
@@ -466,6 +470,7 @@
 				C03573F1D8498E7CE30458E9 /* PortionTests.swift */,
 				EA6B1D307D347BECD6437424 /* ScanningTests.swift */,
 				7DE624B99EEA240E894C4B5A /* SocialRulesTests.swift */,
+				6D40FA594618CDB4ADC8A9CA /* SubscriptionTests.swift */,
 				2D31FB809715DE5F11E7B2CB /* VitalisAITests.swift */,
 			);
 			path = NutriCoreTests;
@@ -665,6 +670,7 @@
 		CC91350CD9EB8FEC93AE178A = {
 			isa = PBXGroup;
 			children = (
+				AD6D30E99DC42BCD2D451BBC /* Vitalis.storekit */,
 				D7748C57E8739A9E6A341F2C /* Resources */,
 				9BFE78E8B928736E705F7F39 /* Sources */,
 				5DA9A61F586C543E39E3F9CB /* Tests */,
@@ -767,6 +773,7 @@
 			buildConfigurationList = 0EE4D679AAD75B230BCD45F4 /* Build configuration list for PBXNativeTarget "NutriCoreTests" */;
 			buildPhases = (
 				0F8EE70AB4F542B17F75874D /* Sources */,
+				451E084100CB6FB2AB58C031 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -875,6 +882,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		451E084100CB6FB2AB58C031 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7050EE19A4CE6C4EE0CDCF5E /* Vitalis.storekit in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		F005396C5CB28A2792D89DC7 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -909,6 +924,7 @@
 				45ABE3DE8B490629713FAD79 /* PortionTests.swift in Sources */,
 				26F69C488D1F94583362F41B /* ScanningTests.swift in Sources */,
 				DA81F59D948D1B872DA44911 /* SocialRulesTests.swift in Sources */,
+				B199177E3FF0267CF381BCC0 /* SubscriptionTests.swift in Sources */,
 				3EE6CB6E9C4DC3E3B960F890 /* VitalisAITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

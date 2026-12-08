@@ -96,6 +96,9 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Tests/NutriCoreTests
+      # The local App Store, for the purchase tests (SKTestSession).
+      - path: Vitalis.storekit
+        buildPhase: resources
     dependencies:
       - target: NutriCore
     settings:

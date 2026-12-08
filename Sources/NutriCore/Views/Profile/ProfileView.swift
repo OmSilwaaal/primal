@@ -14,7 +14,7 @@ enum ProfileRoute: Hashable { case settings, goals }
 /// Raw, Sun and Friends stay reachable at the bottom; Pro, legal and signing out live in Settings.
 struct ProfileView: View {
     enum Sheet: Identifiable {
-        case editHeight, editAge, editGoal, weight, plan, ask, addFood, addWater, addSun
+        case editHeight, editAge, editGoal, weight, plan, addFood, addWater, addSun
         var id: Self { self }
     }
 
@@ -425,8 +425,6 @@ struct ProfileView: View {
                     profile.activityLevel = activity
                     save("Plan saved")
                 }
-            case .ask:
-                AskChatView(meals: recentMeals)
             case .addFood:
                 SearchView(onClose: { self.sheet = nil })
             case .addWater:

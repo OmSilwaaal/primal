@@ -22,6 +22,7 @@ struct CameraView: View {
     @State private var lockFlash = 0
     /// The photo just taken, held in the viewfinder while it's read, so it's clear a picture was taken.
     @State private var frozenPhoto: UIImage?
+    @State private var showPaywall = false
     /// A barcode photo had no barcode in it.
     @State private var noBarcodeInPhoto = false
 
@@ -86,6 +87,12 @@ struct CameraView: View {
             if sheetShown { quickLogSheet }
         }
         .hidesTabBar(sheetShown)
+        .sheet(isPresented: $showPaywall, onDismiss: {
+            // Bought Pro: the limit is lifted, so back to the viewfinder for another go.
+            if SubscriptionManager.shared.isSubscribed { resetAI() }
+        }) {
+            PaywallView(onNotNow: { showPaywall = false }, showsAccountButton: false)
+        }
         .onChange(of: sheetShown) { _, shown in if shown { lockFlash += 1 } }
         .onAppear {
             cameraManager.checkPermissions()
@@ -100,6 +107,10 @@ struct CameraView: View {
                     ctx.fill(CGRect(x: 0, y: 0, width: 756, height: 1008))
                 }
                 aiService.isAnalyzing = true
+            }
+            if ProcessInfo.processInfo.arguments.contains("-uiTestScanLimit") {
+                cameraManager.isAuthorized = true
+                aiService.debugShowLimitReached()
             }
             #endif
         }
@@ -205,7 +216,13 @@ struct CameraView: View {
             } else if aiService.result != nil {
                 EmptyView()
             } else if let err = aiService.errorMessage {
-                ErrorCard(text: err, actionTitle: "Try again") { resetAI() }
+                if aiService.limitReached {
+                    // Out of free photo scans for today: trying again can't work, Pro can (barcodes stay free).
+                    ErrorCard(text: err, actionTitle: "See Vitalis Pro", secondaryTitle: "Not now",
+                              onSecondary: { resetAI() }) { showPaywall = true }
+                } else {
+                    ErrorCard(text: err, actionTitle: "Try again") { resetAI() }
+                }
             } else if cameraManager.isAuthorized {
                 Text("Place the whole plate in frame").font(.ui(size: 13, weight: .medium)).foregroundColor(Mono.label)
                 if !SubscriptionManager.shared.isSubscribed {
@@ -339,13 +356,23 @@ struct StatusPill: View {
 struct ErrorCard: View {
     let text: String
     var actionTitle = "Rescan"
+    /// An optional second button beside the first (e.g. "Not now").
+    var secondaryTitle: String? = nil
+    var onSecondary: (() -> Void)? = nil
     let onRescan: () -> Void
     var body: some View {
         VStack(spacing: 12) {
             StatusPill(text: text)
-            Button(actionTitle, action: onRescan)
-                .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 44))
-                .fixedSize()
+            HStack(spacing: 10) {
+                if let secondaryTitle, let onSecondary {
+                    Button(secondaryTitle, action: onSecondary)
+                        .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 44))
+                        .fixedSize()
+                }
+                Button(actionTitle, action: onRescan)
+                    .buttonStyle(BentoCapsuleButtonStyle(solid: secondaryTitle != nil, height: 44))
+                    .fixedSize()
+            }
         }
         .frame(maxWidth: 320)
     }

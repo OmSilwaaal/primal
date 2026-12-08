@@ -618,6 +618,10 @@ struct PaymentView: View {
                  : "Charged to your Apple Account with \(method.title) when you confirm in Apple's payment sheet; you can change the method there. Renews automatically unless cancelled 24 hours before the period ends.")
                 .font(.ui(size: 11)).foregroundColor(.white.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
+            if !subManager.isSubscribed {
+                // App Review (3.1.2) wants the Terms and Privacy Policy linked from the purchase screen itself.
+                LegalLinks().frame(maxWidth: .infinity)
+            }
         }
         .padding(16)
         .glass(.tinted, in: RoundedRectangle(cornerRadius: 28, style: .continuous))

@@ -27,8 +27,10 @@ export const LIMITS = {
   /** Guests (the anonymous account the app makes without sign-up) get fewer: each new one is free to make, so
    *  this is what someone scripting throwaway accounts gets per account. */
   scanGuest: int("AI_SCAN_GUEST_PER_DAY", 2),
-  /** Ask is for Vitalis Pro only. */
-  ask: { free: 0, pro: int("AI_ASK_PRO_PER_DAY", 40) },
+  /** Ask is for Vitalis Pro only. AI_ASK_FREE_PER_DAY opens it to free accounts for a demo; guests get the
+   *  smaller of that and AI_ASK_GUEST_PER_DAY, so a guest demo needs both raised. Both are 0 unless set. */
+  ask: { free: int("AI_ASK_FREE_PER_DAY", 0), pro: int("AI_ASK_PRO_PER_DAY", 40) },
+  askGuest: int("AI_ASK_GUEST_PER_DAY", 0),
   /** Any AI call, per account, per minute: stops scripted bursts even within the daily quota. */
   perMinute: int("AI_PER_MINUTE", 5),
   /** Any AI call from one network address a day: bounds anyone cycling through throwaway accounts. */
@@ -40,7 +42,7 @@ export const LIMITS = {
 
 export function dailyLimit(kind: Kind, plan: Plan, guest = false): number {
   const limit = LIMITS[kind][plan];
-  return guest && plan === "free" ? Math.min(limit, kind === "scan" ? LIMITS.scanGuest : 0) : limit;
+  return guest && plan === "free" ? Math.min(limit, kind === "scan" ? LIMITS.scanGuest : LIMITS.askGuest) : limit;
 }
 
 /** The buckets one call draws from, in a fixed order (the database locks them in this order). */

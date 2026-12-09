@@ -5,6 +5,8 @@ import SwiftData
 /// rounded white viewfinder corners, and a thick glass sheet when food is found: what it is and its kcal side by side,
 /// three macro tiles, the serving, and Retake / Add. Monochrome.
 struct CameraView: View {
+    /// DEMO ONLY: hides the free-scan counter while the server's daily limit is raised. Set false (or delete) before release.
+    static let demoUnlimitedScans = true
 
     /// Close: leaves Scan for Home.
     var onClose: () -> Void = {}
@@ -225,7 +227,8 @@ struct CameraView: View {
                 }
             } else if cameraManager.isAuthorized {
                 Text("Place the whole plate in frame").font(.ui(size: 13, weight: .medium)).foregroundColor(Mono.label)
-                if !SubscriptionManager.shared.isSubscribed {
+                // DEMO: server limit raised (AI_SCAN_FREE_PER_DAY=1000), so the "of 4" line is hidden. Remove `demoUnlimitedScans` to restore.
+                if !SubscriptionManager.shared.isSubscribed && !Self.demoUnlimitedScans {
                     // Free accounts: 4 photo scans a day, counted on the server. Barcode scans are unlimited.
                     Text(aiService.scansLeftToday.map { "\($0) of 4 free photo scans left today" } ?? "4 free photo scans a day")
                         .font(.ui(size: 12)).foregroundColor(Mono.label)

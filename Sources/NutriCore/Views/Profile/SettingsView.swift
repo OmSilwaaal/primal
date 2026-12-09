@@ -592,8 +592,11 @@ struct PaymentView: View {
             }
 
             if subManager.isSubscribed {
-                Button("Manage subscription") { showManage = true }
-                    .buttonStyle(.bentoPrimary)
+                // Demo: no App Store subscription exists, so there's nothing to manage.
+                if !subManager.isDemoOnlyPro {
+                    Button("Manage subscription") { showManage = true }
+                        .buttonStyle(.bentoPrimary)
+                }
             } else {
             Button {
                 Task { await subManager.subscribe(to: plan) }
@@ -613,7 +616,9 @@ struct PaymentView: View {
             if let error = subManager.errorMessage {
                 Text(error).font(.ui(size: 12)).foregroundColor(.ncEmber)
             }
-            Text(subManager.isSubscribed
+            Text(subManager.isDemoOnlyPro
+                 ? "Demo mode: Vitalis Pro is switched on in the app for testing. No App Store subscription is active."
+                 : subManager.isSubscribed
                  ? "Renews through your Apple Account with \(method.title). Change the method or cancel in Manage subscription."
                  : "Charged to your Apple Account with \(method.title) when you confirm in Apple's payment sheet; you can change the method there. Renews automatically unless cancelled 24 hours before the period ends.")
                 .font(.ui(size: 11)).foregroundColor(.white.opacity(0.8))

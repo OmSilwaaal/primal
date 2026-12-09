@@ -72,7 +72,12 @@ final class AskChat: ObservableObject {
         } catch let failure as VitalisAI.Failure {
             if let left = failure.remaining { questionsLeft = left }
             if failure.code == "pro_required" {
-                messages.append(AskMessage(kind: .proRequired, text: failure.message))
+                // Demo: the app shows Pro, but the server only counts a subscription Apple confirms, so a paywall
+                // here would contradict the rest of the app. Say what's needed instead.
+                messages.append(SubscriptionManager.demoAlwaysPro
+                    ? AskMessage(kind: .problem, text: "Demo mode: the server hasn't confirmed a Vitalis Pro subscription, "
+                                 + "so Ask can't answer yet. Raise AI_ASK_FREE_PER_DAY on the server (and AI_ASK_GUEST_PER_DAY for guests) to try it.")
+                    : AskMessage(kind: .proRequired, text: failure.message))
             } else if let ranking = NutrientRanking.answer(question, meals: meals) {
                 // The AI couldn't answer, but the log can.
                 messages.append(ranking)

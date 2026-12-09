@@ -31,9 +31,24 @@ final class SubscriptionManager: ObservableObject {
     private static let cacheKey = "isSubscribed"
     private var updatesTask: Task<Void, Never>?
 
+    /// DEMO ONLY: the app treats this device as Vitalis Pro at all times, so Ask on Home can be tried without buying.
+    /// The server still checks Apple's record, so Ask only answers while `AI_ASK_FREE_PER_DAY` is raised on the
+    /// server (see supabase/functions/_shared/ai_rules.ts). Off under tests so they see the real state.
+    /// Set false (or delete) before release, together with `CameraView.demoUnlimitedScans`.
+    static let demoAlwaysPro: Bool = {
+        let process = ProcessInfo.processInfo
+        let underTest = process.environment["XCTestConfigurationFilePath"] != nil
+            || process.arguments.contains { $0.hasPrefix("-uiTest") }
+        return !underTest
+    }()
+
+    /// Pro only because of `demoAlwaysPro`: no App Store subscription behind it, so nothing renews or can be managed.
+    /// Reads the cache, which always holds the real answer (see setSubscribed).
+    var isDemoOnlyPro: Bool { Self.demoAlwaysPro && !UserDefaults.standard.bool(forKey: Self.cacheKey) }
+
     private init() {
         // Cached so the app opens correctly offline; refreshEntitlement() corrects it.
-        isSubscribed = UserDefaults.standard.bool(forKey: Self.cacheKey)
+        isSubscribed = Self.demoAlwaysPro || UserDefaults.standard.bool(forKey: Self.cacheKey)
         // Renewals, refunds, Ask to Buy approvals and purchases made on other devices arrive here.
         updatesTask = Task { [weak self] in
             for await update in Transaction.updates {
@@ -45,7 +60,8 @@ final class SubscriptionManager: ObservableObject {
     }
 
     private func setSubscribed(_ value: Bool) {
-        isSubscribed = value
+        isSubscribed = value || Self.demoAlwaysPro
+        // The cache keeps the real answer, so turning the demo off restores the true state.
         UserDefaults.standard.set(value, forKey: Self.cacheKey)
     }
 

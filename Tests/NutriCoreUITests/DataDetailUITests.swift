@@ -45,7 +45,7 @@ final class DataDetailUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Macros'")).firstMatch.waitForExistence(timeout: 10))
         sleep(2)
         // Only the centred card is visible to accessibility, so its button names where the wheel is.
-        for expected in ["Vitamins", "Minerals", "Raw"] {
+        for expected in ["Vitamins", "Minerals", "Guide"] {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.45))
             let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.45))
             from.press(forDuration: 0.02, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)

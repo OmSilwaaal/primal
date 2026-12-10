@@ -1,6 +1,6 @@
 import XCTest
 
-/// Screens to look at after a change: the Raw guide, the Map filters, the goal editor.
+/// Screens to look at after a change: the nutrient Guide, the Map filters, the goal editor.
 final class ReviewShotsUITests: XCTestCase {
     private func shot(_ app: XCUIApplication, _ name: String) {
         guard let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] else { return }
@@ -14,7 +14,7 @@ final class ReviewShotsUITests: XCTestCase {
         return app
     }
 
-    func testRawGuide() {
+    func testNutrientGuide() {
         let app = launch("data")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Macros'")).firstMatch.waitForExistence(timeout: 10))
         sleep(1)
@@ -24,17 +24,19 @@ final class ReviewShotsUITests: XCTestCase {
                        withVelocity: .fast, thenHoldForDuration: 0)
             sleep(1)
         }
-        let raw = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Raw'")).firstMatch
-        XCTAssertTrue(raw.waitForExistence(timeout: 3))
+        let guide = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Guide'")).firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout: 3))
         sleep(1)
-        shot(app, "r1-raw-card")
-        raw.tap()
-        XCTAssertTrue(app.staticTexts["Water-soluble vitamins"].waitForExistence(timeout: 5))
+        shot(app, "r1-guide-card")
+        guide.tap()
+        let vitaminC = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Vitamin C'")).firstMatch
+        XCTAssertTrue(vitaminC.waitForExistence(timeout: 5))
         sleep(1)
-        shot(app, "r2-raw-sheet")
-        app.swipeUp()
+        shot(app, "r2-guide-sheet")
+        vitaminC.tap()
+        XCTAssertTrue(app.staticTexts["What it does"].firstMatch.waitForExistence(timeout: 3))
         sleep(1)
-        shot(app, "r3-raw-sheet-history")
+        shot(app, "r3-guide-vitamin-c")
     }
 
     func testMapFiltersAndGoalEditor() {

@@ -131,8 +131,6 @@ final class ScanningTests: XCTestCase {
     func testAllRawPlateIsNamedRaw() {
         let names = PhotoMeal.name(for: [item("Ribeye steak", "", 200, kcal: 500), item("Egg yolks", "", 34, kcal: 110)])
         XCTAssertEqual(names, "Ribeye steak + egg yolks, raw")
-        let meal = MealEntry(); meal.foodName = names
-        XCTAssertTrue(meal.isRawFood, "the Raw card must count a raw plate")
     }
 
     // MARK: Live (real USDA and Open Food Facts). Run with TEST_RUNNER_LIVE_SERVICES=1.
@@ -207,9 +205,5 @@ final class LoggingEffectTests: XCTestCase {
         XCTAssertEqual(value("fe", after), 4.9, accuracy: 0.01)
         XCTAssertEqual(value("cu", after), 9.76, accuracy: 0.01)
         XCTAssertEqual(FoodWater.grams(in: entry), 70.8, accuracy: 0.01)   // and its water
-        // The Raw card counts it as raw organ meat.
-        let raw = buildRawList(from: [entry], isMale: true)
-        XCTAssertEqual(raw.first { $0.id == "raw" }!.current, 100)
-        XCTAssertEqual(raw.first { $0.id == "org" }!.current, 100)
     }
 }

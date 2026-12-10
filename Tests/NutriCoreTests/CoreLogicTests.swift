@@ -111,11 +111,11 @@ final class CoreLogicTests: XCTestCase {
         XCTAssertEqual(DataGroupSummary.score([]), 0)
     }
 
-    func testSummariesAreMacrosVitaminsMineralsRawSeasonal() {
-        let all = buildNutrientList(from: [], goals: .default) + buildRawList(from: [], isMale: true)
+    func testSummariesAreMacrosVitaminsMineralsGuideSeasonal() {
+        let all = buildNutrientList(from: [], goals: .default)
         let summaries = DataGroupSummary.make(from: all, season: "Fall")
-        XCTAssertEqual(summaries.map(\.kind), [.macros, .vitamins, .minerals, .raw, .seasonal])
-        XCTAssertEqual(summaries[3].items.map(\.id), ["raw", "org"], "Raw is a guide plus today's raw share and organ meat")
+        XCTAssertEqual(summaries.map(\.kind), [.macros, .vitamins, .minerals, .guide, .seasonal])
+        XCTAssertEqual(summaries[3].items.count, all.count, "the Guide carries every nutrient")
         XCTAssertTrue(summaries[4].isSeasonal)
         XCTAssertEqual(summaries[4].seasonName, "Fall")
         XCTAssertEqual(Set(DataGroupKind.allCases.map(\.scene)).count, 5, "every card has its own scene")
@@ -133,38 +133,19 @@ final class CoreLogicTests: XCTestCase {
 
     func testSeasonalPicksMatchRecentLogsByWord() {
         let oysters = MealEntry(); oysters.foodName = "Mollusks, oyster, Pacific, raw"; oysters.date = .now
-        let oldLiver = MealEntry(); oldLiver.foodName = "Beef, liver, raw"
-        oldLiver.date = Calendar.current.date(byAdding: .day, value: -30, to: .now)!
+        let oldVenison = MealEntry(); oldVenison.foodName = "Game meat, deer, loin, cooked"
+        oldVenison.date = Calendar.current.date(byAdding: .day, value: -30, to: .now)!
         let eggplant = MealEntry(); eggplant.foodName = "Eggplant, raw"; eggplant.date = .now
         let autumn = Season(date: Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 1))!, latitude: 40)
-        let picks = SeasonalGuide.picks(for: autumn, meals: [oysters, oldLiver, eggplant])
+        let picks = SeasonalGuide.picks(for: autumn, meals: [oysters, oldVenison, eggplant])
         XCTAssertTrue(picks.first { $0.id == "oysters" }!.eaten)
-        XCTAssertFalse(picks.first { $0.id == "organs" }!.eaten, "older than 14 days")
+        XCTAssertFalse(picks.first { $0.id == "venison" }!.eaten, "older than 14 days")
         let spring = Season(date: Calendar.current.date(from: DateComponents(year: 2026, month: 4, day: 1))!, latitude: 40)
         XCTAssertFalse(SeasonalGuide.picks(for: spring, meals: [eggplant]).first { $0.id == "eggs" }!.eaten,
                        "eggplant is not eggs")
         let summaries = DataGroupSummary.make(from: [], season: "Fall", seasonal: picks)
         XCTAssertEqual(summaries.last?.seasonalEaten, 1)
         XCTAssertEqual(summaries.last?.score, 17)   // 1 of 6
-    }
-
-    // MARK: Raw card
-
-    func testRawShareAndOrganMeat() {
-        let liver = MealEntry(); liver.foodName = "Beef, variety meats and by-products, liver, raw"; liver.servingSize = 60
-        let steak = MealEntry(); steak.foodName = "Beef, top sirloin steak, raw"; steak.servingSize = 200
-        let eggs = MealEntry(); eggs.foodName = "Egg, whole, cooked, scrambled"; eggs.servingSize = 140
-        let tagged = MealEntry(); tagged.foodName = "Heart slices"; tagged.prep = "raw"; tagged.servingSize = 40
-        XCTAssertTrue(liver.isRawFood && liver.isOrganMeat)
-        XCTAssertTrue(steak.isRawFood); XCTAssertFalse(steak.isOrganMeat)
-        XCTAssertFalse(eggs.isRawFood); XCTAssertFalse(eggs.isOrganMeat)
-        XCTAssertFalse({ let m = MealEntry(); m.foodName = "Strawberries"; return m.isRawFood }(), "\"raw\" must be a whole word")
-
-        let list = buildRawList(from: [liver, steak, eggs, tagged], isMale: false)
-        let raw = list.first { $0.id == "raw" }!, organ = list.first { $0.id == "org" }!
-        XCTAssertEqual(raw.current, 300); XCTAssertEqual(raw.goal, 440)    // 60 + 200 + 40 of 440 g
-        XCTAssertEqual(organ.current, 100); XCTAssertEqual(organ.goal, 50) // liver + heart
-        XCTAssertNil(list.first { $0.id == "chol" }, "choline moved to the Vitamins card")
     }
 
     // MARK: Days, streaks, averages

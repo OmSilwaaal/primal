@@ -997,7 +997,7 @@ private struct MealHistorySheet: View {
 }
 
 /// One logged meal in full: what and when, where the data came from, energy and macros, its water, whether it was
-/// raw or organ meat, and every vitamin and mineral it gave as a share of the day's target — the biggest first.
+/// and every vitamin and mineral it gave as a share of the day's target — the biggest first.
 struct MealDetailSheet: View {
     let meal: MealEntry
     let goals: NutrientGoals
@@ -1005,8 +1005,8 @@ struct MealDetailSheet: View {
     @State private var editing = false
 
     var body: some View {
-        let nutrients = (buildNutrientList(from: [meal], goals: goals) + buildRawList(from: [meal], isMale: true))
-            .filter { $0.group != .macros && !["raw", "org"].contains($0.id) && $0.current > 0 }
+        let nutrients = buildNutrientList(from: [meal], goals: goals)
+            .filter { $0.group != .macros && $0.current > 0 }
             .sorted { $0.share > $1.share }
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
@@ -1026,13 +1026,6 @@ struct MealDetailSheet: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .buttonStyle(.bentoRound)
                         .accessibilityLabel("Close")
-                }
-
-                if meal.isRawFood || meal.isOrganMeat {
-                    HStack(spacing: 8) {
-                        if meal.isRawFood { tag("Raw") }
-                        if meal.isOrganMeat { tag("Organ meat") }
-                    }
                 }
 
                 Button { editing = true } label: { Label("Edit portion", systemImage: "slider.horizontal.3") }
@@ -1097,12 +1090,6 @@ struct MealDetailSheet: View {
         .presentationDragIndicator(.visible)
         .glassSheetBackground()
         .presentationCornerRadius(Bento.radius)
-    }
-
-    private func tag(_ text: String) -> some View {
-        Text(text).font(.ui(size: 13, weight: .semibold)).foregroundColor(Mono.onWhite)
-            .padding(.horizontal, 12).frame(minHeight: 30)
-            .background(Capsule().fill(Color.vitalisLime))
     }
 
     private func macro(_ name: String, _ grams: Double, unit: String = "g") -> some View {
@@ -1993,11 +1980,11 @@ private struct GoalEditor: View {
         _end = State(initialValue: Calendar.current.date(byAdding: .day, value: 30, to: start) ?? start)
     }
 
-    /// Ideas in the app's spirit: nose-to-tail, raw, outdoors.
+    /// General everyday ideas, not tied to any way of eating.
     private static let suggestions: [(String, String)] = [
-        ("Organ meat", "heart"), ("Raw egg yolks", "circle.circle"), ("Morning sun", "sun.max"),
-        ("Bone broth", "flame"), ("No seed oils", "drop.triangle"), ("Walk 30 min", "figure.walk"),
-        ("Sleep by 10", "moon"), ("Hit protein", "bolt"),
+        ("Eat vegetables", "leaf"), ("Drink water", "drop"), ("Morning sun", "sun.max"),
+        ("Cook at home", "fork.knife"), ("Hit protein", "bolt"), ("Walk 30 min", "figure.walk"),
+        ("Sleep by 10", "moon"), ("Eat fish", "fish"),
     ]
     private static let icons = ["target", "heart", "circle.circle", "sun.max", "flame", "drop", "drop.triangle",
                                 "leaf", "fish", "figure.walk", "moon", "bolt", "scalemass", "fork.knife"]

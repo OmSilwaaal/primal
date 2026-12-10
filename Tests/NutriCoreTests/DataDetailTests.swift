@@ -14,7 +14,7 @@ final class DataDetailTests: XCTestCase {
             meal("Beef, variety meats and by-products, liver, raw") { $0.vitaminB12 = 30; $0.iron = 2 },
             meal("Blueberries, raw") { $0.vitaminC = 9.7; $0.fiber = 2.4 },
         ]
-        let all = buildNutrientList(from: meals, goals: .default) + buildRawList(from: meals, isMale: true)
+        let all = buildNutrientList(from: meals, goals: .default)
         for n in all {
             let sum = n.sources(in: meals).reduce(0) { $0 + $1.amount }
             XCTAssertEqual(sum, n.current, accuracy: 1e-9, "\(n.name): breakdown must equal the total")

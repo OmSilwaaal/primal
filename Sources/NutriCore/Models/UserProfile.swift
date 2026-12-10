@@ -41,7 +41,7 @@ final class UserProfile {
     var goalWeightKg: Double = 70.0
     var heightCm: Double = 170.0
     var activityLevel: String = "moderate"  // sedentary|light|moderate|active|veryActive
-    var dietType: String = "Carnivore"
+    var dietType: String = "No preference"
     var lastLogDate: Date = Date.distantPast
 
     init() {}

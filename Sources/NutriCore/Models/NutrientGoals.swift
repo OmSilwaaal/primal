@@ -35,7 +35,7 @@ struct NutrientGoals {
     let copper: Double     // mg
     let manganese: Double  // mg
 
-    // Nutrients a raw, animal-based diet leans on (adequate intakes, NIH; K2 has no RDA, so 100 mcg)
+    // More nutrients the app tracks (adequate intakes, NIH; K2 has no separate target, so 100 mcg as a reference)
     var choline: Double = 550    // mg
     var omega3: Double = 1.6     // g
     var vitaminK2: Double = 100  // mcg
@@ -112,35 +112,6 @@ enum NutrientGroup: String, CaseIterable {
     case macros    = "MACROS"
     case vitamins  = "VITAMINS"
     case minerals  = "MINERALS"
-    /// The raw, animal-based diet's own measures (Data's Raw card): raw share, organ meat, choline, omega-3, K2, iodine.
-    case raw       = "RAW"
-}
-
-/// What the Raw card counts for the day: how much of it was eaten raw, and organ meat (~50 g a day, about 350 g a
-/// week, a common nose-to-tail guide). Its vitamins and minerals live on the Vitamins, Minerals and Macros cards.
-func buildRawList(from meals: [MealEntry], isMale: Bool = true) -> [NutrientInfo] {
-    let total = meals.reduce(0) { $0 + $1.servingSize }
-    let raw = meals.filter(\.isRawFood).reduce(0) { $0 + $1.servingSize }
-    let organ = meals.filter(\.isOrganMeat).reduce(0) { $0 + $1.servingSize }
-    return [
-        NutrientInfo(id: "raw", name: "Eaten raw", unit: "g", icon: "leaf", group: .raw, current: raw, goal: total),
-        NutrientInfo(id: "org", name: "Organ meat", unit: "g", icon: "heart", group: .raw, current: organ, goal: 50),
-    ]
-}
-
-extension MealEntry {
-    /// Logged as raw (the raw log's prep) or a food whose name says so (USDA: "Beef, liver, raw").
-    var isRawFood: Bool {
-        prep == "raw" || foodName.lowercased().split(whereSeparator: { !$0.isLetter }).contains("raw")
-    }
-
-    /// Tagged as an organ in the raw log, or named like one ("variety meats" in USDA).
-    var isOrganMeat: Bool {
-        if !organType.isEmpty { return true }
-        let name = foodName.lowercased()
-        return ["liver", "heart", "kidney", "spleen", "brain", "tongue", "sweetbread", "tripe", "marrow",
-                "pancreas", "thymus", "testicle", "variety meats"].contains { name.contains($0) }
-    }
 }
 
 // MARK: - Build display list from daily totals + goals

@@ -35,7 +35,7 @@ final class AskChat: ObservableObject {
         "What did I eat yesterday?",
         "How was my protein this week?",
         "Which of my foods has the most iron?",
-        "Is raw liver safe to eat?",
+        "What does magnesium do?",
     ]
 
     func clear() {

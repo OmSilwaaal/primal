@@ -25,7 +25,7 @@ final class GoalsUITests: XCTestCase {
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
-        field.typeText("Raw liver\n")
+        field.typeText("Leafy greens\n")
         app.buttons["Once"].firstMatch.tap()
         shot(app, "goals-2-editor")
         // The sheet's own Add goal button (the page's is behind it).
@@ -33,7 +33,7 @@ final class GoalsUITests: XCTestCase {
         XCTAssertNotNil(save)
         save?.tap()
 
-        XCTAssertTrue(app.staticTexts["Raw liver"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Leafy greens"].waitForExistence(timeout: 5))
         let notDone = app.buttons["Not done"].firstMatch
         XCTAssertTrue(notDone.exists)
         notDone.tap()

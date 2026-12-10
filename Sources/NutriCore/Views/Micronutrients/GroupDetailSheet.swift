@@ -18,7 +18,7 @@ struct GroupDetailSheet: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(summary.isSeasonal ? "In season · \(summary.seasonName)"
-                         : kind == .raw ? "A guide to eating raw"
+                         : kind == .guide ? "What each nutrient does in the body"
                          : "Today · \(summary.items.count) items")
                         .font(.ui(size: 14, weight: .medium)).foregroundColor(.white.opacity(0.75))
                     Text(kind.title).font(.ui(size: 28, weight: .bold)).foregroundColor(.white)
@@ -31,7 +31,7 @@ struct GroupDetailSheet: View {
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(summary.seasonalEaten) of \(summary.seasonal.count) eaten in the last \(SeasonalGuide.window) days")
-                    } else if kind != .raw {
+                    } else if kind != .guide {
                         HStack(alignment: .lastTextBaseline, spacing: 6) {
                             DotMatrixText(text: "\(summary.score)", pitch: 3)
                             Text("/ 100").font(.mono(11, .semibold)).foregroundColor(.white.opacity(0.8))
@@ -53,8 +53,8 @@ struct GroupDetailSheet: View {
 
             if summary.isSeasonal {
                 seasonalFoods
-            } else if kind == .raw {
-                RawGuideSheet(summary: summary, meals: meals)
+            } else if kind == .guide {
+                NutrientGuideSheet(items: summary.items, meals: meals)
             } else {
                 HStack(spacing: 0) {
                     counter(.ncMoss, summary.met, "Met")
@@ -166,7 +166,7 @@ struct GroupDetailSheet: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(n.name)
             .accessibilityValue("\(NutrientRow.dec(n.current)) of \(NutrientRow.dec(n.goal)) \(n.unit), \(Int(pct.rounded())) percent, \(status.word)")
-            .accessibilityHint(open ? "Hides the foods it came from" : "Shows the foods it came from")
+            .accessibilityHint(open ? "Hides the details" : "Shows what it does and the foods it came from")
             .accessibilityAddTraits(.isButton)
 
             if open {
@@ -190,6 +190,15 @@ struct GroupDetailSheet: View {
         let list = n.sources(in: meals)
         VStack(alignment: .leading, spacing: 14) {
             Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+            if let facts = NutrientGuide.facts(for: n.id) {
+                // What it does, from the Guide, so the number comes with its meaning.
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("What it does").font(.ui(size: 14, weight: .semibold)).foregroundColor(.white.opacity(0.75))
+                    Text(facts.role).font(.ui(size: 15)).foregroundColor(.white.opacity(0.9)).lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
             if list.isEmpty {
                 Text("Nothing logged today has \(n.name.lowercased()) recorded yet.")
                     .font(.ui(size: 15)).foregroundColor(.white.opacity(0.75))

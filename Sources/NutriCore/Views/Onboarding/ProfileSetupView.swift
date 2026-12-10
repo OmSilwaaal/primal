@@ -19,7 +19,7 @@ struct ProfileSetupView: View {
     @State private var heightFt: String = ""
     @State private var heightIn: String = ""
     @State private var location: String = ""
-    @State private var selectedDiet = "Carnivore"
+    @State private var selectedDiet = "No preference"
     
     var body: some View {
         ZStack {
@@ -243,10 +243,10 @@ struct LocationStep: View {
 struct DietStep: View {
     @Binding var selected: String
     let onFinish: () -> Void
-    let options = ["Carnivore", "Animal-Based", "Keto", "Paleo"]
+    let options = ["No preference", "Omnivore", "Vegetarian", "Vegan", "Pescatarian", "Mediterranean", "Keto", "Paleo", "Carnivore"]
     
     var body: some View {
-        StepContainer(title: "Diet", subtitle: "Which way of eating are you following?") {
+        StepContainer(title: "Diet", subtitle: "Do you follow a particular way of eating? This is just for your profile.") {
             OptionList(options: options, selected: $selected)
             
             Button(action: onFinish) { Text("Finish setup") }

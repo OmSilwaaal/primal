@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import QuartzCore
 
-/// The Data tab: a looping wheel of group cards (Macros, Vitamins, Minerals, Raw, Seasonal) on the app's shared photo
+/// The Data tab: a looping wheel of group cards (Macros, Vitamins, Minerals, Guide, Seasonal) on the app's shared photo
 /// backdrop. One card faces you with its neighbours turned away on either side; swiping past the last card carries
 /// straight on to the first. Under it, the centred group's counts, then the daily streak. Tapping the centred card
 /// zooms it into its detail sheet. Everything comes from today's meals, the profile's targets and the repo's scoring.
@@ -24,8 +24,7 @@ struct MicronutrientsView: View {
     var body: some View {
         let today = meals.filter { Calendar.current.isDateInToday($0.date) }
         let season = SeasonalGuide.currentSeason
-        let summaries = DataGroupSummary.make(from: buildNutrientList(from: today, goals: goals)
-                                                  + buildRawList(from: today, isMale: profiles.first?.isMale ?? true),
+        let summaries = DataGroupSummary.make(from: buildNutrientList(from: today, goals: goals),
                                               season: season.name,
                                               seasonal: SeasonalGuide.picks(for: season, meals: meals))
         let streak = StreakSummary.make(meals: meals, goal: goals.calories)
@@ -83,10 +82,8 @@ private struct DataScreen: View {
 
                     if let current {
                         Group {
-                            if current.kind == .raw, let raw = current.items.first(where: { $0.id == "raw" }),
-                               let organ = current.items.first(where: { $0.id == "org" }) {
-                                Text("\(raw.goal > 0 ? Int((raw.current / raw.goal * 100).rounded()) : 0)% eaten raw · \(Int(organ.current)) g organ meat")
-                                    .contentTransition(.numericText())
+                            if current.kind == .guide {
+                                Text("What each nutrient does · tap to read")
                             } else if current.isSeasonal {
                                 Text("\(current.seasonalEaten) of \(current.seasonal.count) in season · last \(SeasonalGuide.window) days")
                                     .contentTransition(.numericText())
@@ -97,7 +94,7 @@ private struct DataScreen: View {
                         }
                         .font(.mono(12, .semibold)).tracking(0.9).textCase(.uppercase)
                         .foregroundColor(Mono.label)
-                        .accessibilityLabel(current.kind == .raw ? "Raw: today's raw share and organ meat"
+                        .accessibilityLabel(current.kind == .guide ? "Guide: what each nutrient does in the body"
                             : current.isSeasonal
                             ? "Seasonal: \(current.seasonalEaten) of \(current.seasonal.count) in-season foods eaten in the last \(SeasonalGuide.window) days"
                             : "\(current.kind.title): \(current.met) met, \(current.onTrack) on track, \(current.low) low")

@@ -28,8 +28,7 @@ enum NutrientStatus {
     }
 }
 
-/// The wheel's cards, each with its own drawing and its own scene behind the whole screen. Seasonal eating is a
-/// placeholder for now.
+/// The wheel's cards, each with its own drawing and its own scene behind the whole screen.
 enum DataGroupKind: String, CaseIterable, Identifiable, Hashable {
     /// Its line drawing, faint in the card's bottom-right corner like the Home tiles'.
     var art: LineArt {
@@ -37,7 +36,7 @@ enum DataGroupKind: String, CaseIterable, Identifiable, Hashable {
         case .macros: .wheat
         case .vitamins: .citrus
         case .minerals: .mountain
-        case .raw: .rawCut
+        case .guide: .leaf
         case .seasonal: .seasonalSprig
         }
     }
@@ -48,12 +47,12 @@ enum DataGroupKind: String, CaseIterable, Identifiable, Hashable {
         case .macros: .desert
         case .vitamins: .forest
         case .minerals: .fog
-        case .raw: .night
+        case .guide: .night
         case .seasonal: .ocean
         }
     }
 
-    case macros, vitamins, minerals, raw, seasonal
+    case macros, vitamins, minerals, guide, seasonal
     var id: Self { self }
 
     var title: String {
@@ -61,7 +60,7 @@ enum DataGroupKind: String, CaseIterable, Identifiable, Hashable {
         case .macros: "Macros"
         case .vitamins: "Vitamins"
         case .minerals: "Minerals"
-        case .raw: "Raw"
+        case .guide: "Guide"
         case .seasonal: "Seasonal"
         }
     }
@@ -72,7 +71,7 @@ enum DataGroupKind: String, CaseIterable, Identifiable, Hashable {
         case .macros: .ncMoss                  // #A2CD8B
         case .vitamins: Color(hex: "#BEDD7A")
         case .minerals: .ncEmber               // #F37E61
-        case .raw: Color(hex: "#C8584A")
+        case .guide: Color(hex: "#9FC3D9")
         case .seasonal: .ncOrange              // sand #D2B98A
         }
     }
@@ -83,18 +82,17 @@ enum DataGroupKind: String, CaseIterable, Identifiable, Hashable {
         case .macros: Color(hex: "#0D1710")
         case .vitamins: Color(hex: "#111808")
         case .minerals: Color(hex: "#1D0E0A")
-        case .raw: Color(hex: "#1A0B0A")
+        case .guide: Color(hex: "#0B1319")
         case .seasonal: Color(hex: "#17120C")
         }
     }
 
     var group: NutrientGroup? {
         switch self {
-        case .seasonal: nil
+        case .seasonal, .guide: nil
         case .macros: .macros
         case .vitamins: .vitamins
         case .minerals: .minerals
-        case .raw: .raw
         }
     }
 }
@@ -136,10 +134,11 @@ struct DataGroupSummary: Identifiable, Hashable {
         return Int((list.map(\.progress).reduce(0, +) / Double(list.count) * 100).rounded())
     }
 
-    /// Macros, Vitamins, Minerals, Raw, then Seasonal: this season's foods, scored by how many you've had lately.
+    /// Macros, Vitamins, Minerals, the Guide (every nutrient, explained), then Seasonal: this season's foods, scored
+    /// by how many you've had lately.
     static func make(from nutrients: [NutrientInfo], season: String = SeasonalGuide.currentSeason.name,
                      seasonal: [SeasonalPick] = []) -> [DataGroupSummary] {
-        let groups: [DataGroupSummary] = [DataGroupKind.macros, .vitamins, .minerals, .raw].map { kind in
+        let groups: [DataGroupSummary] = [DataGroupKind.macros, .vitamins, .minerals].map { kind in
             let items = nutrients.filter { $0.group == kind.group }
             return DataGroupSummary(kind: kind, score: score(items), items: items,
                                     pills: items.map { PillModel(id: $0.id, text: $0.short, isLow: $0.isDeficient) })
@@ -149,7 +148,9 @@ struct DataGroupSummary: Identifiable, Hashable {
             kind: .seasonal, score: seasonal.isEmpty ? 0 : Int((Double(eaten) / Double(seasonal.count) * 100).rounded()),
             items: [], pills: [PillModel(id: "season", text: season, isLow: false)],
             seasonName: season, seasonal: seasonal)
-        return groups + [seasonalCard]
+        // The Guide carries every nutrient, so its sheet can show today's amount beside what each one does.
+        let guide = DataGroupSummary(kind: .guide, score: 0, items: nutrients, pills: [])
+        return groups + [guide, seasonalCard]
     }
 }
 
@@ -185,8 +186,6 @@ extension NutrientInfo {
         case "se": "Se"
         case "cu": "Cu"
         case "mn": "Mn"
-        case "raw": "Raw"
-        case "org": "Organ"
         case "chol": "Chol"
         case "o3": "Ω-3"
         case "k2": "K2"
@@ -198,7 +197,7 @@ extension NutrientInfo {
 
 extension NutrientInfo {
     /// How much of this nutrient one meal gave, in the same unit as `current` — the same sums
-    /// `buildNutrientList` and `buildRawList` add up, so the breakdown by food always matches the total.
+    /// `buildNutrientList` adds up, so the breakdown by food always matches the total.
     static func amount(_ id: String, in m: MealEntry) -> Double {
         switch id {
         case "cal": m.calories
@@ -226,8 +225,6 @@ extension NutrientInfo {
         case "se": m.selenium
         case "cu": m.copper
         case "mn": m.manganese
-        case "raw": m.isRawFood ? m.servingSize : 0
-        case "org": m.isOrganMeat ? m.servingSize : 0
         case "chol": m.choline
         case "o3": m.omega3
         case "k2": m.vitaminK2
@@ -338,11 +335,11 @@ enum VitalisPreviewData {
             ctx.insert(weight)
         }
         // Two goals, one done today, so the Goals calendar shows both kinds of mark.
-        let organ = Goal(title: "Organ meat", icon: "heart", start: cal.date(byAdding: .day, value: -10, to: .now) ?? .now,
+        let greens = Goal(title: "Eat vegetables", icon: "leaf", start: cal.date(byAdding: .day, value: -10, to: .now) ?? .now,
                          weekdays: [2, 5])
         let sun = Goal(title: "Morning sun", icon: "sun.max", start: cal.date(byAdding: .day, value: -6, to: .now) ?? .now)
         sun.toggle(on: .now)
-        ctx.insert(organ); ctx.insert(sun)
+        ctx.insert(greens); ctx.insert(sun)
         return container
     }()
 }

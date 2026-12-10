@@ -141,7 +141,7 @@ enum PhotoMeal {
                                 servingSize: total, servingSizeUnit: "g", foodNutrients: nutrients)
     }
 
-    /// "Ribeye steak + egg yolks", with ", raw" when everything on the plate is raw (so the Raw card counts it).
+    /// "Ribeye steak + egg yolks", with ", raw" when everything on the plate is uncooked, as USDA names describe it.
     static func name(for items: [Item]) -> String {
         guard let first = items.first else { return "Meal" }
         let names = ([first.name] + items.dropFirst().map { $0.name.lowercased() }).joined(separator: " + ")

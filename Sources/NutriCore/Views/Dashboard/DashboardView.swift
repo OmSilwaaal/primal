@@ -44,7 +44,6 @@ struct DashboardView: View {
     @State private var dragCentre: CGFloat = 0
     @State private var grab: CGFloat?
     /// True while a hold-and-drag is under way; resets on its own if the touch is cancelled.
-    @GestureState private var holding = false
     @State private var frames: [HomeSection: CGRect] = [:]
     @Environment(\.pageVisible) private var pageVisible
     private static let space = "homeTiles"
@@ -120,6 +119,13 @@ struct DashboardView: View {
                     }
                 }
                 .coordinateSpace(name: Self.space)
+                // Touch and hold a tile to lift it (see HomeHoldRecognizer: a swipe always scrolls the page).
+                .background {
+                    HomeHoldRecognizer(canBegin: { section(at: $0) != nil },
+                                       began: { point in if let s = section(at: point) { pickUp(s, at: point.y) } },
+                                       moved: { carry(to: $0.y) },
+                                       ended: { drop() })
+                }
                 .onPreferenceChange(HomeSectionFrames.self) { frames = $0 }
                 .padding(.horizontal, Bento.margin)
                 .padding(.bottom, 120)
@@ -141,7 +147,6 @@ struct DashboardView: View {
                 if saved != order, dragging == nil { withAnimation(Motion.page) { order = saved } }
             }
             .onChange(of: pageVisible) { _, visible in if !visible { endEditing() } }
-            .onChange(of: holding) { _, still in if !still { drop() } }
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Home") // names the back button on pushed screens
             .navigationDestination(item: $pushed) { $0.destination }
@@ -339,9 +344,6 @@ struct DashboardView: View {
                     Color.clear.preference(key: HomeSectionFrames.self, value: [section: g.frame(in: .named(Self.space))])
                 }
             }
-            // The meals' rows have their own menu on hold (with Edit Home in it, like an app icon's), so until
-            // Home is being rearranged that tile leaves the hold to them.
-            .simultaneousGesture(holdAndDrag(section), including: !editing && section == .meals ? .subviews : .all)
             .accessibilityActions {
                 if editing {
                     Button("Move up") { move(section, by: -1) }
@@ -363,34 +365,32 @@ struct DashboardView: View {
         return y
     }
 
-    /// One gesture, as on the Home Screen: hold to lift (starting rearranging if it hadn't), then drag.
-    private func holdAndDrag(_ section: HomeSection) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.35, maximumDistance: 12)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space)))
-            .updating($holding) { value, state, _ in
-                if case .second(true, _) = value { state = true }
-            }
-            .onChanged { value in
-                guard case .second(true, let drag) = value else { return }
-                if dragging != section { pickUp(section) }
-                guard let drag else { return }
-                if grab == nil { grab = drag.startLocation.y - slotCentre(section) }
-                dragCentre = drag.location.y - (grab ?? 0)
-                snapIfNeeded(section)
-            }
-            .onEnded { _ in drop() }
+    /// The tile under a point in the tiles' stack, if a hold there may lift it. The meals' rows have their own menu
+    /// on hold (with Edit Home in it, like an app icon's), so until Home is being rearranged that tile leaves the
+    /// hold to them.
+    private func section(at point: CGPoint) -> HomeSection? {
+        guard let hit = order.first(where: { frames[$0]?.contains(point) == true }) else { return nil }
+        return !editing && hit == .meals ? nil : hit
     }
 
-    private func pickUp(_ section: HomeSection) {
+    /// Lifts a tile under the finger (starting rearranging if it hadn't), keeping the point it was held by.
+    private func pickUp(_ section: HomeSection, at y: CGFloat) {
         if !editing {
             Haptics.success()
             withAnimation(Motion.page) { editing = true }
         } else {
             Haptics.tap()
         }
-        grab = nil
         dragCentre = slotCentre(section)
+        grab = y - dragCentre
         dragging = section
+    }
+
+    /// The lifted tile follows the finger, swapping slots as it passes its neighbours.
+    private func carry(to y: CGFloat) {
+        guard let section = dragging else { return }
+        dragCentre = y - (grab ?? 0)
+        snapIfNeeded(section)
     }
 
     /// Settles the lifted tile into its slot. Also runs if the touch is cancelled (the gesture resets).

@@ -141,6 +141,79 @@ final class AvalonFeaturesUITests: XCTestCase {
         sleep(1)
     }
 
+    /// Scrolling Home works wherever the swipe starts: on the ring, the bars, the dates, the water and sun, the
+    /// meals. Each swipe up must move the page, and each swipe back must bring it back. Slow drags and quick flicks.
+    func testHomeScrollsFromEveryTile() {
+        let app = launch(["-homeLayout", ""])
+        let calories = app.otherElements["Calories"].firstMatch
+        XCTAssertTrue(calories.waitForExistence(timeout: 10))
+        sleep(1)
+        let window = app.windows.firstMatch
+        func y() -> CGFloat { calories.frame.minY }
+        let top = y()
+        var failures: [String] = []
+        // Start points, as a fraction of the screen's height (the page at rest): Ask, the dates, the ring, the
+        // macros, Add food, water and sun, the first meal.
+        let starts: [(String, CGFloat)] = [("ask", 0.16), ("dates", 0.23), ("ring", 0.40), ("macros", 0.62),
+                                           ("add food", 0.69), ("water & sun", 0.76), ("meals", 0.84)]
+        for (name, fy) in starts {
+            for (speed, velocity) in [("slow", XCUIGestureVelocity(350)), ("flick", XCUIGestureVelocity(2500))] {
+                let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: fy))
+                let to = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: max(0.05, fy - 0.3)))
+                from.press(forDuration: 0.02, thenDragTo: to, withVelocity: velocity, thenHoldForDuration: 0)
+                sleep(1)
+                let moved = top - y()
+                if moved < 60 { failures.append("\(speed) swipe up from \(name) moved \(Int(moved)) pt") }
+                if app.buttons["Done"].exists { failures.append("\(speed) swipe from \(name) started rearranging") }
+                if app.textFields.firstMatch.exists || app.buttons["Close"].firstMatch.exists {
+                    failures.append("\(speed) swipe from \(name) opened something")
+                }
+                // Back to the top.
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                    .press(forDuration: 0.02, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)),
+                           withVelocity: XCUIGestureVelocity(2500), thenHoldForDuration: 0)
+                sleep(1)
+                if abs(y() - top) > 4 { failures.append("couldn't scroll back after \(speed) swipe from \(name)") }
+                if abs(y() - top) > 4 {
+                    window.swipeDown(velocity: .fast); sleep(1)
+                }
+            }
+        }
+        XCTAssertEqual(failures, [], failures.joined(separator: "\n"))
+
+        // Scrolled down, a hold still lifts the tile under the finger (Add food), and rearranging begins.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            .press(forDuration: 0.02, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)),
+                   withVelocity: XCUIGestureVelocity(300), thenHoldForDuration: 0.3)
+        sleep(1)
+        XCTAssertLessThan(y(), top - 30, "the page didn't scroll down")
+        let addFood = app.buttons["Add food"].firstMatch
+        addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.8)
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 3), "holding a tile on a scrolled page didn't start rearranging")
+        XCTAssertFalse(app.textFields.firstMatch.exists, "the hold opened search")
+
+        // While rearranging, a swipe still scrolls the page.
+        let before = y()
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            .press(forDuration: 0.02, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
+                   withVelocity: XCUIGestureVelocity(800), thenHoldForDuration: 0)
+        sleep(1)
+        XCTAssertGreaterThan(y(), before + 20, "the page didn't scroll while rearranging")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 3))
+
+        // Outside rearranging, holding a meal still opens its own menu, with Edit Home in it.
+        window.swipeUp(velocity: .fast)
+        sleep(1)
+        let meal = element(app, labelBeginsWith: "Ribeye")
+        if meal.waitForExistence(timeout: 3) {
+            meal.press(forDuration: 1.0)
+            XCTAssertTrue(app.buttons["Edit Home"].waitForExistence(timeout: 3), "a meal's hold menu didn't open")
+            XCTAssertFalse(done.exists, "holding a meal started rearranging instead of its menu")
+        }
+    }
+
     // MARK: Search
 
     func testSearchYourFoodsAndColostrum() {

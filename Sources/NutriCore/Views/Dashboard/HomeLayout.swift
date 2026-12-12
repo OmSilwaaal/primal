@@ -137,3 +137,104 @@ struct AddFoodBar: View {
         .vitalisGlass(Capsule(), interactive: true)
     }
 }
+
+// MARK: - Hold to lift
+
+/// Home's touch-and-hold, done with UIKit's own long-press recogniser on the page's scroll view. iOS then settles
+/// scroll versus hold itself, as on the Home Screen: a finger that moves straight away scrolls the page, and one held
+/// still for a moment lifts the tile under it, which then follows the finger until it lets go. (A SwiftUI hold-then-
+/// drag gesture on each tile took the page's scrolling away from any swipe that started on a tile.)
+///
+/// Put it behind the tiles' stack, which is where its locations are measured from (the stack's coordinate space).
+struct HomeHoldRecognizer: UIViewRepresentable {
+    /// Whether a hold at this point may lift something (no: the meals' rows keep their own menu outside editing).
+    var canBegin: (CGPoint) -> Bool
+    var began: (CGPoint) -> Void
+    var moved: (CGPoint) -> Void
+    var ended: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.coordinator = context.coordinator
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        context.coordinator.anchor = view
+        return view
+    }
+
+    func updateUIView(_ view: AnchorView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    static func dismantleUIView(_ view: AnchorView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    /// Finds the scroll view it sits in once it's on screen, and puts the recogniser on it.
+    final class AnchorView: UIView {
+        weak var coordinator: Coordinator?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { coordinator?.detach(); return }
+            var view = superview
+            while let v = view, !(v is UIScrollView) { view = v.superview }
+            if let scroll = view as? UIScrollView { coordinator?.attach(to: scroll) }
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: HomeHoldRecognizer?
+        weak var anchor: UIView?
+        private weak var scrollView: UIScrollView?
+        private lazy var press: UILongPressGestureRecognizer = {
+            let press = UILongPressGestureRecognizer(target: self, action: #selector(handle(_:)))
+            press.minimumPressDuration = 0.35
+            press.allowableMovement = 10
+            press.delegate = self
+            return press
+        }()
+
+        func attach(to scroll: UIScrollView) {
+            guard scrollView !== scroll else { return }
+            detach()
+            scroll.addGestureRecognizer(press)
+            scrollView = scroll
+        }
+
+        func detach() {
+            scrollView?.removeGestureRecognizer(press)
+            scrollView = nil
+        }
+
+        @objc private func handle(_ press: UILongPressGestureRecognizer) {
+            guard let anchor, let parent else { return }
+            let point = press.location(in: anchor)
+            switch press.state {
+            case .began:
+                // Hold the page still while the tile is carried (SwiftUI's own scrollDisabled lands a frame later).
+                scrollView?.isScrollEnabled = false
+                parent.began(point)
+            case .changed:
+                parent.moved(point)
+            default:
+                scrollView?.isScrollEnabled = true
+                parent.ended()
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let anchor, let parent else { return false }
+            // Not while the page is still coasting from a flick: that touch is stopping it.
+            if let scroll = scrollView, scroll.isDecelerating || scroll.isDragging { return false }
+            return parent.canBegin(gesture.location(in: anchor))
+        }
+
+        /// The page's own touches (buttons, the scroll, the dates' wheel) carry on alongside until the hold lands.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+    }
+}

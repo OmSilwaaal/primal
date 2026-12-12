@@ -9,7 +9,7 @@ enum ExportService {
     }()
 
     static func csv(readings: [BiomarkerReading], meals: [MealEntry], dietStart: Date?) -> URL? {
-        var lines = ["# Vitalis export — general information for discussion with a clinician, not medical advice",
+        var lines = ["# Avalon export — general information for discussion with a clinician, not medical advice",
                      "# © Vitalis LLC"]
         if let dietStart { lines.append("# Diet start date,\(df.string(from: dietStart))") }
         lines.append("")
@@ -90,7 +90,7 @@ enum ExportService {
             ctx.cgContext.setFillColor(ink.cgColor)
             ctx.cgContext.addPath(headerMark)
             ctx.cgContext.fillPath()
-            ("Vitalis — labs and diet summary" as NSString).draw(in: CGRect(x: 70, y: 38, width: 502, height: 30), withAttributes: title)
+            ("Avalon — labs and diet summary" as NSString).draw(in: CGRect(x: 70, y: 38, width: 502, height: 30), withAttributes: title)
             y = 40 + 34
             draw("Generated \(shortDate(Date())). General information to discuss with a clinician; not medical advice.", body, gap: 24)
             draw("Labs and measurements (latest)", head, gap: 18)

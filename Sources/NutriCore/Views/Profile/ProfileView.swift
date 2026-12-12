@@ -104,7 +104,7 @@ struct ProfileView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.ui(size: 15, weight: .semibold)).foregroundColor(.white).lineLimit(1)
-                Text(subscription.isSubscribed ? "Vitalis Pro member" : "Vitalis member")
+                Text(subscription.isSubscribed ? "Avalon Pro member" : "Avalon member")
                     .font(.ui(size: 13)).foregroundColor(.white.opacity(0.75))
             }
             .accessibilityElement(children: .combine)
@@ -2070,7 +2070,7 @@ private struct GoalEditor: View {
                 Toggle(isOn: $toCalendar) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Add to Apple Calendar").font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
-                        Text("On each day it's due, in a Vitalis calendar").font(.ui(size: 12)).foregroundColor(Mono.label)
+                        Text("On each day it's due, in an Avalon calendar").font(.ui(size: 12)).foregroundColor(Mono.label)
                     }
                 }
                 .tint(.ncMoss)

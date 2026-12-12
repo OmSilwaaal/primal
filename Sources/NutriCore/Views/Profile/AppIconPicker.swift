@@ -58,7 +58,7 @@ struct AppIconPicker: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(option.label) icon")
-                    .accessibilityHint(locked && !selected ? "Requires Vitalis Pro" : "")
+                    .accessibilityHint(locked && !selected ? "Requires Avalon Pro" : "")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }

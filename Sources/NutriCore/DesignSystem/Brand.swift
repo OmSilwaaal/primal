@@ -57,11 +57,13 @@ struct BrandEmptyState: View {
 }
 
 /// The opening animation. The launch screen shows the ᛉ upside down on ink; this takes over on the first frame
-/// in exactly that state, flips the rune upright, then lifts it away as the ink dissolves into the app.
-/// About 1.2 s, once per launch. With Reduce Motion it's a short cross-fade with no flip or scaling.
+/// in exactly that state, turns the rune slowly upright as the AVALON wordmark fades in beneath it, holds a beat,
+/// then lifts both away as the ink dissolves into the app. Every step eases in and out (about 2 s in all), once per
+/// launch. With Reduce Motion it's a short cross-fade with no turn or scaling.
 struct LaunchHandoff: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var upright = false
+    @State private var named = false
     @State private var leaving = false
     @State private var gone = false
     /// Only once per process: returning from the background doesn't replay it.
@@ -77,9 +79,17 @@ struct LaunchHandoff: View {
                     .frame(width: 48, height: 62)
                     // Upside down = half a turn about the horizontal axis (the rune is left-right symmetric).
                     .rotation3DEffect(.degrees(upright || reduceMotion ? 0 : 180), axis: (x: 1, y: 0, z: 0), perspective: 0.45)
-                    .scaleEffect(leaving && !reduceMotion ? 1.6 : 1)
-                    .blur(radius: leaving && !reduceMotion ? 6 : 0)
+                    .scaleEffect(leaving && !reduceMotion ? 1.35 : 1)
+                    .blur(radius: leaving && !reduceMotion ? 5 : 0)
                     .opacity(leaving ? 0 : 1)
+                // The name, under the rune (which stays exactly where the launch screen put it).
+                Text(verbatim: "AVALON")
+                    .font(.display(17)).tracking(7)
+                    .foregroundColor(Color.ncPrimary)
+                    .opacity(named && !leaving ? 0.92 : 0)
+                    .offset(y: 62 + (named ? 0 : 8))
+                    .blur(radius: leaving && !reduceMotion ? 4 : 0)
+                    .accessibilityHidden(true)
             }
             .allowsHitTesting(!leaving)
             .accessibilityHidden(true)
@@ -89,15 +99,22 @@ struct LaunchHandoff: View {
 
     private func play() async {
         if reduceMotion {
+            withAnimation(Motion.small) { named = true }
+            try? await Task.sleep(for: .milliseconds(450))
             withAnimation(Motion.small) { leaving = true }
-            try? await Task.sleep(for: .milliseconds(280))
+            try? await Task.sleep(for: .milliseconds(380))
         } else {
-            // Short: the rune turns upright and fades in under half a second, so the app is in your hands fast.
-            withAnimation(Motion.small) { upright = true }
-            try? await Task.sleep(for: .milliseconds(240))
+            // A slow, even turn: eased in and out over 1.1 s (a spring would do most of it in the first instant),
+            // the name rising in as it lands upright.
+            try? await Task.sleep(for: .milliseconds(80))
+            withAnimation(.timingCurve(0.45, 0, 0.2, 1, duration: 1.1)) { upright = true }
+            try? await Task.sleep(for: .milliseconds(550))
+            withAnimation(.easeInOut(duration: 0.6)) { named = true }
+            try? await Task.sleep(for: .milliseconds(900))
             Haptics.tap()
-            withAnimation(Motion.small) { leaving = true }
-            try? await Task.sleep(for: .milliseconds(230))
+            // Lifts away and the ink dissolves into the app, gently.
+            withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.6)) { leaving = true }
+            try? await Task.sleep(for: .milliseconds(620))
         }
         Self.played = true
         gone = true

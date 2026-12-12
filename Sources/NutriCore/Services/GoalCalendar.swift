@@ -2,7 +2,7 @@ import EventKit
 import Foundation
 
 /// Puts goals in Apple Calendar: each one an all-day event on the days it's due, repeating the way the goal does,
-/// in a "Vitalis" calendar of its own so they're easy to show, hide or delete together. Removing a goal removes its
+/// in a "Avalon" calendar of its own so they're easy to show, hide or delete together. Removing a goal removes its
 /// events. Needs full calendar access (to find and remove the events it added).
 @MainActor
 enum GoalCalendar {
@@ -13,7 +13,7 @@ enum GoalCalendar {
         case denied, noCalendar
         var errorDescription: String? {
             switch self {
-            case .denied: "Calendar access is off for Vitalis. Turn it on in Settings › Privacy & Security › Calendars."
+            case .denied: "Calendar access is off for Avalon. Turn it on in Settings › Privacy & Security › Calendars."
             case .noCalendar: "Couldn't find a calendar to add goals to."
             }
         }
@@ -32,7 +32,7 @@ enum GoalCalendar {
         let event = EKEvent(eventStore: store)
         event.calendar = try vitalisCalendar()
         event.title = goal.title
-        event.notes = "A Vitalis goal · \(goal.scheduleText)"
+        event.notes = "An Avalon goal · \(goal.scheduleText)"
         event.isAllDay = true
         event.startDate = firstDay(of: goal)
         event.endDate = event.startDate
@@ -71,14 +71,19 @@ enum GoalCalendar {
                                 monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: end)
     }
 
-    /// The "Vitalis" calendar: found by its saved identifier, else made in the same account as the default calendar.
+    /// The "Avalon" calendar: found by its saved identifier, else made in the same account as the default calendar.
     private static func vitalisCalendar() throws -> EKCalendar {
         if let id = UserDefaults.standard.string(forKey: calendarKey), let found = store.calendar(withIdentifier: id) {
+            // Made before the app was renamed: give it the new name.
+            if found.title == "Vitalis", found.allowsContentModifications {
+                found.title = "Avalon"
+                try? store.saveCalendar(found, commit: true)
+            }
             return found
         }
         guard let fallback = store.defaultCalendarForNewEvents else { throw Failure.noCalendar }
         let calendar = EKCalendar(for: .event, eventStore: store)
-        calendar.title = "Vitalis"
+        calendar.title = "Avalon"
         calendar.cgColor = CGColor(red: 0.84, green: 0.95, blue: 0.35, alpha: 1)   // the brand lime
         calendar.source = fallback.source
         do {

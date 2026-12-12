@@ -220,7 +220,7 @@ struct CameraView: View {
             } else if let err = aiService.errorMessage {
                 if aiService.limitReached {
                     // Out of free photo scans for today: trying again can't work, Pro can (barcodes stay free).
-                    ErrorCard(text: err, actionTitle: "See Vitalis Pro", secondaryTitle: "Not now",
+                    ErrorCard(text: err, actionTitle: "See Avalon Pro", secondaryTitle: "Not now",
                               onSecondary: { resetAI() }) { showPaywall = true }
                 } else {
                     ErrorCard(text: err, actionTitle: "Try again") { resetAI() }

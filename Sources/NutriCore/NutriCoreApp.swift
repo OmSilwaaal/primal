@@ -81,6 +81,7 @@ struct RootView: View {
     @AppStorage(AuthManager.guestDismissedPaywallKey) private var guestDismissedPaywall = false
     @StateObject private var subManager = SubscriptionManager.shared
     @State private var legalAccepted = LegalAcceptance.isCurrent
+    @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.system.rawValue
 
     // ── DEV BYPASS ──────────────────────────────────────────────────────────
     // Set this to `true` to skip login & onboarding during development.
@@ -93,6 +94,8 @@ struct RootView: View {
             content
             LaunchHandoff()
         }
+            // The language chosen in Settings, for everything (Arabic also lays out right to left).
+            .appLanguage(AppLanguage(rawValue: languageCode) ?? .system)
             .task(id: authManager.isAuthenticated) {
                 // The subscription belongs to the Apple ID, so check it whether or not anyone is signed in.
                 await subManager.refreshEntitlement()

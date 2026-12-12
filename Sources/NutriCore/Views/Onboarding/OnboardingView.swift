@@ -10,6 +10,8 @@ struct OnboardingView: View {
     @State private var password = ""
     @FocusState private var focus: Field?
     @State private var wordmarkShown = false
+    @State private var showLanguages = false
+    @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.system.rawValue
 
     private enum Field { case email, password }
     private var canSubmit: Bool { !email.isEmpty && !password.isEmpty && !authManager.isLoading }
@@ -22,6 +24,15 @@ struct OnboardingView: View {
 
             VStack {
                 HStack {
+                    // Language first, so anyone can read the rest.
+                    Button { showLanguages = true } label: {
+                        Label((AppLanguage(rawValue: languageCode) ?? .system).nativeName, systemImage: "globe")
+                            .font(.ui(size: 15)).foregroundColor(.ncPrimary.opacity(0.8))
+                            .padding(.horizontal, 20)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Language")
                     Spacer()
                     // Padding goes inside the label so the whole 44 pt area is tappable, not just the word.
                     Button { authManager.continueAsGuest() } label: {
@@ -31,7 +42,7 @@ struct OnboardingView: View {
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityHint("Use Vitalis without an account")
+                    .accessibilityHint("Use Avalon without an account")
                 }
                 Spacer()
             }
@@ -79,6 +90,24 @@ struct OnboardingView: View {
         .animation(Motion.small, value: emailMode)
         .onSubmit {
             if focus == .email { focus = .password } else { submit() }
+        }
+        .sheet(isPresented: $showLanguages) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("Language").font(.ui(size: 22, weight: .bold)).foregroundColor(Mono.text)
+                        Spacer()
+                        Button { showLanguages = false } label: { Image(systemName: "xmark") }
+                            .buttonStyle(.bentoRound)
+                            .accessibilityLabel("Close")
+                    }
+                    LanguagePicker().bentoTile(padding: 16)
+                }
+                .padding(20)
+            }
+            .presentationDetents([.large])
+            .glassSheetBackground()
+            .presentationCornerRadius(Bento.radius)
         }
     }
 

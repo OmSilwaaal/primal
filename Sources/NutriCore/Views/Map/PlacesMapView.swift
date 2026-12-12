@@ -12,6 +12,8 @@ struct PlacesMapView: View {
     @State private var isSearching = false
 
     @State private var selectedItem: MKMapItem?
+    /// Where the map was before flying into a place, to go back to on close.
+    @State private var frameBeforeZoom: MapCameraPosition?
     @State private var searchError: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var hasAutoSearched = false
@@ -62,33 +64,18 @@ struct PlacesMapView: View {
                         .background(Circle().fill(Color.ncMoss.opacity(0.18)))
                 }
                 ForEach(searchResults, id: \.self) { item in
-                    Annotation(item.name ?? "Place", coordinate: item.placemark.coordinate, anchor: .bottom) {
-                        let on = selectedItem == item
-                        Button {
-                            Haptics.selection()
-                            withAnimation(Motion.small) { selectedItem = item }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(selectedKind.pinIcon).renderingMode(.template).resizable().scaledToFit()
-                                    .frame(width: 16, height: 16)
-                                if let d = distance(to: item) {
-                                    Text(d).font(.mono(11, .semibold)).tracking(0.6)
-                                }
-                            }
-                            .foregroundColor(on ? .ncOnPrimary : .ncPrimary)
-                            .padding(.leading, 8).padding(.trailing, 10)
-                            .frame(minHeight: 32)
-                            .background(Capsule().fill(on ? Color.ncPrimary : Color.ncBg))
-                            .overlay(Capsule().strokeBorder(Color.ncPrimary, lineWidth: 1))
-                            .scaleEffect(on ? 1.08 : 1)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(item.name ?? selectedKind.noun.one), \(distance(to: item) ?? "")")
+                    // The name shows under each pin (MapKit drops names that would overlap and brings them back
+                    // as you zoom in). The pin is the place's logo; tapping it flies in and shows a model of it.
+                    Annotation(item.name ?? selectedKind.label, coordinate: item.placemark.coordinate, anchor: .center) {
+                        PlacePin(kind: selectedKind, selected: selectedItem == item) { select(item) }
+                            .accessibilityLabel("\(item.name ?? selectedKind.noun.one), \(distance(to: item) ?? "")")
                     }
-                    .annotationTitles(.hidden)
+                    .annotationTitles(.automatic)
                 }
             }
-            .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
+            // Tilted with buildings in 3D while you're zoomed in on a place; flat and quiet otherwise.
+            .mapStyle(.standard(elevation: selectedItem == nil ? .flat : .realistic, emphasis: .muted,
+                                pointsOfInterest: .excludingAll))
             .mapControls { }
             .environment(\.colorScheme, .dark)
             .ignoresSafeArea()
@@ -98,9 +85,7 @@ struct PlacesMapView: View {
                 Spacer()
                 if let searchError { StatusPill(text: searchError) }
                 if let item = selectedItem {
-                    PlaceDetailCard(item: item, kind: selectedKind, distance: distance(to: item)) {
-                        withAnimation(Motion.small) { selectedItem = nil }
-                    }
+                    PlaceDetailCard(item: item, kind: selectedKind, distance: distance(to: item)) { deselect() }
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -112,6 +97,27 @@ struct PlacesMapView: View {
                     }
             }
         }
+    }
+
+    /// Flies down to the place, tilting towards it, and opens its card.
+    private func select(_ item: MKMapItem) {
+        Haptics.selection()
+        if selectedItem == nil { frameBeforeZoom = position }
+        withAnimation(Motion.small) { selectedItem = item }
+        withAnimation(Motion.glide(1.2)) {
+            position = .camera(MapCamera(centerCoordinate: item.placemark.coordinate, distance: 650,
+                                         heading: 20, pitch: 55))
+        }
+    }
+
+    /// Closes the card and eases back out to where you were.
+    private func deselect() {
+        withAnimation(Motion.small) { selectedItem = nil }
+        withAnimation(Motion.glide(1.0)) {
+            if let frameBeforeZoom { position = frameBeforeZoom }
+            else if let here = locationManager.location { frame(searchResults, around: here) }
+        }
+        frameBeforeZoom = nil
     }
 
     /// What the search is doing: no fix yet (it can't search without one), searching, or what it found.
@@ -145,7 +151,7 @@ struct PlacesMapView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "location").font(.ui(size: 13, weight: .semibold))
-                Text(label).font(.bentoLabel)
+                Text(LocalizedStringKey(label)).font(.bentoLabel)
             }
             .foregroundColor(Mono.label)
             Text(text).font(.bentoBody).foregroundColor(Mono.text)
@@ -249,13 +255,11 @@ struct PlaceDetailCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
+                PlaceLogo(kind: kind, size: 44)
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Image(kind.pinIcon).renderingMode(.template).resizable().scaledToFit().frame(width: 14, height: 14)
-                        Text([kind.label, distance.map { "\($0) away" }].compactMap { $0 }.joined(separator: " · ").uppercased())
-                            .font(.mono(12))
-                    }
-                    .foregroundColor(.ncSecondary)
+                    Text([kind.label, distance.map { "\($0) away" }].compactMap { $0 }.joined(separator: " · ").uppercased())
+                        .font(.mono(12))
+                        .foregroundColor(.ncSecondary)
                     Text(item.name ?? "Unknown place").font(.ui(size: 18, weight: .bold)).foregroundColor(.ncPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -382,5 +386,54 @@ private struct FilterWheel: View {
         }
         .buttonStyle(.plain)
         .animation(Motion.small, value: on)
+    }
+}
+
+// MARK: - Pins
+
+/// A place's logo: its line icon in a round badge, ringed in white.
+struct PlaceLogo: View {
+    let kind: PlaceKind
+    var size: CGFloat = 34
+    var selected = false
+
+    var body: some View {
+        Image(kind.pinIcon).renderingMode(.template).resizable().scaledToFit()
+            .frame(width: size * 0.52, height: size * 0.52)
+            .foregroundColor(selected ? .ncOnPrimary : .ncPrimary)
+            .frame(width: size, height: size)
+            .background(Circle().fill(selected ? Color.ncPrimary : Color.ncBg))
+            .overlay(Circle().strokeBorder(Color.ncPrimary, lineWidth: 1.2))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The pin: the logo, centred on the place. Selected, it grows and a turning wireframe of the building rises
+/// above it.
+private struct PlacePin: View {
+    let kind: PlaceKind
+    let selected: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            PlaceLogo(kind: kind, size: 34, selected: selected)
+                .scaleEffect(selected ? 1.15 : 1)
+                .shadow(color: .black.opacity(0.45), radius: selected ? 10 : 4, y: 2)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) {
+            if selected {
+                WireframeBuilding(kind: kind)
+                    .frame(width: 96, height: 96)
+                    .background(Circle().fill(Color.ncBg.opacity(0.55)).blur(radius: 14))
+                    .offset(y: -40)
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with: .offset(y: 10)))
+            }
+        }
+        .animation(Motion.page, value: selected)
     }
 }

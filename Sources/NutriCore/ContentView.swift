@@ -45,6 +45,8 @@ struct ContentView: View {
     /// Which way the last tab change went, so screens glide in from the side of the tab that was tapped.
     @State private var forward = true
     @State private var showSearch = false
+    /// Search opened from Home's microphone starts listening.
+    @State private var searchByVoice = false
     @State private var childHidesTabBar = false
     /// The kept-alive tabs opened so far.
     @State private var visited: Set<AppTab> = []
@@ -99,7 +101,7 @@ struct ContentView: View {
         .onPreferenceChange(ShowsPushedScreenKey.self) { showsPushedScreen = $0 }
         // A standard sheet: swipe down to dismiss, like any iOS search or compose screen.
         .sheet(isPresented: $showSearch) {
-            SearchView(onClose: { showSearch = false })
+            SearchView(onClose: { showSearch = false }, startsListening: searchByVoice)
                 .presentationBackground(Color.ncBg)
         }
         .tint(Mono.text)
@@ -112,7 +114,8 @@ struct ContentView: View {
 
     @ViewBuilder private func page(_ t: AppTab) -> some View {
         switch t {
-        case .home: DashboardView(onSearch: { showSearch = true })
+        case .home: DashboardView(onSearch: { searchByVoice = false; showSearch = true },
+                                  onVoice: { searchByVoice = true; showSearch = true })
         case .data: MicronutrientsView()
         case .profile: ProfileView()
         default: EmptyView()
@@ -248,12 +251,12 @@ struct VitalisTabBar: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(item.label)
+                .accessibilityLabel(LocalizedStringKey(item.label))
                 .accessibilityAddTraits(on ? .isSelected : [])
                 // Labels stay at standard size (like the system tab bar); long-press shows them enlarged.
                 .accessibilityShowsLargeContentViewer {
                     Image(systemName: item.selectedIcon)
-                    Text(item.label)
+                    Text(LocalizedStringKey(item.label))
                 }
             }
         }

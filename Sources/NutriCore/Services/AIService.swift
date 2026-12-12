@@ -48,7 +48,7 @@ final class AIService: ObservableObject {
     #if DEBUG
     /// UI tests: as if today's free photo scans had run out.
     func debugShowLimitReached() {
-        errorMessage = "You've used today's 4 free photo scans. Vitalis Pro gives you 30 a day."
+        errorMessage = "You've used today's 4 free photo scans. Avalon Pro gives you 30 a day."
         scansLeftToday = 0
         limitReached = true
     }

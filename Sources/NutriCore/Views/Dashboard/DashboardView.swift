@@ -17,6 +17,8 @@ struct DashboardView: View {
     @StateObject private var healthManager = HealthKitManager.shared
 
     var onSearch: () -> Void = {}
+    /// Home's microphone: opens food search already listening.
+    var onVoice: () -> Void = {}
     @State private var pushed: SecondaryScreen?
     @State private var showAsk = false
     @State private var showWater = false
@@ -33,8 +35,21 @@ struct DashboardView: View {
     @State private var selectedDay = Calendar.current.startOfDay(for: .now)
     @AppStorage(HealthPrimingView.pendingKey) private var healthPrimingPending = false
 
-    init(onSearch: @escaping () -> Void = {}) {
+    // Rearranging Home (see HomeLayout): the order, whether tiles are jiggling, and the tile being dragged.
+    @AppStorage(HomeLayout.storageKey) private var storedLayout = ""
+    @State private var order: [HomeSection] = HomeLayout.order(from: UserDefaults.standard.string(forKey: HomeLayout.storageKey) ?? "")
+    @State private var editing = false
+    @State private var dragging: HomeSection?
+    /// Where the dragged tile's centre is, and where in the tile it was picked up.
+    @State private var dragCentre: CGFloat = 0
+    @State private var grab: CGFloat = 0
+    @State private var frames: [HomeSection: CGRect] = [:]
+    @Environment(\.pageVisible) private var pageVisible
+    private static let space = "homeTiles"
+
+    init(onSearch: @escaping () -> Void = {}, onVoice: @escaping () -> Void = {}) {
         self.onSearch = onSearch
+        self.onVoice = onVoice
         // Rows back to the start of the month (eating cycle) or the date wheel's history, whichever is earlier.
         // Days are filtered in memory so the view survives midnight.
         let cal = Calendar.current, today = cal.startOfDay(for: .now)
@@ -94,95 +109,33 @@ struct DashboardView: View {
                     }
                     .padding(.top, 8)
 
-                    // Ask: right under the day's summary, so a question is one tap from opening the app.
-                    AskBar { showAsk = true }
-
-                    // Past days: scroll the drum back; the tiles below follow the day it lands on (view-only).
-                    DateWheel(days: EatingCycle(meals: meals, calorieGoal: baseGoals.calories).history,
-                              selected: selectedDay, onSelect: select)
-                        .padding(.horizontal, -Bento.margin)
-                        // Back to today sits at the wheel's right end (where today is), so the title never squeezes.
-                        .overlay(alignment: .trailing) {
-                            if !isToday {
-                                Button { select(Calendar.current.startOfDay(for: .now)) } label: {
-                                    Label("Today", systemImage: "arrow.uturn.forward").labelStyle(.titleAndIcon)
-                                        .font(.ui(size: 13, weight: .semibold)).foregroundColor(Mono.onWhite)
-                                        .padding(.horizontal, 12).frame(height: 34)
-                                        .background(Capsule().fill(Mono.text))
-                                        .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
-                                        .frame(minHeight: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(PressScaleStyle(scale: 0.94))
-                                .accessibilityHint("Shows today")
-                                .transition(.scale(scale: 0.85).combined(with: .opacity))
-                            }
-                        }
-                        .animation(Motion.small, value: isToday)
-
-                    CalorieTile(total: dayMeals.totalCalories, goal: goals.calories, isToday: isToday, macros: [
-                        ("Protein", dayMeals.totalProtein, goals.protein),
-                        ("Carbs", dayMeals.totalCarbs, goals.carbohydrates),
-                        ("Fat", dayMeals.totalFat, goals.fat),
-                    ])
-
-                    BentoPair {
-                        Button { showWater = true } label: {
-                            BentoTile(title: "Water", value: String(format: "%.1f", (drinksMl + foodWaterMl) / 1000),
-                                      detail: "of \(String(format: "%.1f", WaterSheet.goalMl / 1000)) L",
-                                      progress: (drinksMl + foodWaterMl) / WaterSheet.goalMl, symbol: "drop",
-                                      art: .water, artPlacement: .band, artTrigger: waterRipple)
-                                // The add cue, top right; the whole tile is the button.
-                                .overlay(alignment: .topTrailing) {
-                                    if isToday {
-                                        Image(systemName: "plus")
-                                            .font(.ui(size: 13, weight: .bold)).foregroundColor(Mono.text)
-                                            .frame(width: 28, height: 28)
-                                            .glass(.clear, in: Circle(), interactive: true)
-                                            .padding(10)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                        }
-                        .buttonStyle(PressScaleStyle())
-                        .disabled(!isToday)
-                        .accessibilityHint(isToday ? "Adds water" : "")
-                    } right: {
-                        Button { showSun = true } label: {
-                            BentoTile(title: "Sun", value: "\(Int(daySunMinutes))", detail: "of \(sunGoal) min",
-                                      progress: sunGoal > 0 ? daySunMinutes / Double(sunGoal) : 0, symbol: "sun.max", art: .sun, artTrigger: sunSpin)
-                                // The add cue, top right; the whole tile is the button.
-                                .overlay(alignment: .topTrailing) {
-                                    if isToday {
-                                        Image(systemName: "plus")
-                                            .font(.ui(size: 13, weight: .bold)).foregroundColor(Mono.text)
-                                            .frame(width: 28, height: 28)
-                                            .glass(.clear, in: Circle(), interactive: true)
-                                            .padding(10)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                        }
-                        .buttonStyle(PressScaleStyle())
-                        .disabled(!isToday)
-                        .accessibilityHint(isToday ? "Adds time outside" : "")
+                    // The tiles, in the order chosen (touch and hold one to rearrange them).
+                    ForEach(Array(order.enumerated()), id: \.element) { index, section in
+                        arranged(section, index: index)
                     }
-
-                    MealsTile(meals: dayMeals, readOnly: !isToday, onAdd: onSearch, onEdit: { editingMeal = $0 }) { meal in
-                        Haptics.success()
-                        let name = meal.foodName.components(separatedBy: ",").first ?? meal.foodName
-                        withAnimation(Motion.page) { MealLogger.delete(meal, in: modelContext) }
-                        ToastCenter.shared.show("Removed — \(name)")
-                    }
-                    // Each day's list fades in rather than snapping when the date changes.
-                    .id(selectedDay)
-                    .transition(.opacity.combined(with: .offset(y: 10)))
                 }
+                .coordinateSpace(name: Self.space)
+                .onPreferenceChange(HomeSectionFrames.self) { frames = $0 }
                 .padding(.horizontal, Bento.margin)
                 .padding(.bottom, 120)
             }
+            .scrollDisabled(dragging != nil)
             .glassLightFollowsScroll()
             .sharedBackdropRoot()
+            .overlay(alignment: .top) {
+                if editing {
+                    HomeEditBar { endEditing() }
+                        .padding(.horizontal, Bento.margin)
+                        .padding(.top, 4)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .onChange(of: storedLayout) { _, stored in
+                // Reset from Settings.
+                let saved = HomeLayout.order(from: stored)
+                if saved != order, dragging == nil { withAnimation(Motion.page) { order = saved } }
+            }
+            .onChange(of: pageVisible) { _, visible in if !visible { endEditing() } }
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Home") // names the back button on pushed screens
             .navigationDestination(item: $pushed) { $0.destination }
@@ -235,20 +188,238 @@ struct DashboardView: View {
             }
             .task {
                 ensureRecords()
+                logRecurringMeals()
                 await healthManager.fetchTodayData()
                 daylight = await healthManager.dailyDaylightMinutes(days: EatingCycle.historyDays)
                 publishSnapshot()
                 await SocialService.shared.backfill(meals)
             }
             .onChange(of: todaySnapshot) { _, _ in publishSnapshot() }
+            // Back on Home from another tab (or Settings): anything recurring that has come due.
+            .onChange(of: pageVisible) { _, visible in if visible { logRecurringMeals() } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     ensureRecords()
+                    logRecurringMeals()
                     Task { await healthManager.fetchTodayData() }
                 }
             }
         }
         .preference(key: ShowsPushedScreenKey.self, value: pushed != nil)
+    }
+
+    /// Recurring meals due by now (Settings → Recurring meals) log themselves, once a day.
+    private func logRecurringMeals() {
+        let logged = RecurringMeals.logDue(in: modelContext)
+        guard !logged.isEmpty else { return }
+        Haptics.success()
+        let names = logged.map(\.shortName).joined(separator: ", ")
+        ToastCenter.shared.show(String(localized: "Logged — \(names)"), branded: true)
+    }
+
+    // MARK: Tiles
+
+    @ViewBuilder private func content(_ section: HomeSection) -> some View {
+        switch section {
+        case .ask:
+            // Ask: one tap from opening the app.
+            AskBar(action: gate { showAsk = true })
+        case .dates:
+            // Past days: scroll the drum back; the tiles below follow the day it lands on (view-only).
+            DateWheel(days: EatingCycle(meals: meals, calorieGoal: baseGoals.calories).history,
+                      selected: selectedDay, onSelect: { day in if !editing { select(day) } })
+                .padding(.horizontal, -Bento.margin)
+                // Back to today sits at the wheel's right end (where today is), so the title never squeezes.
+                .overlay(alignment: .trailing) {
+                    if !isToday {
+                        Button(action: gate { select(Calendar.current.startOfDay(for: .now)) }) {
+                            Label("Today", systemImage: "arrow.uturn.forward").labelStyle(.titleAndIcon)
+                                .font(.ui(size: 13, weight: .semibold)).foregroundColor(Mono.onWhite)
+                                .padding(.horizontal, 12).frame(height: 34)
+                                .background(Capsule().fill(Mono.text))
+                                .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScaleStyle(scale: 0.94))
+                        .accessibilityHint("Shows today")
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    }
+                }
+                .animation(Motion.small, value: isToday)
+        case .calories:
+            CalorieTile(total: dayMeals.totalCalories, goal: goals.calories, isToday: isToday, macros: [
+                ("Protein", dayMeals.totalProtein, goals.protein),
+                ("Carbs", dayMeals.totalCarbs, goals.carbohydrates),
+                ("Fat", dayMeals.totalFat, goals.fat),
+            ])
+        case .addFood:
+            // Logging is for today; on a past day the bar steps aside (it shows while rearranging).
+            if isToday || editing {
+                AddFoodBar(onSearch: gate(onSearch), onVoice: gate(onVoice))
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
+        case .waterSun:
+            waterAndSun
+        case .meals:
+            MealsTile(meals: dayMeals, readOnly: !isToday, onAdd: gate(onSearch), onEdit: { meal in if !editing { editingMeal = meal } },
+                      onEditHome: beginEditing) { meal in
+                Haptics.success()
+                let name = meal.foodName.components(separatedBy: ",").first ?? meal.foodName
+                withAnimation(Motion.page) { MealLogger.delete(meal, in: modelContext) }
+                ToastCenter.shared.show("Removed — \(name)")
+            }
+            // Each day's list fades in rather than snapping when the date changes.
+            .id(selectedDay)
+            .transition(.opacity.combined(with: .offset(y: 10)))
+        }
+    }
+
+    private var waterAndSun: some View {
+        BentoPair {
+            Button(action: gate { showWater = true }) {
+                BentoTile(title: "Water", value: String(format: "%.1f", (drinksMl + foodWaterMl) / 1000),
+                          detail: "of \(String(format: "%.1f", WaterSheet.goalMl / 1000)) L",
+                          progress: (drinksMl + foodWaterMl) / WaterSheet.goalMl, symbol: "drop",
+                          art: .water, artPlacement: .band, artTrigger: waterRipple)
+                    // The add cue, top right; the whole tile is the button.
+                    .overlay(alignment: .topTrailing) { if isToday { addCue } }
+            }
+            .buttonStyle(PressScaleStyle())
+            .disabled(!isToday)
+            .accessibilityHint(isToday ? "Adds water" : "")
+        } right: {
+            Button(action: gate { showSun = true }) {
+                BentoTile(title: "Sun", value: "\(Int(daySunMinutes))", detail: "of \(sunGoal) min",
+                          progress: sunGoal > 0 ? daySunMinutes / Double(sunGoal) : 0, symbol: "sun.max", art: .sun, artTrigger: sunSpin)
+                    .overlay(alignment: .topTrailing) { if isToday { addCue } }
+            }
+            .buttonStyle(PressScaleStyle())
+            .disabled(!isToday)
+            .accessibilityHint(isToday ? "Adds time outside" : "")
+        }
+    }
+
+    private var addCue: some View {
+        Image(systemName: "plus")
+            .font(.ui(size: 13, weight: .bold)).foregroundColor(Mono.text)
+            .frame(width: 28, height: 28)
+            .glass(.clear, in: Circle(), interactive: true)
+            .padding(10)
+            .accessibilityHidden(true)
+    }
+
+    /// A tile in its slot: it jiggles while rearranging, lifts when picked up, follows the finger and snaps from slot
+    /// to slot. What's inside is untouchable while rearranging, so nothing opens by accident.
+    private func arranged(_ section: HomeSection, index: Int) -> some View {
+        let lifted = dragging == section
+        return content(section)
+            .allowsHitTesting(!editing)
+            .jiggle(editing && !lifted, seed: index + 1)
+            .scaleEffect(lifted ? 1.03 : 1)
+            .shadow(color: .black.opacity(lifted ? 0.4 : 0), radius: 20, y: 12)
+            // The lifted tile skips the slot animation so it stays under the finger; the others glide.
+            .transaction { if lifted { $0.animation = nil } }
+            .offset(y: lifted ? dragCentre - slotCentre(section) : 0)
+            .zIndex(lifted ? 10 : 0)
+            .animation(Motion.small, value: lifted)
+            .background {
+                GeometryReader { g in
+                    Color.clear.preference(key: HomeSectionFrames.self, value: [section: g.frame(in: .named(Self.space))])
+                }
+            }
+            .overlay {
+                if editing {
+                    Color.clear.contentShape(Rectangle()).gesture(dragGesture(section))
+                }
+            }
+            // Touch and hold starts rearranging, as on the Home Screen. The meals' rows have their own menu on
+            // hold (with Edit Home in it, like an app icon's), so that tile doesn't take the hold itself.
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in beginEditing() },
+                                 including: editing || section == .meals ? .subviews : .all)
+            .accessibilityActions {
+                if editing {
+                    Button("Move up") { move(section, by: -1) }
+                    Button("Move down") { move(section, by: 1) }
+                }
+            }
+    }
+
+    /// Where a tile's centre sits in its slot, from the current order and each tile's height, so it's right the
+    /// moment the order changes (measured frames arrive a frame later).
+    private func slotCentre(_ section: HomeSection) -> CGFloat {
+        let top = order.compactMap { frames[$0]?.minY }.min() ?? 0
+        var y = top
+        for s in order {
+            let h = frames[s]?.height ?? 0
+            if s == section { return y + h / 2 }
+            if h > 0 { y += h + Bento.gap }
+        }
+        return y
+    }
+
+    private func dragGesture(_ section: HomeSection) -> some Gesture {
+        // A short hold first, so a quick swipe still scrolls Home.
+        LongPressGesture(minimumDuration: 0.12)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space)))
+            .onChanged { value in
+                guard case .second(true, let drag?) = value else { return }
+                if dragging != section {
+                    grab = drag.startLocation.y - slotCentre(section)
+                    Haptics.tap()
+                    withAnimation(Motion.small) { dragging = section }
+                }
+                dragCentre = drag.location.y - grab
+                snapIfNeeded(section)
+            }
+            .onEnded { _ in
+                guard dragging != nil else { return }
+                Haptics.selection()
+                withAnimation(Motion.page) { dragging = nil }
+                storedLayout = HomeLayout.encode(order)
+            }
+    }
+
+    /// Swaps the dragged tile with a neighbour once its centre passes the neighbour's.
+    private func snapIfNeeded(_ section: HomeSection) {
+        guard let i = order.firstIndex(of: section) else { return }
+        if i + 1 < order.count, dragCentre > slotCentre(order[i + 1]) {
+            Haptics.selection()
+            withAnimation(Motion.small) { order.swapAt(i, i + 1) }
+        } else if i > 0, dragCentre < slotCentre(order[i - 1]) {
+            Haptics.selection()
+            withAnimation(Motion.small) { order.swapAt(i, i - 1) }
+        }
+    }
+
+    /// A tile's action, unless the touch that's ending was a hold that started rearranging (on the Home Screen,
+    /// holding an app never opens it).
+    private func gate(_ action: @escaping () -> Void) -> () -> Void {
+        { if !editing { action() } }
+    }
+
+    /// VoiceOver's way to rearrange: one slot at a time.
+    private func move(_ section: HomeSection, by step: Int) {
+        guard let i = order.firstIndex(of: section), order.indices.contains(i + step) else { return }
+        withAnimation(Motion.small) { order.swapAt(i, i + step) }
+        storedLayout = HomeLayout.encode(order)
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Moved \(section.name)"))
+    }
+
+    private func beginEditing() {
+        guard !editing else { return }
+        Haptics.success()
+        withAnimation(Motion.page) { editing = true }
+    }
+
+    private func endEditing() {
+        guard editing else { return }
+        Haptics.tap()
+        storedLayout = HomeLayout.encode(order)
+        withAnimation(Motion.page) {
+            editing = false
+            dragging = nil
+        }
     }
 
     /// Today's numbers for the widgets, whatever day Home is showing.
@@ -370,8 +541,8 @@ private struct BentoHomeHeader<Card: View>: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(.bentoBody).foregroundColor(Mono.label).lineLimit(1)
-                Text(title).font(.bentoTitle).foregroundColor(Mono.text)
+                Text(LocalizedStringKey(label)).font(.bentoBody).foregroundColor(Mono.label).lineLimit(1)
+                Text(LocalizedStringKey(title)).font(.bentoTitle).foregroundColor(Mono.text)
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .contentTransition(.opacity)
             }
@@ -535,8 +706,8 @@ private struct CalorieTile: View {
     private var reached: Bool { progress >= 1 }
     private var remaining: (value: String, word: String) {
         let diff = Int((goal - total).rounded())
-        if isToday { return (max(0, diff).formatted(), "left") }
-        return diff >= 0 ? (diff.formatted(), "under") : ((-diff).formatted(), "over")
+        if isToday { return (max(0, diff).formatted(), String(localized: "left")) }
+        return diff >= 0 ? (diff.formatted(), String(localized: "under")) : ((-diff).formatted(), String(localized: "over"))
     }
 
     var body: some View {
@@ -570,6 +741,11 @@ private struct CalorieTile: View {
                 .padding(.horizontal, ringWidth + 18)
             }
             .frame(width: ringSize, height: ringSize)
+            // The session's scene grows from the ring's outer edge: shrubs, cacti or passing waves. Behind, and out of
+            // the layout, so the ring keeps its size whatever the scene draws.
+            .background {
+                RingGrowth(progress: min(progress, 1), scene: Backdrop.current, ringSize: ringSize, ringWidth: ringWidth)
+            }
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Calories")
@@ -578,7 +754,7 @@ private struct CalorieTile: View {
             HStack(alignment: .top, spacing: 14) {
                 ForEach(macros, id: \.0) { name, cur, target in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(name).font(.ui(size: 13, weight: .medium)).foregroundColor(Mono.label)
+                        Text(LocalizedStringKey(name)).font(.ui(size: 13, weight: .medium)).foregroundColor(Mono.label)
                         (Text("\(Int(cur.rounded()))").foregroundColor(Mono.text)
                          + Text(" / \(Int(target.rounded())) g").foregroundColor(Mono.label))
                             .font(.ui(size: 13, weight: .semibold)).monospacedDigit()
@@ -731,7 +907,7 @@ struct WeatherSheet: View {
                     .font(.bentoBody).foregroundColor(Mono.label).fixedSize(horizontal: false, vertical: true)
                 Button("Allow location", action: onAllowLocation).buttonStyle(.bentoPrimary)
             case .denied, .restricted:
-                Text("Location is off for Vitalis. Turn it on in Settings to see the weather here.")
+                Text("Location is off for Avalon. Turn it on in Settings to see the weather here.")
                     .font(.bentoBody).foregroundColor(Mono.label).fixedSize(horizontal: false, vertical: true)
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -936,6 +1112,7 @@ private struct MealsTile: View {
     let readOnly: Bool
     let onAdd: () -> Void
     let onEdit: (MealEntry) -> Void
+    var onEditHome: () -> Void = {}
     let onDelete: (MealEntry) -> Void
     @State private var pendingDelete: MealEntry?
 
@@ -968,6 +1145,8 @@ private struct MealsTile: View {
                             if !readOnly {
                                 Button(role: .destructive) { pendingDelete = meal } label: { Label("Remove", systemImage: "trash") }
                             }
+                            Divider()
+                            Button { onEditHome() } label: { Label("Edit Home", systemImage: "square.grid.2x2") }
                         }
                 }
             }

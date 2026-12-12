@@ -122,7 +122,7 @@ final class SubscriptionTests: XCTestCase {
     func testRestoreWithNothingToRestoreSaysSo() async {
         await subs.restorePurchases()
         XCTAssertFalse(subs.isSubscribed)
-        XCTAssertEqual(subs.errorMessage, "No active Vitalis Pro subscription found for this Apple ID.")
+        XCTAssertEqual(subs.errorMessage, "No active Avalon Pro subscription found for this Apple ID.")
     }
 
     func testBuyingTwiceDoesNotDoubleCharge() async throws {

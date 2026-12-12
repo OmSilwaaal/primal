@@ -80,7 +80,7 @@ struct FriendProfileView: View {
                 }
             }
         } message: {
-            Text("You won't see each other anywhere in Vitalis, and any friendship or request between you ends.")
+            Text("You won't see each other anywhere in Avalon, and any friendship or request between you ends.")
         }
     }
 

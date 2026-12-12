@@ -105,7 +105,7 @@ enum VitalisAI {
         } catch let failure as Failure {
             throw failure
         } catch {
-            throw Failure(code: "error", message: "Couldn't reach Vitalis. Check your connection and try again.")
+            throw Failure(code: "error", message: "Couldn't reach Avalon. Check your connection and try again.")
         }
     }
 }

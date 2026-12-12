@@ -57,7 +57,7 @@ final class AskChat: ObservableObject {
                 messages.append(ranking)
             } else {
                 messages.append(AskMessage(kind: .proRequired,
-                                           text: "Answers to any question about food and your meals are part of Vitalis Pro. "
+                                           text: "Answers to any question about food and your meals are part of Avalon Pro. "
                                                + "Without it you can still ask which of your foods has the most of a nutrient."))
             }
             return
@@ -75,7 +75,7 @@ final class AskChat: ObservableObject {
                 // Demo: the app shows Pro, but the server only counts a subscription Apple confirms, so a paywall
                 // here would contradict the rest of the app. Say what's needed instead.
                 messages.append(SubscriptionManager.demoAlwaysPro
-                    ? AskMessage(kind: .problem, text: "Demo mode: the server hasn't confirmed a Vitalis Pro subscription, "
+                    ? AskMessage(kind: .problem, text: "Demo mode: the server hasn't confirmed an Avalon Pro subscription, "
                                  + "so Ask can't answer yet. Raise AI_ASK_FREE_PER_DAY on the server (and AI_ASK_GUEST_PER_DAY for guests) to try it.")
                     : AskMessage(kind: .proRequired, text: failure.message))
             } else if let ranking = NutrientRanking.answer(question, meals: meals) {

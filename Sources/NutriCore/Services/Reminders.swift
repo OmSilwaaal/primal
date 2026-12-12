@@ -9,7 +9,7 @@ enum Reminders {
 
         var settingsKey: String { "reminder.\(rawValue)" }
         var hour: Int { self == .eveningLog ? 20 : 8 }
-        var title: String { self == .eveningLog ? "ᛉ Vitalis" : "ᛉ Morning light" }
+        var title: String { self == .eveningLog ? "ᛉ Avalon" : "ᛉ Morning light" }
         var body: String {
             self == .eveningLog
                 ? "Log today's meals and water before you wind down."

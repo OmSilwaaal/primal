@@ -5,13 +5,26 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Vitalis</string>
+	<string>Avalon</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>es</string>
+		<string>zh-Hans</string>
+		<string>hi</string>
+		<string>ar</string>
+		<string>pt-BR</string>
+		<string>ru</string>
+		<string>ja</string>
+		<string>fr</string>
+		<string>de</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
@@ -37,15 +50,19 @@
 		<false/>
 	</dict>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Vitalis adds your goals to a Vitalis calendar in Apple Calendar, and removes them when you delete a goal.</string>
+	<string>Avalon adds your goals to an Avalon calendar in Apple Calendar, and removes them when you delete a goal.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Vitalis uses the camera to scan barcodes and photograph meals so it can log their nutrition.</string>
+	<string>Avalon uses the camera to scan barcodes and photograph meals so it can log their nutrition.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Vitalis reads activity (steps, active energy, time in daylight) to adjust your targets, and body and heart readings (weight, body fat, waist, blood pressure, resting heart rate, heart rate variability, blood glucose) to show them next to your diet. Health data stays on your iPhone.</string>
+	<string>Avalon reads activity (steps, active energy, time in daylight) to adjust your targets, and body and heart readings (weight, body fat, waist, blood pressure, resting heart rate, heart rate variability, blood glucose) to show them next to your diet. Health data stays on your iPhone.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Vitalis saves the calories, protein and water you log to Apple Health.</string>
+	<string>Avalon saves the calories, protein and water you log to Apple Health.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Vitalis uses your location to find butchers and farms near you, show local weather and work out today's sunlight.</string>
+	<string>Avalon uses your location to find butchers and farms near you, show local weather and work out today's sunlight.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Avalon listens when you tap the microphone, so you can say what you ate instead of typing it.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Avalon turns what you say into a food search. On iPhones that support it, this happens on the device.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>ArchivoBlack-Regular.ttf</string>

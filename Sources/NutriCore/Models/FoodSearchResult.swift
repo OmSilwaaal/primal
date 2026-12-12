@@ -18,6 +18,11 @@ struct FoodSearchResult: Decodable, Identifiable {
     /// A packaged food's label serving in words: "1 BAR", "2 TBSP".
     var householdServingFullText: String? = nil
     let foodNutrients: [FoodNutrientItem]
+    /// Set on a food rebuilt from your own log: where it first came from, and the unit you used.
+    var loggedSource: String? = nil
+    var loggedUnit: ServingUnit? = nil
+    /// A note shown on Avalon's own foods (how the values were worked out).
+    var note: String? = nil
 
     var id: Int { fdcId }
 

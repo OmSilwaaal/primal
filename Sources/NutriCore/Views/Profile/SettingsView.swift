@@ -18,6 +18,11 @@ struct SettingsView: View {
     @State private var showPayment = false
     @State private var showLegal = false
     @State private var showSetup = false
+    @State private var showRecurring = false
+    @State private var showLanguage = false
+    @State private var showResetLayout = false
+    @State private var layoutCustomised = HomeLayout.isCustomised
+    @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.system.rawValue
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @StateObject private var subManager = SubscriptionManager.shared
@@ -31,6 +36,12 @@ struct SettingsView: View {
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
     @State private var deleteError: String?
+
+    private var recurringSubtitle: String {
+        let count = RecurringMeals.load().filter(\.isOn).count
+        return count == 0 ? String(localized: "Meals that log themselves on set days")
+                          : String(localized: "\(count) on")
+    }
 
     var body: some View {
         ZStack {
@@ -116,7 +127,7 @@ struct SettingsView: View {
 
                     // ── Preferences: feel and reminders together ────────────
                     SettingsSection(title: "Preferences",
-                                    footer: reminderDenied ? "Notifications are off for Vitalis. Turn them on in iOS Settings to use reminders." : nil) {
+                                    footer: reminderDenied ? "Notifications are off for Avalon. Turn them on in iOS Settings to use reminders." : nil) {
                         SettingsToggleRow(icon: "waveform.path", title: "Haptic feedback",
                                           subtitle: "Taps and confirmations", isOn: $isHapticsEnabled)
                         SettingsDivider()
@@ -134,6 +145,37 @@ struct SettingsView: View {
                     }
                     .onChange(of: morningReminder) { _, on in
                         Task { if !(await Reminders.set(.morningSun, on: on)) { morningReminder = false; reminderDenied = true } }
+                    }
+
+                    // ── Meals, Home and language ────────────
+                    SettingsSection(title: "Home & meals") {
+                        SettingsRow(icon: "arrow.triangle.2.circlepath", title: "Recurring meals",
+                                    subtitle: recurringSubtitle, showsChevron: true) {
+                            showRecurring = true
+                        }
+                        SettingsDivider()
+                        SettingsRow(icon: "globe", title: "Language",
+                                    subtitle: (AppLanguage(rawValue: languageCode) ?? .system).nativeName, showsChevron: true) {
+                            showLanguage = true
+                        }
+                        SettingsDivider()
+                        SettingsRow(icon: "square.grid.2x2", title: "Reset Home layout",
+                                    subtitle: layoutCustomised ? "Put Home's tiles back in their original order"
+                                                               : "Home is in its original order. Touch and hold a tile to move it",
+                                    enabled: layoutCustomised) {
+                            showResetLayout = true
+                        }
+                    }
+                    .onAppear { layoutCustomised = HomeLayout.isCustomised }
+                    .confirmationDialog("Reset Home layout?", isPresented: $showResetLayout, titleVisibility: .visible) {
+                        Button("Reset layout", role: .destructive) {
+                            Haptics.success()
+                            HomeLayout.reset()
+                            withAnimation(Motion.small) { layoutCustomised = false }
+                            ToastCenter.shared.show(String(localized: "Home layout reset"), branded: true)
+                        }
+                    } message: {
+                        Text("Home's tiles go back to their original order.")
                     }
 
                     // App icons are hidden for now (AppIconPicker stays in the code).
@@ -155,7 +197,7 @@ struct SettingsView: View {
                         }
                     }
 
-                    Text("Vitalis · Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")")
+                    Text("Avalon · Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")")
                         .font(.ui(size: 12)).foregroundColor(Mono.label)
                         .frame(maxWidth: .infinity)
                         .padding(.bottom, 100)
@@ -181,6 +223,8 @@ struct SettingsView: View {
         .navigationDestination(isPresented: $showPayment) { PaymentView().pushedScreen() }
         .navigationDestination(isPresented: $showLegal) { LegalHubView().pushedScreen() }
         .navigationDestination(isPresented: $showSetup) { ProfileSetupView().pushedScreen() }
+        .navigationDestination(isPresented: $showRecurring) { RecurringMealsView().pushedScreen() }
+        .navigationDestination(isPresented: $showLanguage) { LanguageSettingsView().pushedScreen() }
         .sheet(isPresented: $showPaywall) {
             PaywallView(onNotNow: { showPaywall = false }, showsAccountButton: false)
         }
@@ -188,7 +232,7 @@ struct SettingsView: View {
         .onChange(of: showManageSubscriptions) { _, shown in
             if !shown { Task { await subManager.refreshEntitlement() } }
         }
-        .confirmationDialog("Sign out of Vitalis?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
+        .confirmationDialog("Sign out of Avalon?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await auth.signOut() } }
         }
         .alert("Delete your account?", isPresented: $showDeleteConfirm) {
@@ -217,7 +261,7 @@ struct SettingsView: View {
                     AlgizMark().fill(Color.vitalisLime).frame(width: 24, height: 30)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(subManager.isSubscribed ? "Vitalis Pro" : "Get Vitalis Pro")
+                        Text(subManager.isSubscribed ? "Avalon Pro" : "Get Avalon Pro")
                             .font(.ui(size: 20, weight: .bold)).foregroundColor(Mono.text)
                         Text(subtitle).font(.ui(size: 13)).foregroundColor(Mono.label)
                     }
@@ -229,7 +273,7 @@ struct SettingsView: View {
             }
             .buttonStyle(PressScaleStyle(scale: 0.98))
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(subManager.isSubscribed ? "Vitalis Pro, \(subtitle)" : "Get Vitalis Pro, \(subtitle)")
+            .accessibilityLabel(subManager.isSubscribed ? "Avalon Pro, \(subtitle)" : "Get Avalon Pro, \(subtitle)")
             SettingsDivider().padding(.vertical, 6)
             SettingsRow(icon: "arrow.clockwise", title: "Restore purchases",
                         subtitle: "Bought Pro on another device or Apple Account", enabled: !subManager.isWorking) {
@@ -260,7 +304,7 @@ struct SettingsView: View {
         case .friends: return "Your friends can see the calories and meals you log."
         case .everyone: return profile.isPrivate
             ? "Only friends see your meals while your profile is private."
-            : "Anyone on Vitalis can see the calories and meals you log."
+            : "Anyone on Avalon can see the calories and meals you log."
         }
     }
 
@@ -312,7 +356,7 @@ struct SettingsSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.bentoLabel).foregroundColor(Mono.label).padding(.leading, 4)
+            Text(LocalizedStringKey(title)).font(.bentoLabel).foregroundColor(Mono.label).padding(.leading, 4)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) { content }
                 .bentoTile(padding: 16)
@@ -360,9 +404,9 @@ private struct SettingsRowLabel: View {
         HStack(spacing: 14) {
             SettingsIcon(name: icon, destructive: destructive)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.ui(size: 15, weight: .semibold)).foregroundColor(destructive ? .ncEmber : Mono.text)
+                Text(LocalizedStringKey(title)).font(.ui(size: 15, weight: .semibold)).foregroundColor(destructive ? .ncEmber : Mono.text)
                 if let subtitle {
-                    Text(subtitle).font(.ui(size: 12)).foregroundColor(Mono.label)
+                    Text(LocalizedStringKey(subtitle)).font(.ui(size: 12)).foregroundColor(Mono.label)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -407,8 +451,8 @@ private struct SettingsToggleRow: View {
         HStack(spacing: 14) {
             SettingsIcon(name: icon)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
-                Text(subtitle).font(.ui(size: 12)).foregroundColor(Mono.label)
+                Text(LocalizedStringKey(title)).font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
+                Text(LocalizedStringKey(subtitle)).font(.ui(size: 12)).foregroundColor(Mono.label)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -501,13 +545,13 @@ struct PaymentView: View {
             AppBackdrop()
 
             VStack(spacing: 18) {
-                Text(subManager.isSubscribed ? "Your membership" : "Vitalis Pro")
+                Text(subManager.isSubscribed ? "Your membership" : "Avalon Pro")
                     .font(.ui(size: 17, weight: .semibold)).foregroundColor(.white)
                     .shadow(color: .black.opacity(0.3), radius: 3)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 8)
                 Spacer(minLength: 0)
-                VitalisCard(name: social.myProfile?.name ?? "Vitalis Member", isPro: subManager.isSubscribed,
+                VitalisCard(name: social.myProfile?.name ?? "Avalon Member", isPro: subManager.isSubscribed,
                             method: method, expires: expires)
                     .padding(.horizontal, 6)
                     // Its own size, always: nothing below (the note's line count changes with the method) may shrink it.
@@ -617,7 +661,7 @@ struct PaymentView: View {
                 Text(error).font(.ui(size: 12)).foregroundColor(.ncEmber)
             }
             Text(subManager.isDemoOnlyPro
-                 ? "Demo mode: Vitalis Pro is switched on in the app for testing. No App Store subscription is active."
+                 ? "Demo mode: Avalon Pro is switched on in the app for testing. No App Store subscription is active."
                  : subManager.isSubscribed
                  ? "Renews through your Apple Account with \(method.title). Change the method or cancel in Manage subscription."
                  : "Charged to your Apple Account with \(method.title) when you confirm in Apple's payment sheet; you can change the method there. Renews automatically unless cancelled 24 hours before the period ends.")

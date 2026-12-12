@@ -172,7 +172,7 @@ struct LegalConsentView: View {
                         }
                         .padding(.bottom, 8)
                         Text("Before you start").monoLabel()
-                        Text("Vitalis is not medical advice")
+                        Text("Avalon is not medical advice")
                             .font(.ui(size: 28, weight: .bold)).foregroundColor(.ncPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Text("Vitalis LLC is not a doctor, dietitian or any other health professional. Everything in the app is general information. You decide what to eat and do, and you use the app voluntarily and at your own risk. Raw and undercooked foods can cause serious illness.")

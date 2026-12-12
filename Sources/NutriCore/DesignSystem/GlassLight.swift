@@ -40,6 +40,7 @@ final class GlassLight {
     /// Unit-space screen position and velocity of the light; where tilt and scroll want it.
     private(set) var point = GlassLight.resting
     private var velocity = CGPoint.zero
+    private var velocitya = 0.0
     private var tiltTarget = GlassLight.resting
     private var scrollShift = 0.0
     /// Brightness multiplier from the breathing (1 = rest).

@@ -93,7 +93,7 @@ final class BarcodeLookupService: ObservableObject {
         else { return nil }
 
         var request = URLRequest(url: url)
-        request.setValue("Vitalis-iOS/1.0 (nutrition tracker)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Avalon-iOS/1.0 (nutrition tracker)", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 10
         // Open Food Facts is occasionally slow for a moment: one retry after a timeout.
         let data: Data

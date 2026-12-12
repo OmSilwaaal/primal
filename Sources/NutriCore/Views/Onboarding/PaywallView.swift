@@ -25,7 +25,7 @@ struct PaywallView: View {
                             AlgizMark().fill(Mono.text).frame(width: 13, height: 17).accessibilityHidden(true)
                             Text("Membership").font(.bentoLabel).foregroundColor(Mono.label)
                         }
-                        Text("Vitalis Pro").font(.display(40)).foregroundColor(Mono.text)
+                        Text("Avalon Pro").font(.display(40)).foregroundColor(Mono.text)
                             .accessibilityAddTraits(.isHeader)
                         Text("AI that knows your log, and more photo scans.")
                             .font(.bentoBody).foregroundColor(Mono.label)
@@ -37,7 +37,7 @@ struct PaywallView: View {
                         Text("Included").font(.bentoLabel).foregroundColor(Mono.label).padding(.bottom, 4)
                         // Only what Pro actually adds (App Review rejects listing features that aren't there).
                         feature("camera.viewfinder", "AI photo scanning", "30 plate photos a day, matched to USDA (free: 4)", first: true)
-                        feature("sparkles", "Ask Vitalis", "Questions about food and your log, answered by AI")
+                        feature("sparkles", "Ask Avalon", "Questions about food and your log, answered by AI")
                         feature("checkmark.seal", "Everything else stays free", "Logging, barcodes, Data, goals and Apple Health")
                     }
                     .bentoTile(padding: 18, art: .leaf)
@@ -65,7 +65,7 @@ struct PaywallView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Pay in the app with your Apple Account").font(.ui(size: 14, weight: .semibold))
                                 .foregroundColor(Mono.text)
-                            Text("Apple Card, any credit or debit card, PayPal where available, or your Apple Account balance. Confirm with Face ID; Vitalis never sees your card.")
+                            Text("Apple Card, any credit or debit card, PayPal where available, or your Apple Account balance. Confirm with Face ID; Avalon never sees your card.")
                                 .font(.ui(size: 12)).foregroundColor(Mono.label)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -463,7 +463,7 @@ struct VitalisCard: View {
         .onAppear { tilt.start() }
         .onDisappear { tilt.stop() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Vitalis \(isPro ? "Pro member card" : "card"), \(name)\(method.map { ", paying with \($0.title)" } ?? "")\(expires.map { ", valid through \($0.formatted(.dateTime.month(.wide).year()))" } ?? "")")
+        .accessibilityLabel("Avalon \(isPro ? "Pro member card" : "card"), \(name)\(method.map { ", paying with \($0.title)" } ?? "")\(expires.map { ", valid through \($0.formatted(.dateTime.month(.wide).year()))" } ?? "")")
     }
 
     private func content(size: CGSize) -> some View {

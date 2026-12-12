@@ -15,9 +15,9 @@ final class PaymentUITests: XCTestCase {
         let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
-        let getPro = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get Vitalis Pro'")).firstMatch
+        let getPro = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get Avalon Pro'")).firstMatch
         if !getPro.waitForExistence(timeout: 5),
-           app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Vitalis Pro'")).firstMatch.exists {
+           app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Avalon Pro'")).firstMatch.exists {
             throw XCTSkip("Already a member on this simulator (an earlier run's purchase); delete the app to reset.")
         }
         XCTAssertTrue(getPro.exists)

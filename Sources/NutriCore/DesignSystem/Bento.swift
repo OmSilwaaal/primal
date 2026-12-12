@@ -288,7 +288,7 @@ struct BentoTile: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 if let symbol { Image(systemName: symbol).font(.ui(size: 13, weight: .semibold)) }
-                Text(title).font(.bentoLabel).lineLimit(1).minimumScaleFactor(0.85)
+                Text(LocalizedStringKey(title)).font(.bentoLabel).lineLimit(1).minimumScaleFactor(0.85)
             }
             .foregroundColor(Mono.label)
 

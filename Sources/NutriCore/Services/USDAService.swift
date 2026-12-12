@@ -7,7 +7,11 @@ final class USDAService: ObservableObject {
     static let shared = USDAService()
     private init() {}
 
+    /// Plain foods (USDA's reference records and Avalon's own), best first.
     @Published var results: [FoodSearchResult] = []
+    /// Packaged products, one per name, best first. Shown after plain foods unless the search names a brand.
+    @Published var brands: [FoodSearchResult] = []
+    @Published var brandsFirst = false
     @Published var isLoading = false
     @Published var errorMessage: String?
 
@@ -17,9 +21,13 @@ final class USDAService: ObservableObject {
         searchTask?.cancel()
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else {
             results = []
+            brands = []
             errorMessage = nil
             return
         }
+        // Avalon's own foods are on the device: show them at once, before USDA answers.
+        let local = AvalonFoods.search(query)
+        if !local.isEmpty { results = local; brands = [] }
 
         searchTask = Task {
             try? await Task.sleep(nanoseconds: 300_000_000)  // 300ms debounce
@@ -35,19 +43,30 @@ final class USDAService: ObservableObject {
         defer { if !Task.isCancelled { isLoading = false } }
 
         do {
-            let foods = try await Self.fetch(query: query,
-                                             dataTypes: ["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"],
-                                             pageSize: 25)
+            // Two searches at once: plain foods on their own (so packaged products can't crowd them out) and brands.
+            // Brands failing alone doesn't hide the plain foods.
+            let usdaQuery = FoodSearchRanking.usdaQuery(for: query)
+            async let genericCall = Self.fetch(query: usdaQuery, dataTypes: ["Foundation", "SR Legacy", "Survey (FNDDS)"],
+                                               pageSize: 40)
+            async let brandedCall = Self.fetch(query: query, dataTypes: ["Branded"], pageSize: 30)
+            let generic = try await genericCall
+            let branded = (try? await brandedCall) ?? []
             guard !Task.isCancelled else { return }
-            results = foods
+            let ranked = FoodSearchRanking.rank(query: query, generic: generic, branded: branded,
+                                                extras: AvalonFoods.search(query))
+            results = ranked.foods
+            brands = ranked.brands
+            brandsFirst = ranked.brandsFirst
         } catch is CancellationError {
             // Superseded by a newer query
         } catch let error as URLError where error.code == .cancelled {
             // Superseded by a newer query
         } catch {
             guard !Task.isCancelled else { return }
-            results = []
-            errorMessage = error.localizedDescription
+            // Offline or refused: Avalon's own foods still work.
+            results = AvalonFoods.search(query)
+            brands = []
+            if results.isEmpty { errorMessage = error.localizedDescription }
         }
     }
 
@@ -83,6 +102,8 @@ final class USDAService: ObservableObject {
     func clearResults() {
         searchTask?.cancel()
         results = []
+        brands = []
+        brandsFirst = false
         errorMessage = nil
         isLoading = false
     }

@@ -28,7 +28,7 @@ struct AskBar: View {
             .vitalisGlass(Capsule(), interactive: true)
         }
         .buttonStyle(PressScaleStyle(scale: 0.98))
-        .accessibilityLabel("Ask Vitalis")
+        .accessibilityLabel("Ask Avalon")
         .accessibilityHint("Opens a chat about food and your meals")
     }
 }
@@ -96,7 +96,7 @@ struct AskChatView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Text("Ask Vitalis").font(.bentoTitle).foregroundColor(Mono.text)
+            Text("Ask Avalon").font(.bentoTitle).foregroundColor(Mono.text)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             if !chat.messages.isEmpty {
@@ -162,7 +162,7 @@ struct AskChatView: View {
                     .textSelection(.enabled)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Vitalis: \(m.text)")
+            .accessibilityLabel("Avalon: \(m.text)")
         case .ranking(let title, let rows):
             reply {
                 VStack(alignment: .leading, spacing: 0) {
@@ -186,7 +186,7 @@ struct AskChatView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(m.text).font(.ui(size: 15)).foregroundColor(Mono.text)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("See Vitalis Pro") { showPaywall = true }
+                    Button("See Avalon Pro") { showPaywall = true }
                         .buttonStyle(.bentoPrimary)
                 }
             }
@@ -289,6 +289,6 @@ private struct ThinkingDots: View {
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("Vitalis is answering")
+        .accessibilityLabel("Avalon is answering")
     }
 }

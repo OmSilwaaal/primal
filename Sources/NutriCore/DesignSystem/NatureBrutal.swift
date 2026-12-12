@@ -128,6 +128,13 @@ enum Backdrop: String, CaseIterable {
 
     static let current: Backdrop = {
         let key = "lastBackdrop"
+        #if DEBUG
+        // UI tests and screenshots: a set scene (`-uiTestBackdrop desert`). Compiled out of release builds.
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-uiTestBackdrop"), i + 1 < args.count, let set = Backdrop(rawValue: args[i + 1]) {
+            return set
+        }
+        #endif
         let last = UserDefaults.standard.string(forKey: key).flatMap(Backdrop.init(rawValue:))
         let pick = allCases.filter { $0 != last }.randomElement() ?? .forest
         UserDefaults.standard.set(pick.rawValue, forKey: key)

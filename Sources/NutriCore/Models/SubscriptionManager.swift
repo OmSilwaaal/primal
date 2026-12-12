@@ -179,7 +179,7 @@ final class SubscriptionManager: ObservableObject {
         defer { isWorking = false }
         try? await AppStore.sync()
         if !(await refreshEntitlement()) {
-            errorMessage = "No active Vitalis Pro subscription found for this Apple ID."
+            errorMessage = "No active Avalon Pro subscription found for this Apple ID."
         }
     }
 

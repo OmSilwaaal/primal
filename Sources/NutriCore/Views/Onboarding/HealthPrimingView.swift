@@ -26,11 +26,11 @@ struct HealthPrimingView: View {
                             .font(.ui(size: 15)).foregroundColor(.ncSecondary)
                     }
 
-                    section("Vitalis reads", [
+                    section("Avalon reads", [
                         ("figure.walk", "Activity", "Steps, active energy and time in daylight, to adjust your calorie target and the Sun screen."),
                         ("heart", "Body and heart", "Weight, body fat, waist, blood pressure, resting heart rate, heart rate variability and blood glucose, shown next to your diet in Biomarkers."),
                     ])
-                    section("Vitalis saves", [
+                    section("Avalon saves", [
                         ("fork.knife", "What you log", "Calories, protein and water, so other apps see your intake."),
                     ])
 

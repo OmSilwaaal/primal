@@ -8,7 +8,7 @@ final class AskChatUITests: XCTestCase {
         app.launchArguments = ["-uiTestTabs", "-uiTestTab", "home", "-isGuest", "YES"]
         app.launch()
 
-        let bar = app.buttons["Ask Vitalis"].firstMatch
+        let bar = app.buttons["Ask Avalon"].firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "no ask bar on Home")
         XCTAssertTrue(bar.isHittable, "the ask bar should be on screen without scrolling")
         bar.tap()

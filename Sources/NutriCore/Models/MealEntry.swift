@@ -86,6 +86,8 @@ final class MealEntry {
         self.source = switch result.dataType {
         case "Open Food Facts": "Open Food Facts"
         case PhotoMeal.dataType: "Photo + USDA"
+        case AvalonFoods.dataType: "Avalon reference"
+        case FoodSearchResult.loggedDataType: result.loggedSource ?? "USDA"
         default: "USDA"
         }
         self.servingSize = servingSize

@@ -764,11 +764,6 @@ private struct CalorieTile: View {
                 .padding(.horizontal, ringWidth + 18)
             }
             .frame(width: ringSize, height: ringSize)
-            // The session's scene grows from the ring's outer edge: shrubs, cacti or passing waves. Behind, and out of
-            // the layout, so the ring keeps its size whatever the scene draws.
-            .background {
-                RingGrowth(progress: min(progress, 1), scene: Backdrop.current, ringSize: ringSize, ringWidth: ringWidth)
-            }
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Calories")

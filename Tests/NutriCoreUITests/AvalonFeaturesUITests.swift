@@ -33,8 +33,8 @@ final class AvalonFeaturesUITests: XCTestCase {
         XCTAssertTrue(addFood.waitForExistence(timeout: 10), "no Add food bar on Home")
         XCTAssertTrue(app.buttons["Talk to add food"].exists, "no microphone on the bar")
         XCTAssertGreaterThan(addFood.frame.minY, ask.frame.maxY, "Add food should sit below the ring, under Ask")
-        sleep(2)   // the ring and its shrubs grow in
-        shot(app, "home-forest")
+        sleep(1)
+        shot(app, "home")
 
         // One motion, as a finger would: hold the Add food bar, then drag it slowly up past the dates and Ask.
         // Holding starts rearranging (Done appears) without opening search, and the tile lands in Ask's slot.
@@ -113,7 +113,7 @@ final class AvalonFeaturesUITests: XCTestCase {
         sleep(2)
     }
 
-    /// Recording helper: a real launch, Map and back to Home (the scene replays), then a hold-and-drag.
+    /// Recording helper: a real launch, Map and back to Home, then a hold-and-drag.
     func testZZFinalAnimationPass() throws {
         guard ProcessInfo.processInfo.environment["AVALON_RECORDING"] == "1" else { throw XCTSkip("recording helper") }
         let app = XCUIApplication()
@@ -251,18 +251,6 @@ final class AvalonFeaturesUITests: XCTestCase {
                       "the search sheet didn't open from the microphone")
         shot(app, "voice")
         XCTAssertEqual(app.state, .runningForeground, "the app quit")
-    }
-
-    // MARK: Ring scenes
-
-    func testRingScenes() {
-        for scene in ["desert", "ocean"] {
-            let app = launch(tab: "home", scene: scene)
-            XCTAssertTrue(app.buttons["Add food"].firstMatch.waitForExistence(timeout: 10))
-            sleep(scene == "ocean" ? 1 : 3)   // the waves are mid-swell after a second; plants need the full grow
-            shot(app, "home-\(scene)")
-            app.terminate()
-        }
     }
 
     // MARK: Map

@@ -68,13 +68,6 @@ struct LaunchHandoff: View {
     @State private var gone = false
     /// Only once per process: returning from the background doesn't replay it.
     private static var played = false
-    /// True from launch until the intro starts dissolving into the app. Home's calorie ring waits for it, so its
-    /// scene grows in where it can be seen rather than under the intro.
-    static private(set) var isPlaying = false
-    /// Posted as the intro starts dissolving into the app.
-    static let revealing = Notification.Name("LaunchHandoff.revealing")
-
-    init() { if !Self.played { Self.isPlaying = true } }
 
     var body: some View {
         if !gone && !Self.played {
@@ -108,7 +101,6 @@ struct LaunchHandoff: View {
         if reduceMotion {
             withAnimation(Motion.small) { named = true }
             try? await Task.sleep(for: .milliseconds(450))
-            reveal()
             withAnimation(Motion.small) { leaving = true }
             try? await Task.sleep(for: .milliseconds(380))
         } else {
@@ -121,17 +113,11 @@ struct LaunchHandoff: View {
             try? await Task.sleep(for: .milliseconds(900))
             Haptics.tap()
             // Lifts away and the ink dissolves into the app, gently.
-            reveal()
             withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.6)) { leaving = true }
             try? await Task.sleep(for: .milliseconds(620))
         }
         Self.played = true
         gone = true
-    }
-
-    private func reveal() {
-        Self.isPlaying = false
-        NotificationCenter.default.post(name: Self.revealing, object: nil)
     }
 }
 

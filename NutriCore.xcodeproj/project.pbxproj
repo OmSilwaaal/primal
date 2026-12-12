@@ -97,7 +97,6 @@
 		895CB68B877CC2A0C2E251D2 /* AppLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF689F1F37B60A7BE6B69CF3 /* AppLanguage.swift */; };
 		8B0ED450CD55785B6C63B803 /* CarouselCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81D5661F2993C909DBED3AE5 /* CarouselCard.swift */; };
 		8B1B4409C53154BE5D8DC091 /* ProfileSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5533F78CEA849FDBE956B109 /* ProfileSetupView.swift */; };
-		8B4B52A80136CD0E842AE18E /* RingGrowth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BF1ABA612B2365430DCB65B /* RingGrowth.swift */; };
 		8D0073D882FE6BBC37998A64 /* ExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 123F064BE32FA91341C2A063 /* ExportService.swift */; };
 		8FE4FE68813686A46CBB5343 /* SeasonalGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96B10F43861F9674DAF6145A /* SeasonalGuide.swift */; };
 		902813BE9C03F3F1108F27E3 /* GoalCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 769427C22DA958F77EB83F82 /* GoalCalendar.swift */; };
@@ -223,7 +222,6 @@
 		2DC557DC944A171CF514CC1A /* health-safety-policy.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "health-safety-policy.md"; sourceTree = "<group>"; };
 		305CE2B396C5A397446B252B /* RecurringMeals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecurringMeals.swift; sourceTree = "<group>"; };
 		3619314069F75ECB5F473603 /* CheckInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckInView.swift; sourceTree = "<group>"; };
-		3BF1ABA612B2365430DCB65B /* RingGrowth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingGrowth.swift; sourceTree = "<group>"; };
 		3C2FD598ED120906B35FF7AE /* AskChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskChatTests.swift; sourceTree = "<group>"; };
 		3C7736E564069E5E8A1822BA /* FoodSearchResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodSearchResult.swift; sourceTree = "<group>"; };
 		3D29E9A7EF6D5F44C6A9702A /* OFL-ArchivoBlack.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-ArchivoBlack.txt"; sourceTree = "<group>"; };
@@ -626,7 +624,6 @@
 			children = (
 				3FBA9BC66A5E8719FDFECF6C /* DashboardView.swift */,
 				FC111A6FF60E8ED16F7B05B7 /* HomeLayout.swift */,
-				3BF1ABA612B2365430DCB65B /* RingGrowth.swift */,
 			);
 			path = Dashboard;
 			sourceTree = "<group>";
@@ -1051,7 +1048,6 @@
 				0907B6C866AF639A9D15137F /* RecurringMealsView.swift in Sources */,
 				A3FEE26475F3027899272BDE /* ReferenceNutrition.swift in Sources */,
 				A408D166DCBEE96D8F6B1217 /* Reminders.swift in Sources */,
-				8B4B52A80136CD0E842AE18E /* RingGrowth.swift in Sources */,
 				D3D2ACB1B1ADC9CF11B120F4 /* RiskEngine.swift in Sources */,
 				E3E89EC70672CB4AF7E3F51D /* SearchView.swift in Sources */,
 				8FE4FE68813686A46CBB5343 /* SeasonalGuide.swift in Sources */,

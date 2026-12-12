@@ -113,6 +113,34 @@ final class AvalonFeaturesUITests: XCTestCase {
         sleep(2)
     }
 
+    /// Recording helper: a real launch, Map and back to Home (the scene replays), then a hold-and-drag.
+    func testZZFinalAnimationPass() throws {
+        guard ProcessInfo.processInfo.environment["AVALON_RECORDING"] == "1" else { throw XCTSkip("recording helper") }
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestBackdrop", "forest"]
+        app.launch()
+        let addFood = app.buttons["Add food"].firstMatch
+        XCTAssertTrue(addFood.waitForExistence(timeout: 15))
+        sleep(4)
+        app.buttons["Map"].firstMatch.tap()
+        sleep(3)
+        app.buttons["Home"].firstMatch.tap()
+        sleep(4)
+        let ask = app.buttons["Ask Avalon"].firstMatch
+        addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)),
+                   withVelocity: XCUIGestureVelocity(120), thenHoldForDuration: 0.5)
+        sleep(2)
+        XCTAssertLessThan(addFood.frame.minY, ask.frame.minY)
+        // Put it back so the phone-style layout is the standard one.
+        addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95)),
+                   withVelocity: XCUIGestureVelocity(120), thenHoldForDuration: 0.5)
+        sleep(1)
+        app.buttons["Done"].firstMatch.tap()
+        sleep(1)
+    }
+
     // MARK: Search
 
     func testSearchYourFoodsAndColostrum() {

@@ -14,6 +14,11 @@ struct PlacesMapView: View {
     @State private var selectedItem: MKMapItem?
     /// Where the map was before flying into a place, to go back to on close.
     @State private var frameBeforeZoom: MapCameraPosition?
+    /// How much of the bottom of the screen the place card covers, so the place (and its model) is framed in the
+    /// map that's still showing above it.
+    @State private var cardCover: CGFloat = 0
+    /// Counts camera frames, so the model over the map redraws at its place as the camera moves.
+    @State private var cameraMoves = 0
     @State private var searchError: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var hasAutoSearched = false
@@ -57,6 +62,7 @@ struct PlacesMapView: View {
 
     private var mapContent: some View {
         ZStack {
+            MapReader { proxy in
             Map(position: $position) {
                 UserAnnotation {
                     Circle().fill(Color.ncMoss).frame(width: 16, height: 16)
@@ -78,6 +84,31 @@ struct PlacesMapView: View {
                                 pointsOfInterest: .excludingAll))
             .mapControls { }
             .environment(\.colorScheme, .dark)
+            // The camera centres the place in what's left between the header and the place card, low enough that
+            // its model (which stands above it) clears the header.
+            .safeAreaPadding(.top, selectedItem == nil ? 0 : 250)
+            .safeAreaPadding(.bottom, selectedItem == nil ? 0 : cardCover)
+            // Every camera frame while it moves, so the model below stays on its place through the fly-in.
+            .onMapCameraChange(frequency: .continuous) { _ in cameraMoves &+= 1 }
+            // The turning model of the place, standing just above its pin. Drawn over the map (not inside the pin,
+            // which MapKit rebuilds whenever the map's insets change), at the pin's live position on screen.
+            .overlay {
+                // In screen points: the map's own "local" space starts below its inset top.
+                GeometryReader { geo in
+                    if let item = selectedItem, cameraMoves >= 0,
+                       let point = proxy.convert(item.placemark.coordinate, to: .global) {
+                        let origin = geo.frame(in: .global).origin
+                        WireframeBuilding(kind: selectedKind)
+                            .frame(width: 150, height: 150)
+                            .background(Circle().fill(Color.ncBg.opacity(0.5)).blur(radius: 22))
+                            .position(x: point.x - origin.x, y: point.y - origin.y - 98)
+                            .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .bottom)))
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+            .animation(Motion.page, value: selectedItem)
+            }
             .ignoresSafeArea()
 
             VStack(spacing: 12) {
@@ -87,6 +118,13 @@ struct PlacesMapView: View {
                 if let item = selectedItem {
                     PlaceDetailCard(item: item, kind: selectedKind, distance: distance(to: item)) { deselect() }
                     .padding(.horizontal, 16)
+                    .background {
+                        GeometryReader { g in
+                            Color.clear
+                                .onAppear { cardCover = coverBelow(g.frame(in: .global).minY) }
+                                .onChange(of: g.frame(in: .global).minY) { _, top in cardCover = coverBelow(top) }
+                        }
+                    }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 FilterWheel(options: PlaceKind.allCases, selection: $selectedKind)
@@ -104,10 +142,17 @@ struct PlacesMapView: View {
         Haptics.selection()
         if selectedItem == nil { frameBeforeZoom = position }
         withAnimation(Motion.small) { selectedItem = item }
-        withAnimation(Motion.glide(1.2)) {
-            position = .camera(MapCamera(centerCoordinate: item.placemark.coordinate, distance: 650,
-                                         heading: 20, pitch: 55))
+        // Pulled back far enough to see the place and its street, tilted so its buildings stand up.
+        withAnimation(Motion.glide(1.3)) {
+            position = .camera(MapCamera(centerCoordinate: item.placemark.coordinate, distance: 1400,
+                                         heading: 20, pitch: 50))
         }
+    }
+
+    /// From the card's top edge (in screen points) to the bottom of the screen, plus a little air.
+    private func coverBelow(_ top: CGFloat) -> CGFloat {
+        let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.height ?? 874
+        return max(0, screen - top + 12)
     }
 
     /// Closes the card and eases back out to where you were.
@@ -408,8 +453,7 @@ struct PlaceLogo: View {
     }
 }
 
-/// The pin: the logo, centred on the place. Selected, it grows and a turning wireframe of the building rises
-/// above it.
+/// The pin: the logo, centred on the place. Selected, it grows (the turning model above it is drawn over the map).
 private struct PlacePin: View {
     let kind: PlaceKind
     let selected: Bool
@@ -424,16 +468,6 @@ private struct PlacePin: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .bottom) {
-            if selected {
-                WireframeBuilding(kind: kind)
-                    .frame(width: 96, height: 96)
-                    .background(Circle().fill(Color.ncBg.opacity(0.55)).blur(radius: 14))
-                    .offset(y: -40)
-                    .allowsHitTesting(false)
-                    .transition(.opacity.combined(with: .offset(y: 10)))
-            }
-        }
         .animation(Motion.page, value: selected)
     }
 }

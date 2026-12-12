@@ -35,14 +35,16 @@ struct DashboardView: View {
     @State private var selectedDay = Calendar.current.startOfDay(for: .now)
     @AppStorage(HealthPrimingView.pendingKey) private var healthPrimingPending = false
 
-    // Rearranging Home (see HomeLayout): the order, whether tiles are jiggling, and the tile being dragged.
+    // Rearranging Home (see HomeLayout): the order, whether it is being rearranged, and the tile being dragged.
     @AppStorage(HomeLayout.storageKey) private var storedLayout = ""
     @State private var order: [HomeSection] = HomeLayout.order(from: UserDefaults.standard.string(forKey: HomeLayout.storageKey) ?? "")
     @State private var editing = false
     @State private var dragging: HomeSection?
     /// Where the dragged tile's centre is, and where in the tile it was picked up.
     @State private var dragCentre: CGFloat = 0
-    @State private var grab: CGFloat = 0
+    @State private var grab: CGFloat?
+    /// True while a hold-and-drag is under way; resets on its own if the touch is cancelled.
+    @GestureState private var holding = false
     @State private var frames: [HomeSection: CGRect] = [:]
     @Environment(\.pageVisible) private var pageVisible
     private static let space = "homeTiles"
@@ -108,6 +110,9 @@ struct DashboardView: View {
                                        waterLitres: (drinksMl + foodWaterMl) / 1000, sunMinutes: daySunMinutes)
                     }
                     .padding(.top, 8)
+                    // While rearranging, the edit bar takes the header's place.
+                    .opacity(editing ? 0 : 1)
+                    .allowsHitTesting(!editing)
 
                     // The tiles, in the order chosen (touch and hold one to rearrange them).
                     ForEach(Array(order.enumerated()), id: \.element) { index, section in
@@ -136,6 +141,7 @@ struct DashboardView: View {
                 if saved != order, dragging == nil { withAnimation(Motion.page) { order = saved } }
             }
             .onChange(of: pageVisible) { _, visible in if !visible { endEditing() } }
+            .onChange(of: holding) { _, still in if !still { drop() } }
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Home") // names the back button on pushed screens
             .navigationDestination(item: $pushed) { $0.destination }
@@ -309,34 +315,33 @@ struct DashboardView: View {
             .accessibilityHidden(true)
     }
 
-    /// A tile in its slot: it jiggles while rearranging, lifts when picked up, follows the finger and snaps from slot
-    /// to slot. What's inside is untouchable while rearranging, so nothing opens by accident.
+    /// A tile in its slot. Touch and hold lifts it (and starts rearranging); keep moving and it follows the finger,
+    /// the other tiles gliding out of its way into their new slots. Let go and it settles into its slot. While
+    /// rearranging, what's inside the tiles doesn't respond, so nothing opens by accident.
+    ///
+    /// Smoothness: the lifted tile is never animated. It sits wherever the finger puts it (its slot change and its
+    /// offset change together, in the same frame), and only the other tiles animate. Animating both was what made
+    /// the lifted tile jump away from the finger and back whenever it passed another tile.
     private func arranged(_ section: HomeSection, index: Int) -> some View {
         let lifted = dragging == section
         return content(section)
-            .allowsHitTesting(!editing)
-            .jiggle(editing && !lifted, seed: index + 1)
+            // While rearranging, a clear cover takes the touches, so the tile's own buttons and scrolling don't.
+            .overlay { if editing { Color.clear.contentShape(Rectangle()) } }
             .scaleEffect(lifted ? 1.03 : 1)
-            .shadow(color: .black.opacity(lifted ? 0.4 : 0), radius: 20, y: 12)
-            // The lifted tile skips the slot animation so it stays under the finger; the others glide.
-            .transaction { if lifted { $0.animation = nil } }
-            .offset(y: lifted ? dragCentre - slotCentre(section) : 0)
-            .zIndex(lifted ? 10 : 0)
+            .shadow(color: .black.opacity(lifted ? 0.45 : 0), radius: lifted ? 22 : 0, y: lifted ? 14 : 0)
             .animation(Motion.small, value: lifted)
+            .offset(y: lifted ? dragCentre - slotCentre(section) : 0)
+            // The others glide into their new slots; the lifted one stays exactly under the finger.
+            .animation(lifted ? nil : Motion.small, value: order)
+            .zIndex(lifted ? 10 : 0)
             .background {
                 GeometryReader { g in
                     Color.clear.preference(key: HomeSectionFrames.self, value: [section: g.frame(in: .named(Self.space))])
                 }
             }
-            .overlay {
-                if editing {
-                    Color.clear.contentShape(Rectangle()).gesture(dragGesture(section))
-                }
-            }
-            // Touch and hold starts rearranging, as on the Home Screen. The meals' rows have their own menu on
-            // hold (with Edit Home in it, like an app icon's), so that tile doesn't take the hold itself.
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in beginEditing() },
-                                 including: editing || section == .meals ? .subviews : .all)
+            // The meals' rows have their own menu on hold (with Edit Home in it, like an app icon's), so until
+            // Home is being rearranged that tile leaves the hold to them.
+            .simultaneousGesture(holdAndDrag(section), including: !editing && section == .meals ? .subviews : .all)
             .accessibilityActions {
                 if editing {
                     Button("Move up") { move(section, by: -1) }
@@ -358,37 +363,55 @@ struct DashboardView: View {
         return y
     }
 
-    private func dragGesture(_ section: HomeSection) -> some Gesture {
-        // A short hold first, so a quick swipe still scrolls Home.
-        LongPressGesture(minimumDuration: 0.12)
+    /// One gesture, as on the Home Screen: hold to lift (starting rearranging if it hadn't), then drag.
+    private func holdAndDrag(_ section: HomeSection) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.35, maximumDistance: 12)
             .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space)))
+            .updating($holding) { value, state, _ in
+                if case .second(true, _) = value { state = true }
+            }
             .onChanged { value in
-                guard case .second(true, let drag?) = value else { return }
-                if dragging != section {
-                    grab = drag.startLocation.y - slotCentre(section)
-                    Haptics.tap()
-                    withAnimation(Motion.small) { dragging = section }
-                }
-                dragCentre = drag.location.y - grab
+                guard case .second(true, let drag) = value else { return }
+                if dragging != section { pickUp(section) }
+                guard let drag else { return }
+                if grab == nil { grab = drag.startLocation.y - slotCentre(section) }
+                dragCentre = drag.location.y - (grab ?? 0)
                 snapIfNeeded(section)
             }
-            .onEnded { _ in
-                guard dragging != nil else { return }
-                Haptics.selection()
-                withAnimation(Motion.page) { dragging = nil }
-                storedLayout = HomeLayout.encode(order)
-            }
+            .onEnded { _ in drop() }
     }
 
-    /// Swaps the dragged tile with a neighbour once its centre passes the neighbour's.
+    private func pickUp(_ section: HomeSection) {
+        if !editing {
+            Haptics.success()
+            withAnimation(Motion.page) { editing = true }
+        } else {
+            Haptics.tap()
+        }
+        grab = nil
+        dragCentre = slotCentre(section)
+        dragging = section
+    }
+
+    /// Settles the lifted tile into its slot. Also runs if the touch is cancelled (the gesture resets).
+    private func drop() {
+        guard dragging != nil else { return }
+        Haptics.selection()
+        withAnimation(Motion.page) { dragging = nil }
+        grab = nil
+        storedLayout = HomeLayout.encode(order)
+    }
+
+    /// Swaps the lifted tile with a neighbour once its centre passes the neighbour's centre. Not animated here:
+    /// each tile animates its own move (see `arranged`), except the lifted one.
     private func snapIfNeeded(_ section: HomeSection) {
         guard let i = order.firstIndex(of: section) else { return }
         if i + 1 < order.count, dragCentre > slotCentre(order[i + 1]) {
             Haptics.selection()
-            withAnimation(Motion.small) { order.swapAt(i, i + 1) }
+            order.swapAt(i, i + 1)
         } else if i > 0, dragCentre < slotCentre(order[i - 1]) {
             Haptics.selection()
-            withAnimation(Motion.small) { order.swapAt(i, i - 1) }
+            order.swapAt(i, i - 1)
         }
     }
 

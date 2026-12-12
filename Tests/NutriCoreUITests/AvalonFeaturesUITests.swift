@@ -36,21 +36,34 @@ final class AvalonFeaturesUITests: XCTestCase {
         sleep(2)   // the ring and its shrubs grow in
         shot(app, "home-forest")
 
-        // Hold: jiggle mode, with Done.
-        addFood.press(forDuration: 1.0)
+        // One motion, as a finger would: hold the Add food bar, then drag it slowly up past the dates and Ask.
+        // Holding starts rearranging (Done appears) without opening search, and the tile lands in Ask's slot.
+        let from = addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        let to = ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
+        from.press(forDuration: 0.6, thenDragTo: to, withVelocity: XCUIGestureVelocity(220), thenHoldForDuration: 0.3)
         let done = app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 3), "holding a tile didn't start rearranging")
         XCTAssertFalse(app.textFields.firstMatch.waitForExistence(timeout: 1), "the hold also opened search")
         XCTAssertTrue(app.staticTexts["Hold and drag a tile to move it"].exists)
-        shot(app, "home-jiggle")
-
-        // Drag Add food above Ask: it snaps into Ask's slot. (By position: tiles don't take taps while rearranging.)
-        let from = addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-        let to = ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2))
-        from.press(forDuration: 0.4, thenDragTo: to)
-        sleep(1)
         shot(app, "home-dragged")
         XCTAssertLessThan(addFood.frame.minY, ask.frame.minY, "the tile didn't move up a slot")
+        // It settled exactly into the top slot (no offset left over), with the gap above Ask.
+        XCTAssertEqual(ask.frame.minY - addFood.frame.maxY, 12, accuracy: 3, "the tile didn't settle into its slot")
+
+        // While rearranging, a second drag moves it back down, and a tap on a tile opens nothing.
+        let from2 = addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        let to2 = ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.9))
+        from2.press(forDuration: 0.5, thenDragTo: to2, withVelocity: XCUIGestureVelocity(160), thenHoldForDuration: 0.3)
+        sleep(1)
+        XCTAssertGreaterThan(addFood.frame.minY, ask.frame.minY, "the second drag didn't move it back")
+        ask.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertFalse(app.buttons["Close"].firstMatch.waitForExistence(timeout: 1), "a tap opened Ask while rearranging")
+        // And up again, for the rest of the test.
+        let from3 = addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        from3.press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)),
+                    withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.2)
+        sleep(1)
+        XCTAssertLessThan(addFood.frame.minY, ask.frame.minY)
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 3))
 
@@ -77,6 +90,27 @@ final class AvalonFeaturesUITests: XCTestCase {
         XCTAssertTrue(addFood2.waitForExistence(timeout: 5))
         sleep(1)
         XCTAssertGreaterThan(addFood2.frame.minY, ask2.frame.maxY, "reset didn't restore the order")
+    }
+
+    /// Logs colostrum into the real (not sample) store, through Add food, so a normal launch has a ring to grow.
+    /// Run on its own for screen recordings; it isn't part of the regular suite's checks.
+    func testZZLogOneFoodForRecording() throws {
+        guard ProcessInfo.processInfo.environment["AVALON_RECORDING"] == "1" else { throw XCTSkip("recording helper") }
+        let app = XCUIApplication()
+        app.launch()
+        let addFood = app.buttons["Add food"].firstMatch
+        XCTAssertTrue(addFood.waitForExistence(timeout: 15))
+        addFood.tap()
+        app.textFields.firstMatch.typeText("colostrum powder")
+        let row = element(app, labelBeginsWith: "Colostrum Powder")
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add to'")).firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        // 300 g: about half the day, so plenty grows.
+        for _ in 0..<20 { if app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() } }
+        add.tap()
+        sleep(2)
     }
 
     // MARK: Search

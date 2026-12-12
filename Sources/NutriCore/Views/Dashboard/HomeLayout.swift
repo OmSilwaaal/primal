@@ -3,8 +3,8 @@ import SwiftUI
 // MARK: - Home layout
 
 /// Home's tiles, in the order they show. Touch and hold any tile to rearrange them, as on the iPhone's Home Screen:
-/// tiles jiggle, and a tile you drag snaps from slot to slot (it can't be dropped anywhere else, and what's inside a
-/// tile never moves). The header with the date stays on top. Settings → Home layout puts the original order back.
+/// the tile lifts and follows your finger, and the others glide from slot to slot out of its way (a tile can only go
+/// into a slot, and what's inside a tile never moves). The header with the date stays on top. Settings → Home layout puts the original order back.
 enum HomeSection: String, CaseIterable, Identifiable {
     case ask, dates, calories, addFood, waterSun, meals
 
@@ -50,41 +50,6 @@ enum HomeLayout {
     }
 
     static func reset() { UserDefaults.standard.removeObject(forKey: storageKey) }
-}
-
-// MARK: - Jiggle
-
-extension View {
-    /// The Home Screen's edit-mode wobble: a small, quick rock from side to side, each tile slightly out of step
-    /// with its neighbours. Eases in and out; still under Reduce Motion.
-    func jiggle(_ active: Bool, seed: Int) -> some View { modifier(Jiggle(active: active, seed: seed)) }
-}
-
-private struct Jiggle: ViewModifier {
-    let active: Bool
-    let seed: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var tilt = false
-
-    /// Wide tiles rock by less than an app icon, so the edges move about as much.
-    private var angle: Double { 0.55 + Double(seed % 3) * 0.08 }
-    private var period: Double { 0.13 + Double(seed % 4) * 0.012 }
-
-    func body(content: Content) -> some View {
-        content
-            .rotationEffect(.degrees(active && !reduceMotion ? (tilt ? angle : -angle) : 0))
-            .offset(y: active && !reduceMotion ? (tilt ? 0.6 : -0.6) : 0)
-            .onChange(of: active, initial: true) { _, on in
-                guard on, !reduceMotion else {
-                    withAnimation(Motion.small) { tilt = false }
-                    return
-                }
-                // Start each tile a little later than the last, so they never rock in unison.
-                DispatchQueue.main.asyncAfter(deadline: .now() + Double(seed % 5) * 0.03) {
-                    withAnimation(.easeInOut(duration: period).repeatForever(autoreverses: true)) { tilt = true }
-                }
-            }
-    }
 }
 
 // MARK: - Frames

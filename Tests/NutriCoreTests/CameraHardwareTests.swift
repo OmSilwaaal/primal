@@ -32,15 +32,10 @@ final class CameraHardwareTests: XCTestCase {
             }
             camera.checkPermissions()
         }
-        try await waitFor("camera started", timeout: 20) { Self.started && self.camera.hasTorch }
+        try await waitFor("camera started", timeout: 20) { Self.started && self.camera.hasFlash }
+        camera.flashOn = false
         camera.captureFailed = false
         camera.capturedPhotoData = nil
-    }
-
-    override func tearDown() async throws {
-        guard let camera = Self.camera else { return }
-        camera.setTorch(false)
-        try await waitFor("light off after test") { !self.lightIsReallyOn }
     }
 
     private func waitFor(_ what: String, timeout: Double = 5, _ condition: @escaping () -> Bool) async throws {
@@ -55,47 +50,10 @@ final class CameraHardwareTests: XCTestCase {
         AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)?.isTorchActive ?? false
     }
 
-    func testLightTurnsOnAndOffAndTheButtonAgrees() async throws {
-        for _ in 0..<4 {
-            camera.setTorch(true)
-            try await waitFor("button says on") { self.camera.torchOn }
-            XCTAssertTrue(lightIsReallyOn, "button says on but the light is off")
-            try await Task.sleep(for: .milliseconds(500))
-            XCTAssertTrue(camera.torchOn && lightIsReallyOn, "light didn't stay on")
-
-            camera.setTorch(false)
-            try await waitFor("button says off") { !self.camera.torchOn }
-            XCTAssertFalse(lightIsReallyOn, "button says off but the light is on")
-        }
-    }
-
-    func testRapidTapsEndWhereTheLastTapSays() async throws {
-        for on in [true, false, true, false, true] { camera.setTorch(on) }
-        try await waitFor("light on") { self.lightIsReallyOn && self.camera.torchOn }
-        try await Task.sleep(for: .milliseconds(500))
-        XCTAssertTrue(camera.torchOn && lightIsReallyOn)
-    }
-
-    func testLightWorksAgainAfterTheCameraRestarts() async throws {
-        camera.setTorch(true)
-        try await waitFor("light on") { self.lightIsReallyOn && self.camera.torchOn }
-
-        // Leaving Scan stops the camera, which turns the light off; the button must say off.
-        Self.started = false
-        camera.stopSession()
-        try await waitFor("light and button off with the camera") { !self.lightIsReallyOn && !self.camera.torchOn }
-
-        // A late tap after leaving must not restart the camera just for the light.
-        camera.setTorch(true)
+    func testTurningFlashOnDoesNotLightAnything() async throws {
+        camera.flashOn = true
         try await Task.sleep(for: .seconds(1))
-        XCTAssertFalse(camera.session.isRunning, "the light restarted the camera")
-        XCTAssertFalse(lightIsReallyOn)
-
-        // Coming back to Scan: one tap lights it.
-        camera.checkPermissions()
-        try await waitFor("camera started again", timeout: 20) { Self.started }
-        camera.setTorch(true)
-        try await waitFor("light on after restart") { self.lightIsReallyOn && self.camera.torchOn }
+        XCTAssertFalse(lightIsReallyOn, "turning the flash on lit the light before any photo")
     }
 
     func testShutterTakesAPhoto() async throws {
@@ -106,15 +64,15 @@ final class CameraHardwareTests: XCTestCase {
         XCTAssertFalse(camera.isCapturing)
     }
 
-    func testShutterWorksWithTheLightOnAndLeavesItOn() async throws {
-        camera.setTorch(true)
-        try await waitFor("light on") { self.lightIsReallyOn }
+    func testShutterWorksWithFlashAndLeavesNoLightOn() async throws {
+        camera.flashOn = true
         camera.capturePhoto()
         try await waitFor("photo", timeout: 10) { self.camera.capturedPhotoData != nil || self.camera.captureFailed }
         XCTAssertFalse(camera.captureFailed)
         XCTAssertNotNil(camera.capturedPhotoData)
         try await Task.sleep(for: .milliseconds(500))
-        XCTAssertTrue(lightIsReallyOn && camera.torchOn, "taking the photo turned the light off")
+        XCTAssertFalse(lightIsReallyOn, "the light stayed on after the photo")
+        XCTAssertTrue(camera.flashOn, "the flash setting should stay on for the next photo")
     }
 
     func testTappingTheShutterTwiceTakesOnePhoto() async throws {

@@ -4,17 +4,16 @@ import ImageIO
 import Vision
 
 /// The back camera for Scan: a live preview, a shutter (meal photos, and barcode photos so you needn't hold the phone
-/// over a barcode until it reads), live barcode reading as a shortcut, and the light.
+/// over a barcode until it reads), live barcode reading as a shortcut, and a flash that fires only with the shutter.
 final class CameraManager: NSObject, ObservableObject {
     let session = AVCaptureSession()
     @Published var isAuthorized = false
     @Published var scannedBarcode: String? = nil
     @Published var capturedPhotoData: Data? = nil
-    /// Whether the light is really on. It follows the device, so it stays right when iOS turns the light off
-    /// (the app going to the background, the phone too hot, the camera restarting).
-    @Published private(set) var torchOn = false
-    /// Published once the camera is set up, so the light button enables itself.
-    @Published private(set) var hasTorch = false
+    /// Flash for the shutter: it fires only while a photo is being taken, never as a light left on in between.
+    @Published var flashOn = false
+    /// Published once the camera is set up, so the flash button enables itself.
+    @Published private(set) var hasFlash = false
     /// A photo is being taken: the shutter ignores taps until it's done.
     @Published private(set) var isCapturing = false
     /// The last shutter press didn't produce a photo.
@@ -27,7 +26,6 @@ final class CameraManager: NSObject, ObservableObject {
     private var isConfigured = false
     private var ignoreBarcodesUntil = Date.distantPast
     private var videoDevice: AVCaptureDevice?
-    private var torchObservation: NSKeyValueObservation?
 
     /// Product barcodes only (UPC-A is reported as EAN-13). QR/PDF417 would trigger pointless lookups.
     private static let barcodeTypes: [AVMetadataObject.ObjectType] = [.ean8, .ean13, .upce]
@@ -92,47 +90,17 @@ final class CameraManager: NSObject, ObservableObject {
             self.session.commitConfiguration()
             self.isConfigured = true
 
-            // The light button follows the real light.
-            let hasTorch = videoDevice.hasTorch
-            self.torchObservation = videoDevice.observe(\.isTorchActive, options: [.initial, .new]) { [weak self] device, _ in
-                let active = device.isTorchActive
-                DispatchQueue.main.async { self?.torchOn = active }
-            }
-            DispatchQueue.main.async { self.hasTorch = hasTorch }
+            let hasFlash = videoDevice.hasFlash
+            DispatchQueue.main.async { self.hasFlash = hasFlash }
 
             self.session.startRunning()
         }
     }
 
     func stopSession() {
-        torchOn = false
         sessionQueue.async {
             if self.session.isRunning {
                 self.session.stopRunning()
-            }
-        }
-    }
-
-    /// The flash as a steady light, for scanning in the dark. It goes off with the session. `torchOn` changes when
-    /// the light really does (see the device observation), so the button never claims a light that isn't shining.
-    /// Runs on the camera queue, after the camera has finished starting, since starting it turns the light off.
-    func setTorch(_ on: Bool) {
-        guard let device = videoDevice, device.hasTorch else { return }
-        sessionQueue.async {
-            // Off with the camera (you've left Scan): don't restart it just for the light.
-            guard self.session.isRunning || !on else { return }
-            do {
-                try device.lockForConfiguration()
-                defer { device.unlockForConfiguration() }
-                if on {
-                    // Not available when the phone is too hot, for one.
-                    guard device.isTorchAvailable else { throw CocoaError(.featureUnsupported) }
-                    try device.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel)
-                } else {
-                    device.torchMode = .off
-                }
-            } catch {
-                print("Failed to set torch: \(error.localizedDescription)")
             }
         }
     }
@@ -141,6 +109,7 @@ final class CameraManager: NSObject, ObservableObject {
     /// `captureFailed` says so instead of nothing happening.
     func capturePhoto() {
         guard !isCapturing else { return }
+        let flash = flashOn
         isCapturing = true
         captureFailed = false
         sessionQueue.async {
@@ -156,6 +125,8 @@ final class CameraManager: NSObject, ObservableObject {
             let settings = self.photoOutput.availablePhotoCodecTypes.contains(.jpeg)
                 ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
                 : AVCapturePhotoSettings()
+            // The flash fires only for this photo (with iOS's quick metering pre-flash just before it).
+            if flash, self.photoOutput.supportedFlashModes.contains(.on) { settings.flashMode = .on }
             self.photoOutput.capturePhoto(with: settings, delegate: self)
         }
     }

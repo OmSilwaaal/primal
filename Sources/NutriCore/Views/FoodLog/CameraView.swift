@@ -117,7 +117,6 @@ struct CameraView: View {
             #endif
         }
         .onDisappear { cameraManager.stopSession() }
-        .onChange(of: sheetShown) { _, shown in if shown && cameraManager.torchOn { cameraManager.setTorch(false) } }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { cameraManager.checkPermissions() }
         }
@@ -160,15 +159,15 @@ struct CameraView: View {
             BentoSegmented(options: [("Image", "Meal"), ("Barcode", "Barcode")], selection: $selectedMode)
                 .frame(maxWidth: 220)
                 .frame(maxWidth: .infinity)
-            Button { cameraManager.setTorch(!cameraManager.torchOn) } label: {
-                Image(systemName: cameraManager.torchOn ? "bolt.fill" : "bolt.slash")
+            Button { Haptics.tap(); cameraManager.flashOn.toggle() } label: {
+                Image(systemName: cameraManager.flashOn ? "bolt.fill" : "bolt.slash")
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.bentoRound)
-            .disabled(!cameraManager.isAuthorized || !cameraManager.hasTorch)
-            .opacity(cameraManager.isAuthorized && cameraManager.hasTorch ? 1 : 0.4)
-            .accessibilityLabel(cameraManager.torchOn ? "Flash on" : "Flash off")
-            .accessibilityHint("Turns the light on or off")
+            .disabled(!cameraManager.isAuthorized || !cameraManager.hasFlash)
+            .opacity(cameraManager.isAuthorized && cameraManager.hasFlash ? 1 : 0.4)
+            .accessibilityLabel(cameraManager.flashOn ? "Flash on" : "Flash off")
+            .accessibilityHint("Fires the flash when you take the photo")
         }
         }
     }

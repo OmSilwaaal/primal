@@ -6,7 +6,8 @@ import SwiftData
 // The opener, on the first launch of each day: black, with a slow light moving behind, one trophy for the week in
 // the middle with a short title and a line or two under it, and Continue at the bottom. Three pages, swiped
 // sideways: the week's score and what's going well, what ran short, and one thing for today (where the trophy gives
-// way to the score's parts). Nothing scrolls; Continue closes it from any page, lifting it away while Home fades in.
+// way to the score's parts). Nothing scrolls; Continue turns to the next page, and on the last one it reads Done and
+// lifts the brief away while Home fades in.
 // Profile can open it again, and Settings turns it off.
 //
 // Smoothness: a swipe only writes to `BriefMotion`, which is read by small modifiers (the text pager's offset, the
@@ -141,7 +142,11 @@ struct DailyBrief: View {
                     dots
                         .padding(.bottom, 22)
                         .briefRise(shown, order: 2)
-                    Button("Continue") { dismiss() }
+                    Button { advance() } label: {
+                        Text(page == Self.pageCount - 1 ? "Done" : "Continue")
+                            .contentTransition(.opacity)
+                            .animation(.easeInOut(duration: 0.2), value: page)
+                    }
                         .buttonStyle(BentoCapsuleButtonStyle(solid: true, height: 56))
                         .padding(.horizontal, Bento.margin)
                         .padding(.bottom, max(insets.bottom, 12) + 8)
@@ -162,7 +167,8 @@ struct DailyBrief: View {
             guard now == 2, !drawn else { return }
             withAnimation(Motion.draw.delay(0.15)) { drawn = true }
         }
-        .accessibilityAction(named: "Continue") { dismiss() }
+        .accessibilityAction(named: "Continue") { advance() }
+        .accessibilityAction(named: "Close") { dismiss() }
     }
 
     /// Where things sit: the graphic a little above the middle, the text under it, Continue at the bottom (the
@@ -311,12 +317,10 @@ struct DailyBrief: View {
             page = max(0, min(Self.pageCount - 1, n))
         }
         guard args.contains("-briefTour") else { return }
-        for next in 1..<Self.pageCount {
+        for _ in 0..<Self.pageCount {
             try? await Task.sleep(for: .seconds(3.4))
-            withAnimation(.interpolatingSpring(mass: 1, stiffness: 170, damping: 26)) { page = next }
+            advance()
         }
-        try? await Task.sleep(for: .seconds(3.4))
-        dismiss()
     }
     #endif
 
@@ -358,7 +362,18 @@ struct DailyBrief: View {
         return sign * limit * (1 - 1 / (abs(x) / limit * 0.55 + 1))
     }
 
-    /// Continue: lifts the brief off the top and lets Home take over.
+    /// Continue: the next page, on the same spring a swipe settles on; on the last page (Done), closes the brief.
+    private func advance() {
+        guard shown, !dismissing else { return }
+        guard page < Self.pageCount - 1 else { dismiss(); return }
+        Haptics.selection()
+        withAnimation(.interpolatingSpring(mass: 1, stiffness: 170, damping: 26)) {
+            page += 1
+            BriefMotion.shared.pagerDrag = 0
+        }
+    }
+
+    /// Done: lifts the brief off the top and lets Home take over.
     private func dismiss() {
         guard !dismissing, shown else { return }
         dismissing = true

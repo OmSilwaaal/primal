@@ -5,7 +5,7 @@ import WidgetKit
 
 struct SettingsView: View {
     /// Friends is hidden for now, so its privacy settings are too.
-    private static let showsSocial = false
+    private static let showsSocial = SocialService.isEnabled
     @AppStorage("isHapticsEnabled") private var isHapticsEnabled = true
     @AppStorage(BrandSound.enabledKey) private var isSoundEnabled = false
     @AppStorage(DailyBriefGate.enabledKey) private var isBriefEnabled = true
@@ -93,7 +93,7 @@ struct SettingsView: View {
                     }
 
                     // ── Privacy ─────────────────────────────────────────────
-                    // Friends' meal and profile visibility; hidden while Friends is (the code stays for its return).
+                    // Friends' meal and profile visibility.
                     if Self.showsSocial, let profile = social.myProfile {
                         SettingsSection(title: "Privacy", footer: privacyFooter(profile)) {
                             SettingsToggleRow(icon: "lock", title: "Private profile",

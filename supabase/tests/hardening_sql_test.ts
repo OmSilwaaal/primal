@@ -35,7 +35,8 @@ async function db() {
     alter default privileges in schema public grant all on sequences to anon, authenticated;
     alter default privileges in schema public grant execute on functions to anon, authenticated;
   `);
-  for (const name of ["20261016000000_social.sql", "20261106000000_ai_limits.sql", "20261207000000_hardening.sql"]) {
+  for (const name of ["20261016000000_social.sql", "20261106000000_ai_limits.sql", "20261207000000_hardening.sql",
+                      "20261216000000_trophies.sql"]) {
     await pg.exec(await Deno.readTextFile(new URL(`../migrations/${name}`, import.meta.url)));
   }
   // Profiles for the three real accounts, written as the service role would.
@@ -247,3 +248,86 @@ Deno.test("the app's roles can't call the internal functions or read reports", a
   assertEquals(rls.rows, []);
   assert((await as(pg, A, `select * from reports`)).length === 0);
 });
+
+// ── Weekly trophies ─────────────────────────────────────────────────────────────────────────────────────
+
+/** The Monday `weeksAgo` weeks before this one, as the database sees today. */
+const monday = async (pg: PGlite, weeksAgo: number) =>
+  (await pg.query<{ d: string }>(
+    `select to_char(date_trunc('week', current_date)::date - 7 * $1::int, 'YYYY-MM-DD') as d`, [weeksAgo])).rows[0].d;
+
+const befriend = (pg: PGlite, a: string, b: string) =>
+  pg.exec(`insert into friendships (requester_id, addressee_id, status) values ('${a}', '${b}', 'accepted')`);
+
+Deno.test("trophies: you write your own, and the tier comes from the score", async () => {
+  const pg = await db();
+  const week = await monday(pg, 1);
+  await as(pg, A, `insert into weekly_trophies (user_id, week_start, score, logged_days) values ($1, $2, 84, 7)`, [A, week]);
+  const [row] = await as<{ tier: number }>(pg, A, `select tier from weekly_trophies where user_id = $1`, [A]);
+  assertEquals(row.tier, 3); // gold
+  // Upserting a better score moves the tier with it.
+  await as(pg, A, `insert into weekly_trophies (user_id, week_start, score) values ($1, $2, 95)
+                   on conflict (user_id, week_start) do update set score = excluded.score`, [A, week]);
+  const [after] = await as<{ tier: number }>(pg, A, `select tier from weekly_trophies where user_id = $1`, [A]);
+  assertEquals(after.tier, 4); // diamond
+});
+
+Deno.test("trophies: the tier can't be claimed directly", async () => {
+  const pg = await db();
+  const week = await monday(pg, 1);
+  await assertRejects(() => as(pg, A,
+    `insert into weekly_trophies (user_id, week_start, score, tier) values ($1, $2, 10, 4)`, [A, week]));
+  await as(pg, A, `insert into weekly_trophies (user_id, week_start, score) values ($1, $2, 10)`, [A, week]);
+  await assertRejects(() => as(pg, A, `update weekly_trophies set tier = 4 where user_id = $1`, [A]));
+});
+
+Deno.test("trophies: nobody writes anyone else's, and guests can't write at all", async () => {
+  const pg = await db();
+  const week = await monday(pg, 1);
+  await assertRejects(() => as(pg, A,
+    `insert into weekly_trophies (user_id, week_start, score) values ($1, $2, 99)`, [B, week]));
+  await assertRejects(() => as(pg, G,
+    `insert into weekly_trophies (user_id, week_start, score) values ($1, $2, 99)`, [G, week], true));
+  await pg.exec(`insert into weekly_trophies (user_id, week_start, score) values ('${B}', '${week}', 50)`);
+  await as(pg, A, `update weekly_trophies set score = 99 where user_id = $1`, [B]);
+  await as(pg, A, `delete from weekly_trophies where user_id = $1`, [B]);
+  assertEquals(await count(pg, `select score::int as n from weekly_trophies where user_id = '${B}'`), 50);
+});
+
+Deno.test("trophies: only Mondays, nothing in the future, nothing over a year old, scores 0 to 100", async () => {
+  const pg = await db();
+  const week = await monday(pg, 1);
+  const tuesday = (await pg.query<{ d: string }>(`select to_char($1::date + 1, 'YYYY-MM-DD') as d`, [week])).rows[0].d;
+  const ins = (w: string, score: number) =>
+    as(pg, A, `insert into weekly_trophies (user_id, week_start, score) values ($1, $2, $3)`, [A, w, score]);
+  await assertRejects(() => ins(tuesday, 50));
+  const nextWeek = await monday(pg, -1), longAgo = await monday(pg, 60);
+  await assertRejects(() => ins(nextWeek, 50));
+  await assertRejects(() => ins(longAgo, 50));
+  await assertRejects(() => ins(week, 101));
+  await assertRejects(() => ins(week, -1));
+  await ins(await monday(pg, 0), 70);                          // this week's Monday is fine
+});
+
+Deno.test("trophies: friends see them; strangers, the blocked and the signed-out don't", async () => {
+  const pg = await db();
+  const week = await monday(pg, 1);
+  await pg.exec(`insert into weekly_trophies (user_id, week_start, score) values ('${C}', '${week}', 80)`);
+  assertEquals((await as(pg, B, `select * from weekly_trophies where user_id = $1`, [C])).length, 0);
+  await befriend(pg, B, C);
+  assertEquals((await as(pg, B, `select * from weekly_trophies where user_id = $1`, [C])).length, 1);
+  assertEquals((await as(pg, A, `select * from weekly_trophies where user_id = $1`, [C])).length, 0);
+  await assertRejects(() => as(pg, null, `select * from weekly_trophies`));   // signed out: no access at all
+  // C blocks B: the friendship ends and the trophies are hidden.
+  await as(pg, C, `insert into blocks (blocker_id, blocked_id) values ($1, $2)`, [C, B]);
+  assertEquals((await as(pg, B, `select * from weekly_trophies where user_id = $1`, [C])).length, 0);
+});
+
+Deno.test("trophies: a pending request isn't enough", async () => {
+  const pg = await db();
+  const week = await monday(pg, 1);
+  await pg.exec(`insert into weekly_trophies (user_id, week_start, score) values ('${C}', '${week}', 80)`);
+  await as(pg, B, `insert into friendships (requester_id, addressee_id) values ($1, $2)`, [B, C]);
+  assertEquals((await as(pg, B, `select * from weekly_trophies where user_id = $1`, [C])).length, 0);
+});
+

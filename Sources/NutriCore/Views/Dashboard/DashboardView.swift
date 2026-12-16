@@ -214,7 +214,7 @@ struct DashboardView: View {
                 await healthManager.fetchTodayData()
                 daylight = await healthManager.dailyDaylightMinutes(days: EatingCycle.historyDays)
                 publishSnapshot()
-                await SocialService.shared.backfill(meals)
+                await SocialService.shared.sync(meals: meals, goals: profiles.first.map(NutrientGoals.from) ?? .default)
             }
             .onChange(of: todaySnapshot) { _, _ in publishSnapshot() }
             // Back on Home from another tab (or Settings): anything recurring that has come due.

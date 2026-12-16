@@ -13,24 +13,27 @@ struct AddFriendView: View {
             ZStack {
                 AppBackdrop()
                 VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Find people").serifCaps(11).foregroundColor(.ncSecondary)
-                        Text("Add friends").font(.brutal(34)).foregroundColor(.ncPrimary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Find people").font(.mono(12, .semibold)).tracking(0.9).textCase(.uppercase)
+                            .foregroundColor(Mono.label)
+                        Text("Add friends").font(.display(30)).foregroundColor(Mono.text)
+                            .accessibilityAddTraits(.isHeader)
                     }
-                    .padding(.horizontal, Space.margin)
+                    .padding(.horizontal, Bento.margin)
                     HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass").foregroundColor(.ncSecondary)
-                        TextField("", text: $query, prompt: Text("Name or username").font(.serif(18)).italic().foregroundColor(.ncSecondary))
+                        Image(systemName: "magnifyingglass").foregroundColor(Mono.label)
+                        TextField("", text: $query, prompt: Text("Name or @username").foregroundColor(Mono.label))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .focused($focused)
-                            .font(.ui(size: 18))
-                            .foregroundColor(.ncPrimary)
+                            .font(.ui(size: 17))
+                            .foregroundColor(Mono.text)
                         if isSearching { ProgressView().controlSize(.small) }
                     }
-                    .frame(minHeight: 48)
-                    .overlay(alignment: .bottom) { Rectangle().fill(Color.ncPrimary.opacity(focused ? 0.9 : 0.3)).frame(height: 1) }
-                    .padding(.horizontal, Space.margin)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 52)
+                    .vitalisGlass(Capsule())
+                    .padding(.horizontal, Bento.margin)
 
                     ScrollView {
                         LazyVStack(spacing: 0) {
@@ -43,7 +46,7 @@ struct AddFriendView: View {
                                            message: "Check the spelling or ask your friend for their username.", compact: true)
                             }
                         }
-                        .padding(.horizontal, Space.margin)
+                        .padding(.horizontal, Bento.margin)
                     }
                 }
             }
@@ -77,18 +80,18 @@ private struct SearchRow: View {
             AvatarView(url: profile.avatarUrl, name: profile.name, size: 44)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Text(profile.name).font(.serif(19)).foregroundColor(.ncPrimary)
+                    Text(profile.name).font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text)
                     if profile.isPrivate {
-                        Image(systemName: "lock.fill").font(.ui(size: 11)).foregroundColor(.ncSecondary)
+                        Image(systemName: "lock.fill").font(.ui(size: 11)).foregroundColor(Mono.label)
                     }
                 }
-                Text("@\(profile.username)").font(.ui(size: 13)).foregroundColor(.ncSecondary)
+                Text("@\(profile.username)").font(.ui(size: 13)).foregroundColor(Mono.label)
             }
             Spacer()
             FriendActionButton(profile: profile)
         }
-        .padding(.vertical, 16)
-        .overlay(alignment: .bottom) { Hairline(opacity: 0.12) }
+        .padding(.vertical, 12)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1) }
     }
 }
 
@@ -114,9 +117,9 @@ struct FriendActionButton: View {
         Button { action?() } label: {
             Text(title)
                 .font(.ui(size: 13, weight: .semibold))
-                .foregroundColor(filled ? .ncOnPrimary : .ncSecondary)
-                .padding(.horizontal, 14).padding(.vertical, 7)
-                .background(filled ? Color.ncPrimary : Color.ncSurfaceContHigh, in: Rectangle())
+                .foregroundColor(filled ? Mono.onWhite : Mono.label)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(filled ? Mono.text : Color.white.opacity(0.1), in: Capsule())
         }
         .smoothButton()
         .disabled(action == nil)

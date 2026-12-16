@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Square profile picture with an initials fallback.
+/// Round profile picture with an initials fallback.
 struct AvatarView: View {
     let url: String?
     let name: String
@@ -14,7 +14,7 @@ struct AvatarView: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(Color.ncSurfaceContHigh)
+            Circle().fill(Color(hex: "#2B2D2F"))   // solid, so overlapping faces stay apart
             // Only from our own storage (see SocialRules.isOwnAvatar); anything else shows the initials.
             if let url, let parsed = URL(string: url), SocialRules.isOwnAvatar(parsed) {
                 AsyncImage(url: parsed) { phase in
@@ -29,13 +29,13 @@ struct AvatarView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(Rectangle())
-        .overlay(Rectangle().stroke(Color.ncPrimary.opacity(0.18), lineWidth: 1))
+        .clipShape(Circle())
+        .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
     }
 
     private var placeholder: some View {
         Text(initials.isEmpty ? "?" : initials)
             .font(.system(size: size * 0.38, weight: .semibold)) // fixed: it fills a fixed-size avatar
-            .foregroundColor(.ncSecondary)
+            .foregroundColor(Mono.text.opacity(0.8))
     }
 }

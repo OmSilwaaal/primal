@@ -28,6 +28,7 @@
 		18CDEDF7189B422D091A5C62 /* RawComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66B754F67B6B6E0CB1AB4417 /* RawComponents.swift */; };
 		1BF0E325F8ECB65E7F515956 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BD6DA4B27533F65D3DA8F57 /* ContentView.swift */; };
 		1EE8AF69384A9C063C85FEDA /* ReviewShotsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D64FDE299318AFBD383F4AFC /* ReviewShotsUITests.swift */; };
+		20B39EFFCBDF3807272E13B8 /* TrophyBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4771C986A52E7FF3096EEA32 /* TrophyBadge.swift */; };
 		22080D63D70DC8670293568C /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CB7B90EC7E178C37D61339A /* SettingsView.swift */; };
 		225DA80B2336490BB18D21A2 /* RawModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E59D3A430F4D47982FD44474 /* RawModels.swift */; };
 		23C60BBF009ECA2D917F7798 /* AIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 973AEBB9A626E614C100036C /* AIService.swift */; };
@@ -245,6 +246,7 @@
 		449B53D7E71C4BBB0E06402C /* CameraHardwareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraHardwareTests.swift; sourceTree = "<group>"; };
 		46A1A1EEE304EF9FF344B5FE /* SunService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SunService.swift; sourceTree = "<group>"; };
 		474856B080FB52DA4FFD872C /* NutrientGoals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutrientGoals.swift; sourceTree = "<group>"; };
+		4771C986A52E7FF3096EEA32 /* TrophyBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrophyBadge.swift; sourceTree = "<group>"; };
 		495531A197C8429F58C78955 /* AvalonFoods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvalonFoods.swift; sourceTree = "<group>"; };
 		4B4D60F2F1C899BC0FAF566E /* SpeechDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechDictation.swift; sourceTree = "<group>"; };
 		4D6FA7E66374E8996710C714 /* DietRaterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DietRaterView.swift; sourceTree = "<group>"; };
@@ -437,6 +439,7 @@
 				5721D3F0BB02B467F85E77B4 /* AvatarView.swift */,
 				6348634BA3B5E00E011F0E6C /* FriendProfileView.swift */,
 				FBB73B6DAC5C49D71952B63A /* FriendsView.swift */,
+				4771C986A52E7FF3096EEA32 /* TrophyBadge.swift */,
 			);
 			path = Friends;
 			sourceTree = "<group>";
@@ -1104,6 +1107,7 @@
 				AB17BA9C480D45AE3E4102CA /* SubscriptionManager.swift in Sources */,
 				6521971AF2F5022BF63A0E8B /* SunService.swift in Sources */,
 				466ADD84F0F08A774914349C /* SunView.swift in Sources */,
+				20B39EFFCBDF3807272E13B8 /* TrophyBadge.swift in Sources */,
 				E433C5555C82257C56DDB71E /* TrophyView.swift in Sources */,
 				917D2FCC77102B58DBEE0C39 /* USDAService.swift in Sources */,
 				25260171DFF845CA05C8ACE7 /* UserProfile.swift in Sources */,

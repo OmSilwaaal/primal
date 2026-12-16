@@ -57,6 +57,7 @@ struct ProfileView: View {
                     if let profile {
                         bento(profile)
                         details(profile)
+                        if SocialService.isEnabled { friendsCard }
                     } else {
                         setUp
                     }
@@ -69,6 +70,14 @@ struct ProfileView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Profile") // names the back button on pushed screens
             .navigationDestination(item: $pushed) { $0.destination }
+            // The Friends card's faces and requests (bootstrap loads them at sign-in; this catches up on a return).
+            .task {
+                if SocialService.isEnabled, social.myId != nil { await social.refreshFriends() }
+                #if DEBUG
+                // Screenshots: `-uiTestFriends` opens Friends (with `-demoFriends` for made-up friends).
+                if ProcessInfo.processInfo.arguments.contains("-uiTestFriends") { pushed = .friends }
+                #endif
+            }
             .navigationDestination(item: $route) { route in
                 switch route {
                 case .settings: SettingsView().pushedScreen()
@@ -130,6 +139,65 @@ struct ProfileView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Settings")
         }
+    }
+
+    // MARK: - Friends
+
+    /// Friends and their trophies: a few faces, who's waiting on you, and the way in.
+    private var friendsCard: some View {
+        Button { Haptics.tap(); pushed = .friends } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    if social.friends.isEmpty {
+                        Image(systemName: "person.2.fill").font(.ui(size: 17, weight: .medium)).foregroundColor(.white)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(Color.white.opacity(0.1)))
+                    } else {
+                        ForEach(Array(social.friends.prefix(3).enumerated()), id: \.element.id) { i, friend in
+                            AvatarView(url: friend.avatarUrl, name: friend.name, size: 36)
+                                .overlay(Circle().stroke(Color.black.opacity(0.55), lineWidth: 2))
+                                .offset(x: CGFloat(i) * 18)
+                                .zIndex(Double(3 - i))
+                        }
+                    }
+                }
+                .frame(width: social.friends.isEmpty ? 44 : 36 + CGFloat(min(social.friends.count, 3) - 1) * 18,
+                       alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Friends").font(.ui(size: 17, weight: .semibold)).foregroundColor(.white)
+                    Text(friendsCaption).font(.ui(size: 13)).foregroundColor(.white.opacity(0.65)).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if !social.incoming.isEmpty {
+                    Text("\(social.incoming.count)").font(.ui(size: 12, weight: .bold)).foregroundColor(.white)
+                        .frame(minWidth: 22, minHeight: 22)
+                        .padding(.horizontal, 3)
+                        .vitalisGlass(Capsule(), tint: .ncEmber)
+                }
+                TrophyBadge(tier: bestFriendTier, size: 20)
+                Image(systemName: "chevron.right").font(.ui(size: 13, weight: .semibold)).foregroundColor(.white.opacity(0.6))
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .vitalisGlass(RoundedRectangle(cornerRadius: 28, style: .continuous), interactive: true)
+            .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Friends. \(friendsCaption)")
+        .accessibilityHint("Shows your friends and their trophies")
+    }
+
+    private var friendsCaption: String {
+        if social.myId == nil { return "Sign in to add friends" }
+        if !social.incoming.isEmpty {
+            return social.incoming.count == 1 ? "1 friend request" : "\(social.incoming.count) friend requests"
+        }
+        if social.friends.isEmpty { return "Add friends and compare trophies" }
+        return social.friends.count == 1 ? "1 friend · see their trophies" : "\(social.friends.count) friends · see their trophies"
+    }
+
+    /// The best trophy among friends' latest weeks, for the card's badge.
+    private var bestFriendTier: AwardTier {
+        social.friendTrophies.values.map(\.award).max() ?? .gold
     }
 
     // MARK: - Bento cluster

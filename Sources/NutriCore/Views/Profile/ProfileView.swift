@@ -110,6 +110,17 @@ struct ProfileView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             Spacer()
+            // The daily brief, again: the week's trophy, what ran short and today's focus.
+            Button { Haptics.tap(); DailyBriefGate.open() } label: {
+                AlgizMark().fill(Color.white)
+                    .frame(width: 15, height: 19)
+                    .frame(width: 48, height: 48)
+                    .vitalisGlass(Circle(), interactive: true)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Daily brief")
+            .accessibilityHint("Opens your week's trophy and today's focus")
             Button { route = .settings } label: {
                 Image(systemName: "gearshape").font(.ui(size: 18, weight: .medium)).foregroundColor(.white)
                     .frame(width: 48, height: 48)

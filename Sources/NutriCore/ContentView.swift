@@ -52,10 +52,16 @@ struct ContentView: View {
     @State private var visited: Set<AppTab> = []
     /// A screen is pushed on Home's or Profile's stack (Settings, Goals): page swiping steps aside for its back-swipe.
     @State private var showsPushedScreen = false
-    /// The daily brief is over the app (it opens each launch in the demo; see `DailyBriefGate`).
+    /// The daily brief is over the app: on the first launch of the day, or opened from Profile (see `DailyBriefGate`).
     @State private var briefUp = DailyBriefGate.claim()
+    @Environment(\.scenePhase) private var scenePhase
 
     init(initialTab: AppTab = .home) { _tab = State(initialValue: initialTab) }
+
+    private func openBrief() {
+        guard !briefUp else { return }
+        withAnimation(.easeInOut(duration: 0.4)) { briefUp = true }
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -102,8 +108,14 @@ struct ContentView: View {
 
             if briefUp {
                 DailyBrief { briefUp = false }
+                    .transition(.opacity)
                     .zIndex(100)
             }
+        }
+        // Opened again from Profile, or the first time the app comes to the front on a new day.
+        .onReceive(NotificationCenter.default.publisher(for: DailyBriefGate.openRequest)) { _ in openBrief() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, !briefUp, DailyBriefGate.claimDay() { openBrief() }
         }
         .onPreferenceChange(HidesTabBarKey.self) { hidden in
             withAnimation(Motion.small) { childHidesTabBar = hidden }

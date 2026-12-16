@@ -8,6 +8,7 @@ struct SettingsView: View {
     private static let showsSocial = false
     @AppStorage("isHapticsEnabled") private var isHapticsEnabled = true
     @AppStorage(BrandSound.enabledKey) private var isSoundEnabled = false
+    @AppStorage(DailyBriefGate.enabledKey) private var isBriefEnabled = true
     @State private var eveningReminder = Reminders.isOn(.eveningLog)
     @State private var morningReminder = Reminders.isOn(.morningSun)
     @State private var reminderDenied = false
@@ -149,6 +150,9 @@ struct SettingsView: View {
 
                     // ── Meals, Home and language ────────────
                     SettingsSection(title: "Home & meals") {
+                        SettingsToggleRow(icon: "trophy", title: "Daily brief",
+                                          subtitle: "Your week, on the first open of each day", isOn: $isBriefEnabled)
+                        SettingsDivider()
                         SettingsRow(icon: "arrow.triangle.2.circlepath", title: "Recurring meals",
                                     subtitle: recurringSubtitle, showsChevron: true) {
                             showRecurring = true

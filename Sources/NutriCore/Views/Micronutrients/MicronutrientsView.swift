@@ -89,22 +89,14 @@ private struct DataScreen: View {
     @State private var wheelFrame: CGRect = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Its own header rather than the other tabs' plain title: the ᛉ beside today's date and season over
-    /// "Nutrients" in the cards' display face.
+    /// Its own header rather than the other tabs' plain title: the ᛉ beside "Nutrients" in the cards' display face.
     private var header: some View {
-        let date = Date.now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-        let season = Season(date: .now, latitude: nil).name
-        return HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             AlgizMark().fill(Color.ncPrimary)
                 .frame(width: 22, height: 28)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(date) · \(season)")
-                    .font(.mono(11, .semibold)).tracking(0.88).textCase(.uppercase)
-                    .foregroundColor(Mono.label)
-                Text("Nutrients").font(.display(30)).foregroundColor(Mono.text)
-                    .accessibilityAddTraits(.isHeader)
-            }
+            Text("Nutrients").font(.display(30)).foregroundColor(Mono.text)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
@@ -149,7 +141,8 @@ private struct DataScreen: View {
                     if let current {
                         Group {
                             if current.kind == .guide {
-                                Text("What each nutrient does · tap to read")
+                                // No line under the guide card; a blank one keeps the page from jumping.
+                                Text(" ")
                             } else if current.isSeasonal {
                                 Text("\(current.seasonalEaten) of \(current.seasonal.count) in season · last \(SeasonalGuide.window) days")
                                     .contentTransition(.numericText())
@@ -160,8 +153,8 @@ private struct DataScreen: View {
                         }
                         .font(.mono(12, .semibold)).tracking(0.9).textCase(.uppercase)
                         .foregroundColor(Mono.label)
-                        .accessibilityLabel(current.kind == .guide ? "Guide: what each nutrient does in the body"
-                            : current.isSeasonal
+                        .accessibilityHidden(current.kind == .guide)
+                        .accessibilityLabel(current.isSeasonal
                             ? "Seasonal: \(current.seasonalEaten) of \(current.seasonal.count) in-season foods eaten in the last \(SeasonalGuide.window) days"
                             : "\(current.kind.title): \(current.met) met, \(current.onTrack) on track, \(current.low) low")
                     }

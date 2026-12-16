@@ -186,6 +186,7 @@ final class CoreLogicTests: XCTestCase {
 
     func testBriefFactsAreDifferentOnEachPageAndVary() {
         XCTAssertEqual(Set(HealthFacts.all).count, HealthFacts.all.count, "a fact is listed twice")
+        for fact in HealthFacts.all { XCTAssertLessThanOrEqual(fact.count, 56, "too long for one line: \(fact)") }
         for _ in 0..<50 {
             let facts = HealthFacts.draw(3)
             XCTAssertEqual(facts.count, 3)

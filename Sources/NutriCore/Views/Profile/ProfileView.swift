@@ -198,10 +198,8 @@ struct ProfileView: View {
             .padding(10)
             .vitalisGlass(RoundedRectangle(cornerRadius: 38, style: .continuous), holder: true)
         }
-        // No moving light on these tiles: they stay calm and static while the cluster tilts.
+        // No moving light on these tiles, and no tilt: the cluster stays still and centred.
         .environment(\.vitalisUnlit, true)
-        // Turns in 3D with the phone, like the Vitalis card (gentler, being bigger).
-        .tiltsWithPhone(roll: 9, pitch: 7)
     }
 
     /// A small tile's face: an icon over its name, centred, so no tile is ever blank.

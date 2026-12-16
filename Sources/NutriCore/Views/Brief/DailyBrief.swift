@@ -469,13 +469,16 @@ private struct BriefTextPager: View {
                 .lineSpacing(3)
                 .lineLimit(4).minimumScaleFactor(0.85)
             if let fact {
-                // A small fact right under the text: quiet enough not to compete, big enough to read.
-                Text(fact)
-                    .font(.ui(size: 12)).foregroundColor(.white.opacity(0.4))
-                    .lineSpacing(2)
-                    .lineLimit(3)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4)
+                // A small labelled fact right under the text: quiet enough not to compete, big enough to read.
+                VStack(spacing: 4) {
+                    Text("Fun fact")
+                        .font(.mono(10, .semibold)).tracking(1.8).textCase(.uppercase)
+                        .foregroundColor(.white.opacity(0.42))
+                    Text(fact)
+                        .font(.ui(size: 12)).foregroundColor(.white.opacity(0.48))
+                        .lineLimit(2).minimumScaleFactor(0.9)
+                }
+                .padding(.top, 6)
             }
         }
         .multilineTextAlignment(.center)

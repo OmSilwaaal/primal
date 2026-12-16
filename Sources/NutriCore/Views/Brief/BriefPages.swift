@@ -17,15 +17,18 @@ struct BriefModel {
     /// The one trophy: the week's eating-well score, in tiers.
     let tier: AwardTier
     let pages: [Page]
+    /// One small fact per page, under its text: a different one on each page, drawn fresh each time the brief opens.
+    let facts: [String]
 
     static func make(meals: [MealEntry], goals: NutrientGoals, profile: UserProfile?, now: Date = .now) -> BriefModel {
         let week = WeekReview.lastSevenDays(meals: meals, goals: goals, now: now)
         let tier = week.awards.first { $0.id == "week" }?.tier ?? .none
-        return BriefModel(week: week, tier: tier, pages: [
+        let pages = [
             scorePage(week, tier: tier),
             shortPage(week, meals: meals),
             todayPage(week, meals: meals, profile: profile),
-        ])
+        ]
+        return BriefModel(week: week, tier: tier, pages: pages, facts: HealthFacts.draw(pages.count))
     }
 
     // MARK: 1. The score and what's going well
@@ -190,5 +193,50 @@ extension AwardTier {
         case .gold: (Color(hex: "#FFE29A"), Color(hex: "#B8862B"))
         case .diamond: (Color(hex: "#E9FBFF"), Color(hex: "#6FC3E6"))
         }
+    }
+}
+
+
+// MARK: - Fun facts
+
+/// Short, well-established facts about what eating well does for you, one under each page's text. Kept to claims
+/// backed by major reviews or health bodies (WHO, NIH, The Lancet), worded so they don't overstate.
+enum HealthFacts {
+    static let all: [String] = [
+        "Switching to a healthier diet in your 20s could add around a decade of life, one large study estimated.",
+        "People eating 25–29 g of fibre a day had 15–30% lower rates of heart disease and early death than those eating the least.",
+        "A handful of nuts most days is linked to lower rates of heart disease.",
+        "Eating more fruit and vegetables is linked to lower risk of heart disease and stroke.",
+        "Oily fish like salmon and sardines are among the richest sources of omega-3 fats, which support heart health.",
+        "Vitamin D helps your body absorb calcium, which keeps bones strong.",
+        "Vitamin C eaten with beans or greens helps your body absorb their iron.",
+        "Your body can't store much vitamin C, so it needs a steady supply from food.",
+        "Potassium from potatoes, beans and bananas helps offset salt's effect on blood pressure.",
+        "Magnesium takes part in more than 300 reactions in your body, from energy to muscle function.",
+        "About a fifth of the water you take in each day comes from food.",
+        "Your brain uses about 20% of your body's energy at rest.",
+        "Protein keeps you fuller than the same calories of carbs or fat.",
+        "Vitamin B12 comes almost only from animal foods, so plant-based eaters need a fortified source.",
+        "Zinc helps your immune system work and wounds heal.",
+        "Calcium also lets your muscles contract and your nerves send signals.",
+        "Folate helps your body make DNA and new cells.",
+        "Vitamin A keeps your eyes able to see in dim light.",
+        "Vitamin K helps your blood clot, and leafy greens are one of its best sources.",
+        "Whole grains keep the bran and germ, where most of the fibre, B vitamins and minerals are.",
+        "In a large trial, a Mediterranean diet with olive oil or nuts cut heart attacks, strokes and heart deaths by about 30%.",
+        "Short sleep raises ghrelin, the hormone that makes you hungry.",
+        "In a Stanford study, fermented foods like yogurt and kefir increased the variety of gut bacteria.",
+        "Fibre feeds gut bacteria that make short-chain fatty acids, which help keep your gut lining healthy.",
+        "Iodine helps your thyroid make the hormones that set your metabolism.",
+        "Muscle soaks up sugar from your blood, so keeping it strong helps steady blood sugar.",
+        "Beans and lentils give you protein and fibre in the same bite.",
+        "Iron carries oxygen in your blood. Running low is the most common nutrient shortfall worldwide.",
+        "Swapping sugary drinks for water is linked to lower risk of type 2 diabetes.",
+        "Eating a range of colours of fruit and vegetables gives you a wider mix of vitamins and plant compounds.",
+    ]
+
+    /// `count` different facts, in random order.
+    static func draw(_ count: Int) -> [String] {
+        Array(all.shuffled().prefix(count))
     }
 }

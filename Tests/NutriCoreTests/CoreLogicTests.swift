@@ -183,4 +183,15 @@ final class CoreLogicTests: XCTestCase {
         let steak = MealEntry(); steak.servingSize = 100; steak.protein = 21; steak.totalFat = 8
         XCTAssertEqual(FoodWater.grams(in: steak), 70, accuracy: 0.001)   // 100 − 29 solids − 1 ash
     }
+
+    func testBriefFactsAreDifferentOnEachPageAndVary() {
+        XCTAssertEqual(Set(HealthFacts.all).count, HealthFacts.all.count, "a fact is listed twice")
+        for _ in 0..<50 {
+            let facts = HealthFacts.draw(3)
+            XCTAssertEqual(facts.count, 3)
+            XCTAssertEqual(Set(facts).count, 3, "the same fact on two pages")
+        }
+        let draws = Set((0..<20).map { _ in HealthFacts.draw(3) })
+        XCTAssertGreaterThan(draws.count, 1, "facts never change")
+    }
 }

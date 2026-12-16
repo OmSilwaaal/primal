@@ -134,8 +134,8 @@ struct DailyBrief: View {
                     graphic(height: layout.graphic, width: size.width)
                         .frame(height: layout.graphic)
                         .padding(.top, layout.top)
-                    BriefTextPager(pages: model?.pages ?? [], page: page, width: size.width, tier: tier)
-                        .frame(height: Placement.text, alignment: .top)
+                    BriefTextPager(pages: model?.pages ?? [], facts: model?.facts ?? [], page: page, width: size.width, tier: tier)
+                        .frame(height: Placement.text + Placement.fact, alignment: .top)
                         .padding(.top, Placement.gap)
                         .briefRise(shown, order: 1)
                     Spacer(minLength: 12)
@@ -175,6 +175,9 @@ struct DailyBrief: View {
     /// reference's proportions), on any height of phone.
     private struct Placement {
         static let text: CGFloat = 150
+        /// The small fact under the text. Left out of the centring, so it takes room from the space above the dots
+        /// rather than moving the graphic.
+        static let fact: CGFloat = 46
         static let gap: CGFloat = 30
         let graphic: CGFloat
         let top: CGFloat
@@ -431,6 +434,7 @@ private struct GraphicSwap: ViewModifier {
 /// The three pages' words side by side; only their offset changes while they're swiped.
 private struct BriefTextPager: View {
     let pages: [BriefModel.Page]
+    let facts: [String]
     let page: Int
     let width: CGFloat
     let tier: AwardTier
@@ -438,7 +442,7 @@ private struct BriefTextPager: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             ForEach(pages.indices, id: \.self) { i in
-                text(pages[i])
+                text(pages[i], fact: i < facts.count ? facts[i] : nil)
                     .frame(width: width)
                     .accessibilityHidden(i != page)
             }
@@ -447,7 +451,7 @@ private struct BriefTextPager: View {
         .modifier(PagerOffset(base: -CGFloat(page) * width))
     }
 
-    private func text(_ p: BriefModel.Page) -> some View {
+    private func text(_ p: BriefModel.Page, fact: String?) -> some View {
         VStack(spacing: 10) {
             if let eyebrow = p.eyebrow {
                 Text(eyebrow)
@@ -464,6 +468,15 @@ private struct BriefTextPager: View {
                 .font(.ui(size: 16)).foregroundColor(.white.opacity(0.62))
                 .lineSpacing(3)
                 .lineLimit(4).minimumScaleFactor(0.85)
+            if let fact {
+                // A small fact right under the text: quiet enough not to compete, big enough to read.
+                Text(fact)
+                    .font(.ui(size: 12)).foregroundColor(.white.opacity(0.4))
+                    .lineSpacing(2)
+                    .lineLimit(3)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+            }
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 34)

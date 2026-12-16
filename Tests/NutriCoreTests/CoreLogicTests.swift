@@ -237,5 +237,20 @@ final class CoreLogicTests: XCTestCase {
         XCTAssertTrue(AuthManager.friendly(err("User already registered")).contains("Log in"))
         XCTAssertTrue(AuthManager.friendly(URLError(.notConnectedToInternet)).contains("No connection"))
         XCTAssertEqual(AuthManager.friendly(err("something odd")), "Couldn't sign in. Try again.")
+        XCTAssertTrue(AuthManager.friendly(err("Email address \"a@b.co\" is invalid")).contains("valid email"))
+        XCTAssertTrue(AuthManager.friendly(err("Email address not authorized")).contains("can't be sent"))
+        XCTAssertTrue(AuthManager.friendly(err("New password should be different from the old password.")).contains("haven't used"))
+        XCTAssertTrue(AuthManager.friendly(err("Email link is invalid or has expired")).contains("expired"))
+    }
+
+    func testResetLinkSessionsAreRecognised() {
+        func token(_ claims: [String: Any]) -> String {
+            let body = try! JSONSerialization.data(withJSONObject: claims).base64EncodedString()
+                .replacingOccurrences(of: "=", with: "").replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            return "eyJhbGciOiJIUzI1NiJ9.\(body).sig"
+        }
+        XCTAssertTrue(AuthManager.isRecovery(accessToken: token(["amr": [["method": "recovery", "timestamp": 1]]])))
+        XCTAssertFalse(AuthManager.isRecovery(accessToken: token(["amr": [["method": "password", "timestamp": 1]]])))
+        XCTAssertFalse(AuthManager.isRecovery(accessToken: "not-a-token"))
     }
 }

@@ -70,6 +70,10 @@ struct OnboardingView: View {
                             Text(error).font(.ui(size: 13)).foregroundColor(.ncEmber)
                                 .multilineTextAlignment(.center)
                                 .padding(.top, 14)
+                        } else if let notice = authManager.authNotice {
+                            Text(notice).font(.ui(size: 13)).foregroundColor(.ncPrimary.opacity(0.85))
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 14)
                         }
 
                         footer
@@ -140,6 +144,10 @@ struct OnboardingView: View {
             #if DEBUG
             if debugEmail { email = "om@"; password = "123"; isSignUp = true; emailMode = true
                 authManager.authError = AuthManager.problem(email: email, password: password, signingUp: true) }
+            if ProcessInfo.processInfo.arguments.contains("-uiTestForgot") {
+                email = "you@example.com"; isSignUp = false; emailMode = true
+                authManager.authNotice = "If there's an account for you@example.com, a reset link is on its way. Open it on this iPhone."
+            }
             #endif
         }
         .accessibilityElement(children: .combine)
@@ -187,9 +195,19 @@ struct OnboardingView: View {
         .opacity(canSubmit ? 1 : 0.45)
         .disabled(!canSubmit)
 
+        if !isSignUp {
+            Button("Forgot password?") {
+                focus = nil
+                Task { await authManager.sendPasswordReset(email: email) }
+            }
+            .font(.ui(size: 14)).foregroundColor(.ncPrimary.opacity(0.85))
+            .frame(minHeight: 44)
+        }
+
         Button(AuthManager.googleSignInAvailable ? "Other ways to continue" : "Back") {
             focus = nil
             authManager.authError = nil
+            authManager.authNotice = nil
             emailMode = false
         }
         .font(.ui(size: 14)).foregroundColor(.ncPrimary.opacity(0.7))
@@ -220,6 +238,7 @@ struct OnboardingView: View {
 
     private func openEmail(signUp: Bool) {
         authManager.authError = nil
+        authManager.authNotice = nil
         isSignUp = signUp
         emailMode = true
         focus = .email

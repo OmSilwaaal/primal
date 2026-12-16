@@ -51,8 +51,9 @@ struct NutriCoreApp: App {
         RootView()
             .preferredColorScheme(.dark)
             .onOpenURL { url in
-                Task { try? await supabase.auth.session(from: url) }
+                Task { await AuthManager.shared.handle(url: url) }
             }
+            .modifier(PasswordResetPresenter())
     }
 }
 

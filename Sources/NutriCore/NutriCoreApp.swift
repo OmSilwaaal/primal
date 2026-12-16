@@ -119,6 +119,17 @@ struct RootView: View {
 
     @ViewBuilder
     private var content: some View {
+        #if DEBUG
+        // Screenshots: `-uiTestLogin` shows the sign-in screen whatever the account state (`-uiTestLoginEmail`
+        // opens its email form).
+        if ProcessInfo.processInfo.arguments.contains("-uiTestLogin") { OnboardingView() } else { realContent }
+        #else
+        realContent
+        #endif
+    }
+
+    @ViewBuilder
+    private var realContent: some View {
         if DEV_BYPASS_AUTH {
             ContentView()
         } else if (authManager.isAuthenticated || authManager.isGuest) && !legalAccepted {

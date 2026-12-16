@@ -220,4 +220,22 @@ final class CoreLogicTests: XCTestCase {
         XCTAssertEqual(weeks[0].logged_days, 1)
         XCTAssertTrue((0...100).contains(weeks[0].score))
     }
+
+    @MainActor
+    func testSignInChecksWhatWasTypedBeforeSending() {
+        XCTAssertNotNil(AuthManager.problem(email: "om", password: "secret12", signingUp: false))
+        XCTAssertNotNil(AuthManager.problem(email: "om@mail", password: "secret12", signingUp: false))
+        XCTAssertNil(AuthManager.problem(email: " om@mail.com ", password: "secret12", signingUp: true))
+        XCTAssertNotNil(AuthManager.problem(email: "om@mail.com", password: "123", signingUp: true))
+        XCTAssertNil(AuthManager.problem(email: "om@mail.com", password: "123", signingUp: false)) // old passwords still log in
+    }
+
+    @MainActor
+    func testSignInErrorsReadPlainly() {
+        func err(_ text: String) -> Error { NSError(domain: "Auth", code: 400, userInfo: [NSLocalizedDescriptionKey: text]) }
+        XCTAssertTrue(AuthManager.friendly(err("Invalid login credentials")).contains("don't match"))
+        XCTAssertTrue(AuthManager.friendly(err("User already registered")).contains("Log in"))
+        XCTAssertTrue(AuthManager.friendly(URLError(.notConnectedToInternet)).contains("No connection"))
+        XCTAssertEqual(AuthManager.friendly(err("something odd")), "Couldn't sign in. Try again.")
+    }
 }

@@ -14,6 +14,9 @@ struct OnboardingView: View {
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.system.rawValue
 
     private enum Field { case email, password }
+    #if DEBUG
+    private let debugEmail = ProcessInfo.processInfo.arguments.contains("-uiTestLoginEmail")
+    #endif
     private var canSubmit: Bool { !email.isEmpty && !password.isEmpty && !authManager.isLoading }
 
     var body: some View {
@@ -116,7 +119,7 @@ struct OnboardingView: View {
             RuneReveal(width: 40, height: 52)
                 .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
                 .padding(.bottom, 6)
-            Text("VITALIS")
+            Text("AVALON")
                 .font(.ui(size: 44, weight: .regular))
                 .tracking(19)
                 .padding(.leading, 19) // optically recentre the trailing tracking
@@ -132,7 +135,13 @@ struct OnboardingView: View {
         // The words follow the rune as it finishes drawing.
         .opacity(wordmarkShown ? 1 : 0)
         .animation(Motion.page.delay(0.55), value: wordmarkShown)
-        .onAppear { wordmarkShown = true }
+        .onAppear {
+            wordmarkShown = true
+            #if DEBUG
+            if debugEmail { email = "om@"; password = "123"; isSignUp = true; emailMode = true
+                authManager.authError = AuthManager.problem(email: email, password: password, signingUp: true) }
+            #endif
+        }
         .accessibilityElement(children: .combine)
     }
 
@@ -149,12 +158,14 @@ struct OnboardingView: View {
         .buttonStyle(CapsuleAuthButtonStyle(filled: true))
         #endif
 
-        Button { Task { await authManager.signInWithGoogle() } } label: {
-            AuthButtonLabel(title: "Continue with Google") {
-                GoogleGMark(color: .ncPrimary).frame(width: 18, height: 18)
+        if AuthManager.googleSignInAvailable {
+            Button { Task { await authManager.signInWithGoogle() } } label: {
+                AuthButtonLabel(title: "Continue with Google") {
+                    GoogleGMark(color: .ncPrimary).frame(width: 18, height: 18)
+                }
             }
+            .buttonStyle(CapsuleAuthButtonStyle(filled: false))
         }
-        .buttonStyle(CapsuleAuthButtonStyle(filled: false))
 
         Button { openEmail(signUp: true) } label: {
             AuthButtonLabel(title: "Continue with Email") {
@@ -176,7 +187,7 @@ struct OnboardingView: View {
         .opacity(canSubmit ? 1 : 0.45)
         .disabled(!canSubmit)
 
-        Button("Other ways to continue") {
+        Button(AuthManager.googleSignInAvailable ? "Other ways to continue" : "Back") {
             focus = nil
             authManager.authError = nil
             emailMode = false

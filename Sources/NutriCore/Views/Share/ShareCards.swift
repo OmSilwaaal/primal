@@ -20,7 +20,7 @@ struct ShareCard<Content: View>: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 10) {
                     AlgizMark().fill(Color.ncPrimary).frame(width: 18, height: 23)
-                    Text("VITALIS").font(.ui(size: 15, weight: .regular)).tracking(6).foregroundColor(.ncPrimary)
+                    Text("AVALON").font(.ui(size: 15, weight: .regular)).tracking(6).foregroundColor(.ncPrimary)
                 }
             }
             .padding(28)

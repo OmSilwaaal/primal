@@ -87,8 +87,17 @@ struct SettingsView: View {
                             showSetup = true
                         }
                         SettingsDivider()
-                        SettingsRow(icon: "rectangle.portrait.and.arrow.right", title: "Sign out", subtitle: nil) {
-                            showSignOutConfirm = true
+                        if auth.isGuest {
+                            // A guest has no account to leave: this goes to the sign-in screen, keeping what's logged.
+                            SettingsRow(icon: "person.crop.circle.badge.plus", title: "Sign in",
+                                        subtitle: "Log in or create an account for friends and trophies",
+                                        showsChevron: true) {
+                                Task { await auth.signOut() }
+                            }
+                        } else {
+                            SettingsRow(icon: "rectangle.portrait.and.arrow.right", title: "Sign out", subtitle: nil) {
+                                showSignOutConfirm = true
+                            }
                         }
                     }
 

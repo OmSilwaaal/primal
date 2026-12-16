@@ -283,7 +283,7 @@ struct AppBackdrop: View {
 
 /// The name in a heavy wide face, laid out at a fixed size and allowed to run past the right edge.
 struct Wordmark: View {
-    var text = "VITALIS"
+    var text = "AVALON"
     var size: CGFloat = 56
     var body: some View {
         Color.clear

@@ -36,7 +36,47 @@ class AuthManager: ObservableObject {
         }
     }
     
+    /// Google sign-in. Off while the Google Cloud OAuth client behind it is missing (Google answers "deleted_client"):
+    /// turn back on once a new client's ID and secret are in Supabase › Authentication › Providers › Google.
+    static let googleSignInAvailable = false
+
+    /// The shortest password the server accepts (Supabase › Authentication › Policies).
+    static let minimumPasswordLength = 6
+
+    /// A problem with what was typed, before anything is sent; nil when it looks fine.
+    static func problem(email: String, password: String, signingUp: Bool) -> String? {
+        let e = email.trimmingCharacters(in: .whitespaces)
+        if e.range(of: #"^[^@\s]+@[^@\s]+\.[^@\s]+$"#, options: .regularExpression) == nil {
+            return "Enter a valid email address."
+        }
+        if signingUp && password.count < minimumPasswordLength {
+            return "Use at least \(minimumPasswordLength) characters for your password."
+        }
+        return nil
+    }
+
+    /// What went wrong, in plain words (the server's own wording is terse).
+    static func friendly(_ error: Error) -> String {
+        let text = "\(error.localizedDescription) \(error)".lowercased()
+        if text.contains("invalid login credentials") { return "That email and password don't match. Check them and try again." }
+        if text.contains("already registered") || text.contains("already been registered") {
+            return "There's already an account with that email. Tap Log in instead."
+        }
+        if text.contains("email not confirmed") { return "Confirm your email first: open the link we sent you." }
+        if text.contains("password should be") || text.contains("weak password") {
+            return "Choose a longer password (at least \(minimumPasswordLength) characters)."
+        }
+        if text.contains("rate limit") || text.contains("too many") { return "Too many tries. Wait a minute and try again." }
+        if text.contains("offline") || text.contains("network") || text.contains("could not connect")
+            || text.contains("timed out") || (error as NSError).domain == NSURLErrorDomain {
+            return "No connection. Check your internet and try again."
+        }
+        return "Couldn't sign in. Try again."
+    }
+
     func signUp(email: String, password: String) async {
+        let email = email.trimmingCharacters(in: .whitespaces).lowercased()
+        if let problem = Self.problem(email: email, password: password, signingUp: true) { authError = problem; return }
         isLoading = true
         authError = nil
         do {
@@ -46,20 +86,22 @@ class AuthManager: ObservableObject {
             // Supabase automatically signs in after sign up if email confirmation is disabled.
             // If it requires email confirmation, the session might remain nil until confirmed.
         } catch {
-            authError = error.localizedDescription
+            authError = Self.friendly(error)
             print("SignUp Error: \(error)")
         }
         isLoading = false
     }
     
     func signIn(email: String, password: String) async {
+        let email = email.trimmingCharacters(in: .whitespaces).lowercased()
+        if let problem = Self.problem(email: email, password: password, signingUp: false) { authError = problem; return }
         isLoading = true
         authError = nil
         do {
             let session = try await supabase.auth.signIn(email: email, password: password)
             print("Signed in user: \(session.user.id)")
         } catch {
-            authError = error.localizedDescription
+            authError = Self.friendly(error)
             print("SignIn Error: \(error)")
         }
         isLoading = false

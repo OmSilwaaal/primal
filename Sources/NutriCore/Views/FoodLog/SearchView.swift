@@ -12,7 +12,8 @@ struct SearchView: View {
     @StateObject private var usdaService = USDAService.shared
     @StateObject private var dictation = SpeechDictation()
     /// The most recent meals, for "Your foods": what you've logged comes first.
-    @Query private var history: [MealEntry]
+    /// Newest first, so finding your foods needn't sort the whole log on every redraw.
+    @Query(sort: \MealEntry.date, order: .reverse) private var history: [MealEntry]
     @State private var showAllBrands = false
 
     init(onClose: @escaping () -> Void = {}, startsListening: Bool = false) {

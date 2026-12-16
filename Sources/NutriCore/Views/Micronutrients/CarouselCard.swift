@@ -7,6 +7,8 @@ import SwiftUI
 struct CarouselCard: View {
     let summary: DataGroupSummary
     let size: CGSize
+    /// Off for the face drawn inside an opening card, which brings its own glass.
+    var chrome = true
     let onOpen: () -> Void
 
     private var kind: DataGroupKind { summary.kind }
@@ -71,13 +73,15 @@ struct CarouselCard: View {
             .padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 24)
             .frame(width: size.width, alignment: .topLeading)
             .frame(minHeight: size.height, alignment: .topLeading)
+            // Its own height (taller only if its list needs it), not whatever room the wheel offers: the wheel cuts
+            // the cards out of each other and an opened card grows from this frame, both at `size`.
+            .fixedSize(horizontal: false, vertical: true)
             // The group's drawing rising out of the bottom-right corner, as on Home's tiles (scaled to the card).
             .lineArt(kind.art, placement: LineArt.Placement(alignment: .bottomTrailing, size: size.width * 0.6,
                                                             offset: CGSize(width: size.width * 0.12, height: size.width * 0.2)),
                      radius: radius)
             // Clear glass: the wheel cuts each card out of the ones behind it, so nothing shows through but the photo.
-            .glass(.clear, in: shape)
-            .glassSheen(in: shape, strength: 0.6)
+            .modifier(CardGlass(on: chrome, shape: shape))
             .contentShape(shape)
         }
         .buttonStyle(PressScaleStyle(scale: 0.97))
@@ -96,6 +100,19 @@ struct CarouselCard: View {
         }
         let lows = summary.low
         return "\(kind.title), score \(summary.score), \(lows) low nutrient\(lows == 1 ? "" : "s")"
+    }
+}
+
+private struct CardGlass: ViewModifier {
+    let on: Bool
+    let shape: RoundedRectangle
+
+    func body(content: Content) -> some View {
+        if on {
+            content.glass(.clear, in: shape).glassSheen(in: shape, strength: 0.6)
+        } else {
+            content
+        }
     }
 }
 

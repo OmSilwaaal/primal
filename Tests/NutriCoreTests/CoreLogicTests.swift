@@ -1,7 +1,7 @@
 import XCTest
 @testable import NutriCore
 
-/// The maths every screen depends on: targets, how a food becomes a logged meal, scores, on-target days, streaks.
+/// The maths every screen depends on: targets, how a food becomes a logged meal, scores, on-target days.
 final class CoreLogicTests: XCTestCase {
 
     // MARK: Helpers
@@ -148,7 +148,7 @@ final class CoreLogicTests: XCTestCase {
         XCTAssertEqual(summaries.last?.score, 17)   // 1 of 6
     }
 
-    // MARK: Days, streaks, averages
+    // MARK: Days, averages
 
     func testDayGoalRange() {
         XCTAssertEqual(DayGoal(kcal: 0, goal: 2000), .none)
@@ -156,17 +156,6 @@ final class CoreLogicTests: XCTestCase {
         XCTAssertEqual(DayGoal(kcal: 2200, goal: 2000), .onTarget)   // 110%
         XCTAssertEqual(DayGoal(kcal: 1690, goal: 2000), .offTarget)
         XCTAssertEqual(DayGoal(kcal: 2210, goal: 2000), .offTarget)
-    }
-
-    func testStreakCountsBackFromYesterdayUntilTodayIsInRange() {
-        let goal = 2000.0
-        let meals = [meal(kcal: 2000, daysAgo: 1), meal(kcal: 1900, daysAgo: 2), meal(kcal: 500, daysAgo: 3)]
-        let streak = StreakSummary.make(meals: meals, goal: goal)
-        XCTAssertEqual(streak.days, 2)
-        XCTAssertEqual(streak.week.count, 7)
-        // Oldest first, ending today: 3 days ago off (500), 2 and 1 days ago on, today nothing yet.
-        XCTAssertEqual(Array(streak.week.suffix(4)), [false, true, true, false])
-        XCTAssertEqual(StreakSummary.make(meals: meals + [meal(kcal: 2000)], goal: goal).days, 3)
     }
 
     func testDailyAverageIgnoresEmptyDays() {

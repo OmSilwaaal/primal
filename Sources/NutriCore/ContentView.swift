@@ -44,14 +44,16 @@ struct ContentView: View {
     @State private var tab: AppTab
     /// Which way the last tab change went, so screens glide in from the side of the tab that was tapped.
     @State private var forward = true
-    @State private var showSearch = false
-    /// Search opened from Home's microphone starts listening.
-    @State private var searchByVoice = false
+    /// Food search, when open: typed, or from Home's microphone, listening straight away. One value, so the sheet
+    /// can't open with a stale "listening" (two separate flags set together reached the sheet as the old one).
+    @State private var search: SearchOpening?
     @State private var childHidesTabBar = false
     /// The kept-alive tabs opened so far.
     @State private var visited: Set<AppTab> = []
     /// A screen is pushed on Home's or Profile's stack (Settings, Goals): page swiping steps aside for its back-swipe.
     @State private var showsPushedScreen = false
+    /// The daily brief is over the app (it opens each launch in the demo; see `DailyBriefGate`).
+    @State private var briefUp = DailyBriefGate.claim()
 
     init(initialTab: AppTab = .home) { _tab = State(initialValue: initialTab) }
 
@@ -79,6 +81,8 @@ struct ContentView: View {
                 if tab == .scan { CameraView(onClose: { select(.home) }).transition(.opacity) }
             }
             .ignoresSafeArea(edges: .bottom)
+            // Hidden under the daily brief, fading in as it's swiped away.
+            .revealedByBrief(briefUp)
             // Swipe in from either edge to move to the next or previous page, like turning pages. Only the edges, so
             // it never fights the Data wheel, Home's date wheel or the map, which all swipe sideways themselves.
             .overlay {
@@ -89,19 +93,25 @@ struct ContentView: View {
 
             if !childHidesTabBar {
                 VitalisTabBar(selected: tab) { select($0) }
+                    .revealedByBrief(briefUp)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .zIndex(35)
             }
 
             ToastOverlay().zIndex(60)
+
+            if briefUp {
+                DailyBrief { briefUp = false }
+                    .zIndex(100)
+            }
         }
         .onPreferenceChange(HidesTabBarKey.self) { hidden in
             withAnimation(Motion.small) { childHidesTabBar = hidden }
         }
         .onPreferenceChange(ShowsPushedScreenKey.self) { showsPushedScreen = $0 }
         // A standard sheet: swipe down to dismiss, like any iOS search or compose screen.
-        .sheet(isPresented: $showSearch) {
-            SearchView(onClose: { showSearch = false }, startsListening: searchByVoice)
+        .sheet(item: $search) { opening in
+            SearchView(onClose: { search = nil }, startsListening: opening == .voice)
                 .presentationBackground(Color.ncBg)
         }
         .tint(Mono.text)
@@ -114,8 +124,8 @@ struct ContentView: View {
 
     @ViewBuilder private func page(_ t: AppTab) -> some View {
         switch t {
-        case .home: DashboardView(onSearch: { searchByVoice = false; showSearch = true },
-                                  onVoice: { searchByVoice = true; showSearch = true })
+        case .home: DashboardView(onSearch: { search = .typing },
+                                  onVoice: { search = .voice })
         case .data: MicronutrientsView()
         case .profile: ProfileView()
         default: EmptyView()
@@ -368,3 +378,8 @@ private struct GlassIsland: ViewModifier {
     }
 }
 
+/// How food search was opened.
+enum SearchOpening: String, Identifiable {
+    case typing, voice
+    var id: String { rawValue }
+}

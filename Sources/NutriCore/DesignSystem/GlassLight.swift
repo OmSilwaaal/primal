@@ -87,7 +87,7 @@ final class GlassLight {
     }
 
     // MARK: Surfaces
-
+    //surfaces, including everything else added in the DEC 15th updates. 
     func register(_ surface: SheenSurfaceView) {
         surfaces.add(surface)
         surface.redraw(light: self)

@@ -13,12 +13,17 @@ struct PlacesMapView: View {
 
     @State private var selectedItem: MKMapItem?
     /// Where the map was before flying into a place, to go back to on close.
-    @State private var frameBeforeZoom: MapCameraPosition?
-    /// How much of the bottom of the screen the place card covers, so the place (and its model) is framed in the
-    /// map that's still showing above it.
-    @State private var cardCover: CGFloat = 0
-    /// Counts camera frames, so the model over the map redraws at its place as the camera moves.
-    @State private var cameraMoves = 0
+    @State private var cameraBeforeZoom: MapCamera?
+    /// The camera where the map last came to rest.
+    @State private var restingCamera: MapCamera?
+    /// A flight to a camera: bumping `flights` plays it (see `flightKeyframes`).
+    @State private var flights = 0
+    @State private var flightTarget: MapCamera?
+    @State private var flightDuration = 2.0
+    /// 3D buildings: on while you're at a place (and on the way there and back), flat over the overview, where
+    /// they cost drawing time and show nothing.
+    @State private var threeD = false
+    @State private var flattenTask: Task<Void, Never>?
     @State private var searchError: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var hasAutoSearched = false
@@ -62,7 +67,6 @@ struct PlacesMapView: View {
 
     private var mapContent: some View {
         ZStack {
-            MapReader { proxy in
             Map(position: $position) {
                 UserAnnotation {
                     Circle().fill(Color.ncMoss).frame(width: 16, height: 16)
@@ -79,36 +83,45 @@ struct PlacesMapView: View {
                     .annotationTitles(.automatic)
                 }
             }
-            // Tilted with buildings in 3D while you're zoomed in on a place; flat and quiet otherwise.
-            .mapStyle(.standard(elevation: selectedItem == nil ? .flat : .realistic, emphasis: .muted,
-                                pointsOfInterest: .excludingAll))
+            // Buildings in 3D near a place. Switched on as a flight starts (still high up, so nothing pops) and off
+            // only once the flight back out has finished.
+            .mapStyle(.standard(elevation: threeD ? .realistic : .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
             .mapControls { }
-            .environment(\.colorScheme, .dark)
-            // The camera centres the place in what's left between the header and the place card, low enough that
-            // its model (which stands above it) clears the header.
-            .safeAreaPadding(.top, selectedItem == nil ? 0 : 250)
-            .safeAreaPadding(.bottom, selectedItem == nil ? 0 : cardCover)
-            // Every camera frame while it moves, so the model below stays on its place through the fly-in.
-            .onMapCameraChange(frequency: .continuous) { _ in cameraMoves &+= 1 }
-            // The turning model of the place, standing just above its pin. Drawn over the map (not inside the pin,
-            // which MapKit rebuilds whenever the map's insets change), at the pin's live position on screen.
-            .overlay {
-                // In screen points: the map's own "local" space starts below its inset top.
-                GeometryReader { geo in
-                    if let item = selectedItem, cameraMoves >= 0,
-                       let point = proxy.convert(item.placemark.coordinate, to: .global) {
-                        let origin = geo.frame(in: .global).origin
-                        WireframeBuilding(kind: selectedKind)
-                            .frame(width: 150, height: 150)
-                            .background(Circle().fill(Color.ncBg.opacity(0.5)).blur(radius: 22))
-                            .position(x: point.x - origin.x, y: point.y - origin.y - 98)
-                            .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .bottom)))
-                    }
+            .onMapCameraChange(frequency: .onEnd) { restingCamera = $0.camera }
+            // Flights in to a place and back out, zooming at an even pace all the way and easing in and out.
+            .mapCameraKeyframeAnimator(trigger: flights) { start in
+                let path = Self.flightPath(from: start, to: flightTarget ?? start)
+                let step = flightDuration / Double(Self.flightSteps)
+                KeyframeTrack(\MapCamera.distance) {
+                    CubicKeyframe(path[0].distance, duration: step); CubicKeyframe(path[1].distance, duration: step)
+                    CubicKeyframe(path[2].distance, duration: step); CubicKeyframe(path[3].distance, duration: step)
+                    CubicKeyframe(path[4].distance, duration: step); CubicKeyframe(path[5].distance, duration: step)
+                    CubicKeyframe(path[6].distance, duration: step); CubicKeyframe(path[7].distance, duration: step)
+                    CubicKeyframe(path[8].distance, duration: step); CubicKeyframe(path[9].distance, duration: step)
                 }
-                .allowsHitTesting(false)
+                KeyframeTrack(\MapCamera.centerCoordinate) {
+                    CubicKeyframe(path[0].centerCoordinate, duration: step); CubicKeyframe(path[1].centerCoordinate, duration: step)
+                    CubicKeyframe(path[2].centerCoordinate, duration: step); CubicKeyframe(path[3].centerCoordinate, duration: step)
+                    CubicKeyframe(path[4].centerCoordinate, duration: step); CubicKeyframe(path[5].centerCoordinate, duration: step)
+                    CubicKeyframe(path[6].centerCoordinate, duration: step); CubicKeyframe(path[7].centerCoordinate, duration: step)
+                    CubicKeyframe(path[8].centerCoordinate, duration: step); CubicKeyframe(path[9].centerCoordinate, duration: step)
+                }
+                KeyframeTrack(\MapCamera.pitch) {
+                    CubicKeyframe(path[0].pitch, duration: step); CubicKeyframe(path[1].pitch, duration: step)
+                    CubicKeyframe(path[2].pitch, duration: step); CubicKeyframe(path[3].pitch, duration: step)
+                    CubicKeyframe(path[4].pitch, duration: step); CubicKeyframe(path[5].pitch, duration: step)
+                    CubicKeyframe(path[6].pitch, duration: step); CubicKeyframe(path[7].pitch, duration: step)
+                    CubicKeyframe(path[8].pitch, duration: step); CubicKeyframe(path[9].pitch, duration: step)
+                }
+                KeyframeTrack(\MapCamera.heading) {
+                    CubicKeyframe(path[0].heading, duration: step); CubicKeyframe(path[1].heading, duration: step)
+                    CubicKeyframe(path[2].heading, duration: step); CubicKeyframe(path[3].heading, duration: step)
+                    CubicKeyframe(path[4].heading, duration: step); CubicKeyframe(path[5].heading, duration: step)
+                    CubicKeyframe(path[6].heading, duration: step); CubicKeyframe(path[7].heading, duration: step)
+                    CubicKeyframe(path[8].heading, duration: step); CubicKeyframe(path[9].heading, duration: step)
+                }
             }
-            .animation(Motion.page, value: selectedItem)
-            }
+            .environment(\.colorScheme, .dark)
             .ignoresSafeArea()
 
             VStack(spacing: 12) {
@@ -118,19 +131,14 @@ struct PlacesMapView: View {
                 if let item = selectedItem {
                     PlaceDetailCard(item: item, kind: selectedKind, distance: distance(to: item)) { deselect() }
                     .padding(.horizontal, 16)
-                    .background {
-                        GeometryReader { g in
-                            Color.clear
-                                .onAppear { cardCover = coverBelow(g.frame(in: .global).minY) }
-                                .onChange(of: g.frame(in: .global).minY) { _, top in cardCover = coverBelow(top) }
-                        }
-                    }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 FilterWheel(options: PlaceKind.allCases, selection: $selectedKind)
                     .padding(.bottom, 104) // clears the tab bar, including the edge chips' downward arc
                     .onChange(of: selectedKind) { _, _ in
                         selectedItem = nil
+                        cameraBeforeZoom = nil
+                        threeD = false
                         searchPlaces()
                     }
             }
@@ -140,29 +148,75 @@ struct PlacesMapView: View {
     /// Flies down to the place, tilting towards it, and opens its card.
     private func select(_ item: MKMapItem) {
         Haptics.selection()
-        if selectedItem == nil { frameBeforeZoom = position }
+        if selectedItem == nil { cameraBeforeZoom = restingCamera }
+        flattenTask?.cancel()
+        threeD = true
         withAnimation(Motion.small) { selectedItem = item }
-        // Pulled back far enough to see the place and its street, tilted so its buildings stand up.
-        withAnimation(Motion.glide(1.3)) {
-            position = .camera(MapCamera(centerCoordinate: item.placemark.coordinate, distance: 1400,
-                                         heading: 20, pitch: 50))
+        // Pulled back far enough to see the place and its street, tilted so its buildings stand up. The camera aims
+        // a little short of the place (towards you), so the place and its model stand in the open map above the
+        // card rather than behind it.
+        fly(to: MapCamera(centerCoordinate: Self.aimPoint(for: item.placemark.coordinate),
+                          distance: Self.flyDistance, heading: Self.flyHeading, pitch: 50), duration: 2.0)
+    }
+
+    private func fly(to camera: MapCamera, duration: Double) {
+        flightTarget = camera
+        flightDuration = duration
+        flights &+= 1
+    }
+
+    private static let flyDistance: CLLocationDistance = 1400
+    private static let flyHeading: CLLocationDirection = 20
+    /// How far short of the place the camera aims, as a share of its distance.
+    private static let aimShort = 0.125
+    private static let flightSteps = 10
+
+    /// The ground point the camera looks at: `aimShort` of its distance back from the place, towards the viewer.
+    private static func aimPoint(for place: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
+        let back = flyDistance * aimShort
+        let bearing = (flyHeading + 180) * .pi / 180
+        let metresPerDegree = 111_320.0
+        return CLLocationCoordinate2D(
+            latitude: place.latitude + back * cos(bearing) / metresPerDegree,
+            longitude: place.longitude + back * sin(bearing) / (metresPerDegree * cos(place.latitude * .pi / 180)))
+    }
+
+    /// The cameras a flight passes through, one per step, ending on `to`. Zoom moves evenly in scale (a straight
+    /// line in height zooms almost all at the end, which jumped), the whole flight eases in and out, and the camera
+    /// reaches the place a little before it finishes zooming so the place stays put while it settles.
+    static func flightPath(from a: MapCamera, to b: MapCamera) -> [MapCamera] {
+        func ease(_ t: Double) -> Double { let t = min(1, max(0, t)); return t * t * t * (t * (6 * t - 15) + 10) }
+        var heading = b.heading
+        while heading - a.heading > 180 { heading -= 360 }
+        while heading - a.heading < -180 { heading += 360 }
+        let logA = log(max(1, a.distance)), logB = log(max(1, b.distance))
+        return (1...flightSteps).map { i in
+            let t = Double(i) / Double(flightSteps)
+            let p = ease(t), q = ease(t / 0.8)
+            return MapCamera(
+                centerCoordinate: CLLocationCoordinate2D(
+                    latitude: a.centerCoordinate.latitude + (b.centerCoordinate.latitude - a.centerCoordinate.latitude) * q,
+                    longitude: a.centerCoordinate.longitude + (b.centerCoordinate.longitude - a.centerCoordinate.longitude) * q),
+                distance: exp(logA + (logB - logA) * p),
+                heading: a.heading + (heading - a.heading) * p,
+                pitch: a.pitch + (b.pitch - a.pitch) * p)
         }
     }
 
-    /// From the card's top edge (in screen points) to the bottom of the screen, plus a little air.
-    private func coverBelow(_ top: CGFloat) -> CGFloat {
-        let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.height ?? 874
-        return max(0, screen - top + 12)
-    }
-
-    /// Closes the card and eases back out to where you were.
+    /// Closes the card and glides back out to where you were.
     private func deselect() {
         withAnimation(Motion.small) { selectedItem = nil }
-        withAnimation(Motion.glide(1.0)) {
-            if let frameBeforeZoom { position = frameBeforeZoom }
-            else if let here = locationManager.location { frame(searchResults, around: here) }
+        if let cameraBeforeZoom {
+            fly(to: cameraBeforeZoom, duration: 1.7)
+        } else if let here = locationManager.location {
+            withAnimation(.easeInOut(duration: 1.2)) { frame(searchResults, around: here) }
         }
-        frameBeforeZoom = nil
+        cameraBeforeZoom = nil
+        flattenTask?.cancel()
+        flattenTask = Task {
+            try? await Task.sleep(for: .seconds(1.9))
+            if !Task.isCancelled, selectedItem == nil { threeD = false }
+        }
     }
 
     /// What the search is doing: no fix yet (it can't search without one), searching, or what it found.
@@ -453,7 +507,8 @@ struct PlaceLogo: View {
     }
 }
 
-/// The pin: the logo, centred on the place. Selected, it grows (the turning model above it is drawn over the map).
+/// The pin: the logo, centred on the place. Selected, it grows and a turning wireframe of the building rises above
+/// it. (Inside the pin, so it rides with the map exactly, frame for frame.)
 private struct PlacePin: View {
     let kind: PlaceKind
     let selected: Bool
@@ -468,6 +523,16 @@ private struct PlacePin: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .animation(Motion.page, value: selected)
+        .overlay(alignment: .bottom) {
+            if selected {
+                WireframeBuilding(kind: kind)
+                    .frame(width: 140, height: 140)
+                    .background(Circle().fill(Color.ncBg.opacity(0.5)).blur(radius: 20))
+                    .offset(y: -34)
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottom)))
+            }
+        }
+        .animation(.easeInOut(duration: 0.6), value: selected)
     }
 }

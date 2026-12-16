@@ -41,8 +41,14 @@ struct DashboardView: View {
     @State private var editing = false
     @State private var dragging: HomeSection?
     /// Where the dragged tile's centre is, and where in the tile it was picked up.
-    @State private var dragCentre: CGFloat = 0
-    @State private var grab: CGFloat?
+    /// Where the carried tile is. Kept out of the view's own state so following the finger redraws only that
+    /// tile, not the whole of Home, on every frame of a drag.
+    @State private var drag = HomeDrag()
+    /// The selected day's meals, worked out once per change rather than on every redraw.
+    @State private var memo = HomeDayMemo()
+    /// Taps are ignored until then: the touch that carried a tile also ends with a lift of the finger, which
+    /// mustn't count as a tap on whatever it was dropped over.
+    @State private var quietUntil = Date.distantPast
     /// True while a hold-and-drag is under way; resets on its own if the touch is cancelled.
     @State private var frames: [HomeSection: CGRect] = [:]
     @Environment(\.pageVisible) private var pageVisible
@@ -70,8 +76,12 @@ struct DashboardView: View {
         if isToday, profiles.first != nil, healthManager.todayActiveEnergy > 0 { g.calories += healthManager.todayActiveEnergy }
         return g
     }
-    private var dayMeals: [MealEntry] {
-        let cal = Calendar.current; return meals.filter { cal.isDate($0.date, inSameDayAs: selectedDay) }
+    private var dayMeals: [MealEntry] { memo.meals(on: selectedDay, from: meals) }
+    /// A day as a range of times: comparing dates is much cheaper than asking the calendar about each one.
+    static func dayRange(_ day: Date) -> Range<Date> {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: day)
+        return start..<(cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400))
     }
     /// Minutes outside: manual sessions or Apple Watch daylight, whichever is larger (they can overlap).
     private var daySunMinutes: Double {
@@ -83,7 +93,8 @@ struct DashboardView: View {
         hydrations.first(where: { Calendar.current.isDate($0.date, inSameDayAs: selectedDay) })
     }
     private var todaysMeals: [MealEntry] {
-        let cal = Calendar.current; return meals.filter { cal.isDateInToday($0.date) }
+        let range = Self.dayRange(.now)
+        return meals.filter { range.contains($0.date) }
     }
     private var todaysHydration: DailyHydration? {
         hydrations.first(where: { Calendar.current.isDateInToday($0.date) })
@@ -237,8 +248,8 @@ struct DashboardView: View {
             AskBar(action: gate { showAsk = true })
         case .dates:
             // Past days: scroll the drum back; the tiles below follow the day it lands on (view-only).
-            DateWheel(days: EatingCycle(meals: meals, calorieGoal: baseGoals.calories).history,
-                      selected: selectedDay, onSelect: { day in if !editing { select(day) } })
+            DateWheel(days: EatingCycle.history(meals: meals, calorieGoal: baseGoals.calories),
+                      selected: selectedDay, onSelect: { day in if tapsAllowed { select(day) } })
                 .padding(.horizontal, -Bento.margin)
                 // Back to today sits at the wheel's right end (where today is), so the title never squeezes.
                 .overlay(alignment: .trailing) {
@@ -273,8 +284,9 @@ struct DashboardView: View {
         case .waterSun:
             waterAndSun
         case .meals:
-            MealsTile(meals: dayMeals, readOnly: !isToday, onAdd: gate(onSearch), onEdit: { meal in if !editing { editingMeal = meal } },
+            MealsTile(meals: dayMeals, readOnly: !isToday, onAdd: gate(onSearch), onEdit: { meal in if tapsAllowed { editingMeal = meal } },
                       onEditHome: beginEditing) { meal in
+                guard tapsAllowed else { return }
                 Haptics.success()
                 let name = meal.foodName.components(separatedBy: ",").first ?? meal.foodName
                 withAnimation(Motion.page) { MealLogger.delete(meal, in: modelContext) }
@@ -315,7 +327,10 @@ struct DashboardView: View {
         Image(systemName: "plus")
             .font(.ui(size: 13, weight: .bold)).foregroundColor(Mono.text)
             .frame(width: 28, height: 28)
-            .glass(.clear, in: Circle(), interactive: true)
+            // A plain frosted circle rather than live glass: live glass inside a tile that's being carried can
+            // drop out on the phone, which hid the + while moving water and sun.
+            .background(Circle().fill(Color.white.opacity(0.16)))
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 0.75))
             .padding(10)
             .accessibilityHidden(true)
     }
@@ -332,10 +347,18 @@ struct DashboardView: View {
         return content(section)
             // While rearranging, a clear cover takes the touches, so the tile's own buttons and scrolling don't.
             .overlay { if editing { Color.clear.contentShape(Rectangle()) } }
+            // Lifted, a soft shadow under it: a blurred shape behind the tile, not a shadow of the tile itself.
+            // (Shadowing the tile flattened it into a picture every frame, which was slow and could make the
+            // glass inside it, like water and sun's + buttons, disappear.)
+            .background {
+                Bento.shape.fill(Color.black.opacity(lifted ? 0.45 : 0))
+                    .blur(radius: 20)
+                    .offset(y: 14)
+                    .allowsHitTesting(false)
+            }
             .scaleEffect(lifted ? 1.03 : 1)
-            .shadow(color: .black.opacity(lifted ? 0.45 : 0), radius: lifted ? 22 : 0, y: lifted ? 14 : 0)
             .animation(Motion.small, value: lifted)
-            .offset(y: lifted ? dragCentre - slotCentre(section) : 0)
+            .modifier(LiftOffset(drag: drag, lifted: lifted, slotCentre: slotCentre(section)))
             // The others glide into their new slots; the lifted one stays exactly under the finger.
             .animation(lifted ? nil : Motion.small, value: order)
             .zIndex(lifted ? 10 : 0)
@@ -381,35 +404,40 @@ struct DashboardView: View {
         } else {
             Haptics.tap()
         }
-        dragCentre = slotCentre(section)
-        grab = y - dragCentre
+        drag.centre = slotCentre(section)
+        drag.grab = y - drag.centre
         dragging = section
     }
 
     /// The lifted tile follows the finger, swapping slots as it passes its neighbours.
     private func carry(to y: CGFloat) {
         guard let section = dragging else { return }
-        dragCentre = y - (grab ?? 0)
+        drag.centre = y - (drag.grab ?? 0)
         snapIfNeeded(section)
     }
 
-    /// Settles the lifted tile into its slot. Also runs if the touch is cancelled (the gesture resets).
+    /// Settles the lifted tile into its slot and finishes rearranging: letting go is the end of the move, so Home
+    /// is back to normal straight away (no Done to tap). Also runs if the touch is cancelled.
     private func drop() {
         guard dragging != nil else { return }
         Haptics.selection()
-        withAnimation(Motion.page) { dragging = nil }
-        grab = nil
         storedLayout = HomeLayout.encode(order)
+        quietUntil = .now + 0.4
+        withAnimation(Motion.page) {
+            dragging = nil
+            editing = false
+        }
+        drag.grab = nil
     }
 
     /// Swaps the lifted tile with a neighbour once its centre passes the neighbour's centre. Not animated here:
     /// each tile animates its own move (see `arranged`), except the lifted one.
     private func snapIfNeeded(_ section: HomeSection) {
         guard let i = order.firstIndex(of: section) else { return }
-        if i + 1 < order.count, dragCentre > slotCentre(order[i + 1]) {
+        if i + 1 < order.count, drag.centre > slotCentre(order[i + 1]) {
             Haptics.selection()
             order.swapAt(i, i + 1)
-        } else if i > 0, dragCentre < slotCentre(order[i - 1]) {
+        } else if i > 0, drag.centre < slotCentre(order[i - 1]) {
             Haptics.selection()
             order.swapAt(i, i - 1)
         }
@@ -418,8 +446,11 @@ struct DashboardView: View {
     /// A tile's action, unless the touch that's ending was a hold that started rearranging (on the Home Screen,
     /// holding an app never opens it).
     private func gate(_ action: @escaping () -> Void) -> () -> Void {
-        { if !editing { action() } }
+        { if tapsAllowed { action() } }
     }
+
+    /// Not while rearranging, nor for the lift of the finger that just dropped a tile.
+    private var tapsAllowed: Bool { !editing && Date.now >= quietUntil }
 
     /// VoiceOver's way to rearrange: one slot at a time.
     private func move(_ section: HomeSection, by step: Int) {
@@ -518,12 +549,32 @@ struct EatingCycle {
             return (d, mark(d))
         }
 
-        let f = DateFormatter(); f.dateFormat = "EEE"
+        let f = Self.weekdayFormatter
         history = (0..<Self.historyDays).reversed().map { back in
             let d = cal.date(byAdding: .day, value: -back, to: today)!
             return Day(id: d, mark: mark(d), weekday: f.string(from: d).uppercased(), number: cal.component(.day, from: d))
         }
     }
+
+    private static let weekdayFormatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "EEE"; return f }()
+
+    /// The date wheel's days, worked out once and kept until a meal, the goal or the day changes (Home redraws
+    /// often, and this walks every meal logged).
+    @MainActor static func history(meals: [MealEntry], calorieGoal: Double, now: Date = .now) -> [Day] {
+        MealLogVersion.start()
+        var hasher = Hasher()
+        hasher.combine(meals.count)
+        hasher.combine(MealLogVersion.value)
+        hasher.combine(calorieGoal)
+        hasher.combine(Calendar.current.startOfDay(for: now))
+        hasher.combine(Locale.current.identifier)
+        let key = hasher.finalize()
+        if let cached = historyCache, cached.key == key { return cached.days }
+        let days = EatingCycle(meals: meals, calorieGoal: calorieGoal, now: now).history
+        historyCache = (key, days)
+        return days
+    }
+    @MainActor private static var historyCache: (key: Int, days: [Day])?
 }
 
 extension EatingCycle.Mark {

@@ -1,10 +1,12 @@
 import SwiftUI
+import SwiftData
 
 // MARK: - Home layout
 
 /// Home's tiles, in the order they show. Touch and hold any tile to rearrange them, as on the iPhone's Home Screen:
 /// the tile lifts and follows your finger, and the others glide from slot to slot out of its way (a tile can only go
-/// into a slot, and what's inside a tile never moves). The header with the date stays on top. Settings → Home layout puts the original order back.
+/// into a slot, and what's inside a tile never moves). Letting go places it and ends rearranging. The header with the
+/// date stays on top. Settings → Home layout puts the original order back.
 enum HomeSection: String, CaseIterable, Identifiable {
     case ask, dates, calories, addFood, waterSun, meals
 
@@ -236,5 +238,63 @@ struct HomeHoldRecognizer: UIViewRepresentable {
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             true
         }
+    }
+}
+
+// MARK: - Carrying a tile
+
+/// Where the carried tile's centre is, in the tiles' stack, and where on it the finger took hold. Observable on its
+/// own, so moving it redraws only the carried tile (see `LiftOffset`).
+@Observable final class HomeDrag {
+    var centre: CGFloat = 0
+    var grab: CGFloat?
+}
+
+/// Puts the carried tile under the finger. Only a lifted tile reads the position, so only it follows each move.
+struct LiftOffset: ViewModifier {
+    let drag: HomeDrag
+    let lifted: Bool
+    let slotCentre: CGFloat
+
+    func body(content: Content) -> some View {
+        content.offset(y: lifted ? drag.centre - slotCentre : 0)
+    }
+}
+
+// MARK: - Caches
+
+/// Goes up each time meals are saved, so a cache can tell it's stale without re-reading every meal. (Adding or
+/// removing a meal also changes the count; edits go through `MealLogger`, which saves straight away.)
+@MainActor enum MealLogVersion {
+    private(set) static var value = 0
+    private static var observer: NSObjectProtocol?
+
+    /// Starts listening (once; called from the app's start and before any cache is read).
+    static func start() {
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { value &+= 1 }
+        }
+    }
+
+    /// Marks the log changed (for tests, and for changes that skip a save).
+    static func bump() { value &+= 1 }
+}
+
+/// The selected day's meals, kept until the day, the number of meals or a save changes. Home redraws often (a
+/// toast, the weather, a tile animating), and finding the day's meals meant reading every meal logged.
+@MainActor final class HomeDayMemo {
+    private var key: (day: Date, count: Int, version: Int)?
+    private var cached: [MealEntry] = []
+
+    func meals(on day: Date, from all: [MealEntry]) -> [MealEntry] {
+        MealLogVersion.start()
+        let range = DashboardView.dayRange(day)
+        if let key, key.day == range.lowerBound, key.count == all.count, key.version == MealLogVersion.value {
+            return cached
+        }
+        cached = all.filter { range.contains($0.date) }
+        key = (range.lowerBound, all.count, MealLogVersion.value)
+        return cached
     }
 }

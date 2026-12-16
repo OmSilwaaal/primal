@@ -263,47 +263,6 @@ extension NutrientInfo: Hashable {
     public func hash(into h: inout Hasher) { h.combine(id) }
 }
 
-/// The daily streak: days in a row with intake in range of the calorie goal (85–110%), and the last seven days.
-struct StreakSummary {
-    let days: Int
-    /// Oldest first, ending today.
-    let week: [Bool]
-
-    static func make(meals: [MealEntry], goal: Double) -> StreakSummary {
-        let cal = Calendar.current
-        var byDay: [Date: Double] = [:]
-        for m in meals { byDay[cal.startOfDay(for: m.date), default: 0] += m.calories }
-        let today = cal.startOfDay(for: .now)
-        func inRange(_ d: Date) -> Bool { DayGoal(kcal: byDay[d] ?? 0, goal: goal) == .onTarget }
-        let week = (0..<7).reversed().compactMap { cal.date(byAdding: .day, value: -$0, to: today) }.map(inRange)
-        // Count back from today, or from yesterday while today isn't in range yet.
-        var day = inRange(today) ? today : (cal.date(byAdding: .day, value: -1, to: today) ?? today)
-        var n = 0
-        while inRange(day), n < 365 {
-            n += 1
-            guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
-            day = prev
-        }
-        return StreakSummary(days: n, week: week)
-    }
-}
-
-extension View {
-    /// The card a sheet zooms out of (iOS 18+).
-    @ViewBuilder func zoomSource(id: some Hashable, in ns: Namespace.ID) -> some View {
-        if #available(iOS 18.0, *) { matchedTransitionSource(id: id, in: ns) } else { self }
-    }
-
-    /// Zooms a sheet out of its source card (iOS 18+, not under Reduce Motion); a standard sheet otherwise.
-    @ViewBuilder func zoomsFrom(id: some Hashable, in ns: Namespace.ID) -> some View {
-        if #available(iOS 18.0, *), !UIAccessibility.isReduceMotionEnabled {
-            navigationTransition(.zoom(sourceID: id, in: ns))
-        } else {
-            self
-        }
-    }
-}
-
 #if DEBUG
 /// An in-memory store with a profile and a week of meals, for previews.
 @MainActor
@@ -380,6 +339,5 @@ enum DataPreview {
                                      seasonal: foods.enumerated().map { SeasonalPick(food: $1, eaten: $0 < 2) })
     }
 
-    static let streak = StreakSummary(days: 5, week: [false, false, true, true, true, true, true])
 }
 #endif

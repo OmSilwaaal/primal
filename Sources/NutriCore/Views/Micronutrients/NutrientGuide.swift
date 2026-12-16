@@ -258,8 +258,7 @@ struct NutrientGuideSheet: View {
             }
             .pickerStyle(.segmented)
 
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 10) {
+                VStack(spacing: 10) {
                     ForEach(items.filter { $0.group == group && NutrientGuide.facts(for: $0.id) != nil }) { n in
                         row(n)
                     }
@@ -269,8 +268,6 @@ struct NutrientGuideSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 6)
                 }
-                .padding(.bottom, 30)
-            }
         }
     }
 
@@ -315,7 +312,7 @@ struct NutrientGuideSheet: View {
             if open, let facts {
                 details(n, facts)
                     .padding(.horizontal, 16).padding(.bottom, 16)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.dropDown)
             }
         }
         .background { shape.fill(Color.white.opacity(0.05)) }

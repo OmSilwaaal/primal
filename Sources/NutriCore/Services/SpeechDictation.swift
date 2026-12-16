@@ -37,6 +37,7 @@ final class SpeechDictation: ObservableObject {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
             try session.setActive(true, options: .notifyOthersOnDeactivation)
+            guard session.isInputAvailable else { throw DictationError.noMicrophone }
 
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
@@ -65,7 +66,9 @@ final class SpeechDictation: ObservableObject {
                         self.transcript = result.bestTranscription.formattedString
                         self.restartSilenceTimer()
                         if result.isFinal { self.stop() }
-                    } else if error != nil {
+                    } else if let error {
+                        // Said why, rather than the mic just going quiet.
+                        if self.transcript.isEmpty { self.errorMessage = Self.message(for: error) }
                         self.stop()
                     }
                 }
@@ -102,8 +105,9 @@ final class SpeechDictation: ObservableObject {
         let wait: Duration = first ? .seconds(4) : .milliseconds(1600)
         silenceTask = Task { [weak self] in
             try? await Task.sleep(for: wait)
-            guard !Task.isCancelled else { return }
-            self?.stop()
+            guard !Task.isCancelled, let self else { return }
+            if self.transcript.isEmpty { self.errorMessage = String(localized: "Didn't catch that. Tap the mic and try again.") }
+            self.stop()
         }
         if first {
             Task { [weak self] in
@@ -114,6 +118,20 @@ final class SpeechDictation: ObservableObject {
     }
 
     private enum DictationError: Error { case noMicrophone }
+
+    /// What to tell someone when recognition fails before any words came through.
+    private static func message(for error: Error) -> String {
+        let e = error as NSError
+        // kAFAssistantErrorDomain: 1110 no speech heard; 1101 / 1700 dictation turned off or not set up.
+        if e.domain == "kAFAssistantErrorDomain" {
+            switch e.code {
+            case 1110: return String(localized: "Didn't catch that. Tap the mic and try again.")
+            case 1101, 1700: return String(localized: "Turn on Dictation in Settings › General › Keyboard to talk to Avalon.")
+            default: break
+            }
+        }
+        return String(localized: "Speech recognition isn't available right now.")
+    }
 
     private static func authorize() async -> Bool {
         let speech = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in

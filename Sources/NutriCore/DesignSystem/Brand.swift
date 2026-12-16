@@ -60,6 +60,20 @@ struct BrandEmptyState: View {
 /// in exactly that state, turns the rune slowly upright as the AVALON wordmark fades in beneath it, holds a beat,
 /// then lifts both away as the ink dissolves into the app. Every step eases in and out (about 2 s in all), once per
 /// launch. With Reduce Motion it's a short cross-fade with no turn or scaling.
+/// What the launch animation is doing, for the daily brief that waits under it.
+@MainActor @Observable final class LaunchCue {
+    static let shared = LaunchCue()
+    /// The launch animation has begun (it's on screen).
+    var started = false
+    /// It has begun to dissolve: what's under it can start.
+    var leaving = false
+    /// The daily brief is waiting under it with the same ᛉ and wordmark in the same place: the launch animation hands
+    /// them over (the ink clears around them, then they're swapped for their copies) instead of lifting them away.
+    var briefWaiting = false
+    /// It has gone completely.
+    var finished = false
+}
+
 struct LaunchHandoff: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var upright = false
@@ -79,16 +93,16 @@ struct LaunchHandoff: View {
                     .frame(width: 48, height: 62)
                     // Upside down = half a turn about the horizontal axis (the rune is left-right symmetric).
                     .rotation3DEffect(.degrees(upright || reduceMotion ? 0 : 180), axis: (x: 1, y: 0, z: 0), perspective: 0.45)
-                    .scaleEffect(leaving && !reduceMotion ? 1.35 : 1)
-                    .blur(radius: leaving && !reduceMotion ? 5 : 0)
-                    .opacity(leaving ? 0 : 1)
+                    .scaleEffect(leaving && !reduceMotion && !handsOver ? 1.35 : 1)
+                    .blur(radius: leaving && !reduceMotion && !handsOver ? 5 : 0)
+                    .opacity(leaving && !handsOver ? 0 : 1)
                 // The name, under the rune (which stays exactly where the launch screen put it).
                 Text(verbatim: "AVALON")
                     .font(.display(17)).tracking(7)
                     .foregroundColor(Color.ncPrimary)
-                    .opacity(named && !leaving ? 0.92 : 0)
+                    .opacity(named && (!leaving || handsOver) ? 0.92 : 0)
                     .offset(y: 62 + (named ? 0 : 8))
-                    .blur(radius: leaving && !reduceMotion ? 4 : 0)
+                    .blur(radius: leaving && !reduceMotion && !handsOver ? 4 : 0)
                     .accessibilityHidden(true)
             }
             .allowsHitTesting(!leaving)
@@ -97,7 +111,12 @@ struct LaunchHandoff: View {
         }
     }
 
+    /// The brief is underneath with the same rune and name: they stay put while the ink clears.
+    private var handsOver: Bool { LaunchCue.shared.briefWaiting }
+
     private func play() async {
+        LaunchCue.shared.started = true
+        defer { LaunchCue.shared.leaving = true; LaunchCue.shared.finished = true }
         if reduceMotion {
             withAnimation(Motion.small) { named = true }
             try? await Task.sleep(for: .milliseconds(450))
@@ -112,12 +131,17 @@ struct LaunchHandoff: View {
             withAnimation(.easeInOut(duration: 0.6)) { named = true }
             try? await Task.sleep(for: .milliseconds(900))
             Haptics.tap()
-            // Lifts away and the ink dissolves into the app, gently.
-            withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.6)) { leaving = true }
-            try? await Task.sleep(for: .milliseconds(620))
+            // Lifts away and the ink dissolves into the app, gently. With the brief waiting, the brief starts as the
+            // ink clears and the rune and name are simply handed over.
+            let handing = handsOver
+            if handing { LaunchCue.shared.leaving = true }
+            withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: handing ? 0.45 : 0.6)) { leaving = true }
+            try? await Task.sleep(for: .milliseconds(handing ? 470 : 620))
         }
         Self.played = true
+        // Gone in one frame: with the brief waiting, its identical rune and name are right underneath.
         gone = true
+        LaunchCue.shared.finished = true
     }
 }
 

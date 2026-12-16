@@ -4,44 +4,90 @@ import QuartzCore
 
 /// The Data tab: a looping wheel of group cards (Macros, Vitamins, Minerals, Guide, Seasonal) on the app's shared photo
 /// backdrop. One card faces you with its neighbours turned away on either side; swiping past the last card carries
-/// straight on to the first. Under it, the centred group's counts, then the daily streak. Tapping the centred card
-/// zooms it into its detail sheet. Everything comes from today's meals, the profile's targets and the repo's scoring.
+/// straight on to the first. Under it, the centred group's counts. Tapping the centred card grows it to fill the screen
+/// with the group in full. Everything comes from today's meals, the profile's targets and the repo's scoring.
 struct MicronutrientsView: View {
     @Query private var meals: [MealEntry]
     @Query private var profiles: [UserProfile]
     @State private var centred: DataGroupKind? = .macros
     @State private var open: DataGroupSummary?
-    @Namespace private var zoom
+    /// The cards' numbers, kept until a meal or a goal changes: the body runs again each time the wheel settles on
+    /// another card, and working them out walks two months of meals.
+    @State private var memo = DataMemo()
 
     init() {
-        // Enough history for the streak.
-        let start = Calendar.current.date(byAdding: .day, value: -60, to: Calendar.current.startOfDay(for: .now)) ?? .now
+        // Enough history for the seasonal card.
+        let start = Calendar.current.date(byAdding: .day, value: -(SeasonalGuide.window + 1), to: Calendar.current.startOfDay(for: .now)) ?? .now
         _meals = Query(filter: #Predicate<MealEntry> { $0.date >= start })
     }
 
     private var goals: NutrientGoals { profiles.first.map(NutrientGoals.from) ?? .default }
 
     var body: some View {
-        let today = meals.filter { Calendar.current.isDateInToday($0.date) }
-        let season = SeasonalGuide.currentSeason
-        let summaries = DataGroupSummary.make(from: buildNutrientList(from: today, goals: goals),
-                                              season: season.name,
-                                              seasonal: SeasonalGuide.picks(for: season, meals: meals))
-        let streak = StreakSummary.make(meals: meals, goal: goals.calories)
-        DataScreen(summaries: summaries, streak: streak, meals: today, centred: $centred, open: $open, zoom: zoom)
+        let values = memo.values(meals: meals, goals: goals)
+        DataScreen(summaries: values.summaries, meals: values.today, week: values.week, history: meals,
+                   age: profiles.first?.age ?? 30, centred: $centred, open: $open)
             .hidesTabBar(open != nil)
+    }
+}
+
+/// The Data tab's numbers for a set of meals, worked out once and kept until a save, the number of meals or the
+/// day changes.
+@MainActor final class DataMemo {
+    struct Values {
+        let today: [MealEntry]
+        let summaries: [DataGroupSummary]
+        /// The seven full days before today, nutrient by nutrient (the open cards' 7-day view).
+        let week: WeekReview
+    }
+    private var key: (count: Int, version: Int, day: Date, calories: Double)?
+    private var cached: Values?
+
+    func values(meals: [MealEntry], goals: NutrientGoals) -> Values {
+        MealLogVersion.start()
+        let day = Calendar.current.startOfDay(for: .now)
+        if let key, let cached, key.count == meals.count, key.version == MealLogVersion.value, key.day == day,
+           key.calories == goals.calories {
+            return cached
+        }
+        let range = DashboardView.dayRange(day)
+        let today = meals.filter { range.contains($0.date) }
+        let season = SeasonalGuide.currentSeason
+        let values = Values(today: today,
+                            summaries: DataGroupSummary.make(from: buildNutrientList(from: today, goals: goals),
+                                                             season: season.name,
+                                                             seasonal: SeasonalGuide.picks(for: season, meals: meals)),
+                            week: WeekReview.lastSevenDays(meals: meals, goals: goals))
+        key = (meals.count, MealLogVersion.value, day, goals.calories)
+        cached = values
+        return values
     }
 }
 
 /// The screen itself, from values, so previews can show it with the design's numbers.
 private struct DataScreen: View {
     let summaries: [DataGroupSummary]
-    let streak: StreakSummary
     /// Today's meals, for each nutrient's breakdown by food in the detail sheet.
     var meals: [MealEntry] = []
+    /// The last seven full days, and the longer log (foods the person already eats that are rich in a nutrient).
+    var week: WeekReview? = nil
+    var history: [MealEntry] = []
+    var age = 30
     @Binding var centred: DataGroupKind?
+    /// The open card (hides the tab bar). Set as it starts to grow, cleared as it starts to shrink back.
     @Binding var open: DataGroupSummary?
-    let zoom: Namespace.ID
+
+    /// The card on screen over the wheel, open or on its way: kept until it has shrunk back into its place.
+    @State private var shown: DataGroupSummary?
+    /// 0 = the card in the wheel, 1 = filling the screen.
+    @State private var progress: CGFloat = 0
+    /// How far the open card's list is pulled down past its top (read only by the card's frame, frame by frame).
+    @State private var pull = CardPull()
+    /// How far the list was pulled when it was let go to close: the close carries on from there.
+    @State private var releasedPull: CGFloat = 0
+    /// The wheel's frame on screen, so the card grows from (and returns to) exactly where it sits.
+    @State private var wheelFrame: CGRect = .zero
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Its own header rather than the other tabs' plain title: the ᛉ beside today's date and season over
     /// "Nutrients" in the cards' display face.
@@ -66,19 +112,39 @@ private struct DataScreen: View {
 
     private var current: DataGroupSummary? { summaries.first { $0.kind == centred } ?? summaries.first }
 
+    /// The cards fill the screen between the header and the tab bar: nearly the full width, and as tall as fits.
+    static func cardSize(in size: CGSize) -> CGSize {
+        let width = min(400, size.width * 0.88)
+        // Header (~60), the spacing around the wheel and its 40 pt of room, the line under it, and the tab bar.
+        let room = size.height - 60 - 18 * 2 - 40 - 18 - 112
+        return CGSize(width: width, height: min(width * 1.7, max(width * 1.35, room)))
+    }
+
     var body: some View {
         GeometryReader { geo in
-            // Nearly the full width: 335 × 452 on a 390 pt screen, with just the neighbours' edges either side.
-            let cardWidth = min(380, geo.size.width * 0.86)
-            let card = CGSize(width: cardWidth, height: cardWidth * 1.35)
+            let card = Self.cardSize(in: geo.size)
+            ZStack {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 18) {
                     header
                         .padding(.horizontal, Bento.margin)
                         .padding(.top, 8)
 
-                    DataWheel(summaries: summaries, card: card, centred: $centred, zoom: zoom) { open = $0 }
+                    DataWheel(summaries: summaries, card: card, centred: $centred, hidden: shown?.kind) { expand($0) }
                         .frame(width: geo.size.width, height: card.height + 40)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wheelFrame = $0 }
+                        #if DEBUG
+                        // Screenshots: `-uiTestOpenCard vitamins` opens that card once the wheel is laid out.
+                        .task {
+                            let args = ProcessInfo.processInfo.arguments
+                            guard let i = args.firstIndex(of: "-uiTestOpenCard"), i + 1 < args.count,
+                                  let kind = DataGroupKind(rawValue: args[i + 1]),
+                                  let summary = summaries.first(where: { $0.kind == kind }) else { return }
+                            centred = kind
+                            try? await Task.sleep(for: .milliseconds(900))
+                            expand(summary)
+                        }
+                        #endif
 
                     if let current {
                         Group {
@@ -99,18 +165,226 @@ private struct DataScreen: View {
                             ? "Seasonal: \(current.seasonalEaten) of \(current.seasonal.count) in-season foods eaten in the last \(SeasonalGuide.window) days"
                             : "\(current.kind.title): \(current.met) met, \(current.onTrack) on track, \(current.low) low")
                     }
-
-                    StreakCard(streak: streak)
-                        .padding(.horizontal, Bento.margin)
-                        .padding(.top, 6)
                 }
-                .padding(.bottom, 130)   // clear of the tab bar
+                .padding(.bottom, 110)   // clear of the tab bar
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            // Beside the page's scroll view, not over it, so the open card's own list gets every drag.
+                if let shown {
+                    // The whole screen, status bar and home indicator included, in global coordinates.
+                    let g = geo.frame(in: .global), i = geo.safeAreaInsets
+                    let screen = CGRect(x: g.minX - i.leading, y: g.minY - i.top,
+                                        width: g.width + i.leading + i.trailing, height: g.height + i.top + i.bottom)
+                    OpenCard(summary: shown, meals: meals, week: week, history: history, age: age, card: card, wheelFrame: wheelFrame, screen: screen,
+                             insets: i, progress: progress, pull: pull, releasedPull: releasedPull, close: collapse)
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
             }
         }
-        .sheet(item: $open) { summary in
-            GroupDetailSheet(summary: summary, meals: meals)
-                .zoomsFrom(id: summary.kind, in: zoom)
+    }
+
+    /// The centred card grows out of the wheel into the full screen.
+    private func expand(_ summary: DataGroupSummary) {
+        guard shown == nil else { return }
+        pull.amount = 0
+        pull.closing = false
+        releasedPull = 0
+        if reduceMotion {
+            progress = 1
+            withAnimation(.easeInOut(duration: 0.25)) { shown = summary; open = summary }
+            return
         }
+        progress = 0
+        shown = summary
+        open = summary
+        // Next frame, once it's on screen at the card's exact size: then it grows.
+        DispatchQueue.main.async {
+            withAnimation(OpenCard.motion) { progress = 1 }
+        }
+    }
+
+    /// Shrinks back into its place in the wheel, which shows again once it has landed.
+    private func collapse() {
+        guard shown != nil, open != nil else { return }
+        open = nil
+        // Closing moves the list, which resets its scroll and so the pull: from here the pull is held as it was at
+        // release and eases out with the close.
+        releasedPull = pull.amount
+        pull.closing = true
+        if reduceMotion {
+            withAnimation(.easeInOut(duration: 0.25)) { shown = nil }
+            return
+        }
+        withAnimation(OpenCard.motion) {
+            progress = 0
+        } completion: {
+            if progress == 0 { shown = nil }
+        }
+    }
+}
+
+/// How far the open card's list is pulled down past its top. Its own object, so the scroll's every frame redraws only
+/// the card's frame, not the screen.
+@MainActor @Observable final class CardPull {
+    var amount: CGFloat = 0
+    /// Closing: the scroll's pull no longer counts.
+    @ObservationIgnored var closing = false
+}
+
+/// A card opened: the same glass shape, grown from its place in the wheel to fill the screen, the card's face fading
+/// into the group in full. Pulling the list down past its top shrinks it under the finger; let go past a little way
+/// and it closes, shrinking back into the wheel. Drawn as transforms of two fixed layouts (the face at card size, the
+/// detail at screen size) inside one clipped shape, so nothing is laid out again while it moves.
+private struct OpenCard: View {
+    let summary: DataGroupSummary
+    let meals: [MealEntry]
+    let week: WeekReview?
+    let history: [MealEntry]
+    let age: Int
+    let card: CGSize
+    let wheelFrame: CGRect
+    /// The screen, in global coordinates: the card grows to fill all of it.
+    let screen: CGRect
+    let insets: EdgeInsets
+    let progress: CGFloat
+    let pull: CardPull
+    let releasedPull: CGFloat
+    let close: () -> Void
+
+    /// Smooth in and out, settling without a bounce.
+    static let motion = Animation.spring(duration: 0.5, bounce: 0.08)
+
+    var body: some View {
+        GeometryReader { geo in
+            let origin = geo.frame(in: .global).origin
+            let from = CGRect(x: wheelFrame.midX - card.width / 2 - origin.x, y: wheelFrame.midY - card.height / 2 - origin.y,
+                              width: card.width, height: card.height)
+            let full = screen.offsetBy(dx: -origin.x, dy: -origin.y)
+            ZStack(alignment: .topLeading) {
+                CarouselCard(summary: summary, size: card, chrome: false) {}
+                    .frame(width: card.width, height: card.height, alignment: .topLeading)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .modifier(OpenCardLayer(progress: progress, from: from, to: full, width: card.width, fadesIn: false))
+                GroupDetailSheet(summary: summary, meals: meals, week: week, history: history, age: age,
+                                 insets: insets, onClose: close,
+                                 onPull: { if !pull.closing, abs(pull.amount - $0) > 0.25 { pull.amount = $0 } },
+                                 onRelease: { if pull.amount > 56 { close() } }, shrinksWhenPulled: true)
+                    // It keeps clear of the status bar itself (`insets`): the system's safe area would shift as the
+                    // card moves and shrinks, and move the list with it.
+                    .ignoresSafeArea()
+                    .frame(width: full.width, height: full.height, alignment: .topLeading)
+                    .modifier(OpenCardLayer(progress: progress, from: from, to: full, width: full.width, fadesIn: true,
+                                            releasedPull: releasedPull))
+            }
+            .modifier(OpenCardFrame(progress: progress, from: from, to: full, radius: 58 * card.width / 270, pull: pull,
+                                    releasedPull: releasedPull))
+            .background {
+                // The page behind dims as the card comes forward.
+                Color.black.opacity(0.35 * progress)
+                    .frame(width: full.width, height: full.height)
+                    .position(x: full.midX, y: full.midY)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { close() }
+    }
+}
+
+/// `t` eased from 0 at `a` to 1 at `b`.
+private func ramp(_ t: CGFloat, _ a: CGFloat, _ b: CGFloat) -> CGFloat {
+    let x = min(1, max(0, (t - a) / (b - a)))
+    return x * x * (3 - 2 * x)
+}
+
+private func lerp(_ a: CGRect, _ b: CGRect, _ t: CGFloat) -> CGRect {
+    CGRect(x: a.minX + (b.minX - a.minX) * t, y: a.minY + (b.minY - a.minY) * t,
+           width: a.width + (b.width - a.width) * t, height: a.height + (b.height - a.height) * t)
+}
+
+/// One of the open card's two layouts, scaled to the card's width at this point of the opening, and faded: the face
+/// out over the first half, the detail in over the second.
+private struct OpenCardLayer: ViewModifier, Animatable {
+    var progress: CGFloat
+    let from: CGRect
+    let to: CGRect
+    let width: CGFloat
+    let fadesIn: Bool
+    /// The pull when let go to close (detail only): as the list was then, pulled down and shrunk, easing out as it
+    /// closes. The list draws its pull itself until then.
+    var releasedPull: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let rect = lerp(from, to, progress)
+        let opacity = fadesIn ? ramp(progress, 0.3, 0.85) : 1 - ramp(progress, 0, 0.5)
+        let held = releasedPull * progress
+        content
+            .offset(y: held)
+            .scaleEffect(openCardShrink(held))
+            .scaleEffect(rect.width / width, anchor: .topLeading)
+            .opacity(opacity)
+            .allowsHitTesting(fadesIn && progress > 0.98)
+    }
+}
+
+/// The open card's glass shape: from the card's frame and corners to the screen's. While the list is pulled down the
+/// glass and its outline shrink under it (`PullShrink`), and the list shrinks itself to match (`GroupDetailSheet`):
+/// nothing around the list may change while it's being pulled, or SwiftUI resets its scroll and the pull goes nowhere.
+private struct OpenCardFrame: ViewModifier, Animatable {
+    var progress: CGFloat
+    let from: CGRect
+    let to: CGRect
+    let radius: CGFloat
+    let pull: CardPull
+    var releasedPull: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let rect = lerp(from, to, progress)
+        let corner = radius + (56 - radius) * progress
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        // Closing after a pull: the shrink at release, easing out with the close (the live pull no longer counts).
+        let held: CGFloat? = releasedPull > 0 ? openCardShrink(releasedPull * progress) : nil
+        content
+            .frame(width: rect.width, height: rect.height, alignment: .topLeading)
+            .mask { PullShrink(pull: pull, held: held) { shape } }
+            .background {
+                PullShrink(pull: pull, held: held) {
+                    // The card's own clear glass, frosting over as it opens so the list reads against any backdrop.
+                    shape.fill(Mono.sheetInk.opacity(0.3 * progress))
+                        .background(.thinMaterial.opacity(progress), in: shape)
+                        .environment(\.colorScheme, .dark)
+                        .glass(.clear, in: shape)
+                        .glassSheen(in: shape, strength: 0.6 * Double(1 - progress))
+                }
+            }
+            .position(x: rect.midX, y: rect.midY)
+    }
+}
+
+/// How much the open card shrinks for a pull: down to four fifths of its size over 160 pt.
+func openCardShrink(_ pulled: CGFloat) -> CGFloat { 1 - 0.2 * min(1, max(0, pulled) / 160) }
+
+/// Shrinks its content about its centre with the open card's pull. Only this redraws as the pull changes.
+private struct PullShrink<Content: View>: View {
+    let pull: CardPull
+    /// Set while closing after a pull: this scale instead of the live pull.
+    var held: CGFloat? = nil
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content().scaleEffect(held ?? openCardShrink(pull.amount))
     }
 }
 
@@ -123,7 +397,8 @@ struct DataWheel: View {
     let summaries: [DataGroupSummary]
     let card: CGSize
     @Binding var centred: DataGroupKind?
-    let zoom: Namespace.ID
+    /// The open card's kind: its place in the wheel stays empty while it's open, so it seems to have lifted out.
+    var hidden: DataGroupKind? = nil
     let onOpen: (DataGroupSummary) -> Void
 
     @State private var physics = WheelPhysics()
@@ -139,7 +414,7 @@ struct DataWheel: View {
     var body: some View {
         WheelStage(position: position, count: count, card: card, still: reduceMotion) { i in
             CarouselCard(summary: summaries[i], size: card) { tapped(i) }
-                .zoomSource(id: summaries[i].kind, in: zoom)
+                .opacity(summaries[i].kind == hidden ? 0 : 1)
         }
         .contentShape(Rectangle())
         .simultaneousGesture(drag)
@@ -403,9 +678,8 @@ private struct WheelStage<Card: View>: View, Animatable {
 private struct DataScreenPreview: View {
     @State private var centred: DataGroupKind? = .macros
     @State private var open: DataGroupSummary?
-    @Namespace private var zoom
     var body: some View {
-        DataScreen(summaries: DataPreview.summaries, streak: DataPreview.streak, centred: $centred, open: $open, zoom: zoom)
+        DataScreen(summaries: DataPreview.summaries, centred: $centred, open: $open)
     }
 }
 

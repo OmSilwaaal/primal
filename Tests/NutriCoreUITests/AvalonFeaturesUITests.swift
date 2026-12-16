@@ -37,35 +37,37 @@ final class AvalonFeaturesUITests: XCTestCase {
         shot(app, "home")
 
         // One motion, as a finger would: hold the Add food bar, then drag it slowly up past the dates and Ask.
-        // Holding starts rearranging (Done appears) without opening search, and the tile lands in Ask's slot.
+        // It lands in Ask's slot, and letting go ends rearranging: no Done left to tap, nothing opened.
         let from = addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
         let to = ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
         from.press(forDuration: 0.6, thenDragTo: to, withVelocity: XCUIGestureVelocity(220), thenHoldForDuration: 0.3)
         let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 3), "holding a tile didn't start rearranging")
+        XCTAssertTrue(done.waitForNonExistence(timeout: 2), "rearranging didn't end when the tile was let go")
+        XCTAssertFalse(app.staticTexts["Hold and drag a tile to move it"].exists)
         XCTAssertFalse(app.textFields.firstMatch.waitForExistence(timeout: 1), "the hold also opened search")
-        XCTAssertTrue(app.staticTexts["Hold and drag a tile to move it"].exists)
         shot(app, "home-dragged")
         XCTAssertLessThan(addFood.frame.minY, ask.frame.minY, "the tile didn't move up a slot")
         // It settled exactly into the top slot (no offset left over), with the gap above Ask.
         XCTAssertEqual(ask.frame.minY - addFood.frame.maxY, 12, accuracy: 3, "the tile didn't settle into its slot")
 
-        // While rearranging, a second drag moves it back down, and a tap on a tile opens nothing.
-        let from2 = addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-        let to2 = ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.9))
-        from2.press(forDuration: 0.5, thenDragTo: to2, withVelocity: XCUIGestureVelocity(160), thenHoldForDuration: 0.3)
-        sleep(1)
+        // Home is back to normal: a tap on a tile works again (Ask opens), and closes.
+        ask.tap()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 3), "a tap after rearranging didn't open Ask")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 3))
+
+        // A second hold-and-drag moves it back down, and again ends on letting go; a third puts it back up.
+        addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.9)),
+                   withVelocity: XCUIGestureVelocity(160), thenHoldForDuration: 0.3)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 2))
         XCTAssertGreaterThan(addFood.frame.minY, ask.frame.minY, "the second drag didn't move it back")
-        ask.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertFalse(app.buttons["Close"].firstMatch.waitForExistence(timeout: 1), "a tap opened Ask while rearranging")
-        // And up again, for the rest of the test.
-        let from3 = addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-        from3.press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)),
-                    withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.2)
-        sleep(1)
+        addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)),
+                   withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.2)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 2))
         XCTAssertLessThan(addFood.frame.minY, ask.frame.minY)
-        done.tap()
-        XCTAssertTrue(done.waitForNonExistence(timeout: 3))
 
         // It stays where it was put.
         app.terminate()
@@ -137,8 +139,7 @@ final class AvalonFeaturesUITests: XCTestCase {
             .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95)),
                    withVelocity: XCUIGestureVelocity(120), thenHoldForDuration: 0.5)
         sleep(1)
-        app.buttons["Done"].firstMatch.tap()
-        sleep(1)
+        XCTAssertFalse(app.buttons["Done"].firstMatch.exists)
     }
 
     /// Scrolling Home works wherever the swipe starts: on the ring, the bars, the dates, the water and sun, the
@@ -181,36 +182,127 @@ final class AvalonFeaturesUITests: XCTestCase {
         }
         XCTAssertEqual(failures, [], failures.joined(separator: "\n"))
 
-        // Scrolled down, a hold still lifts the tile under the finger (Add food), and rearranging begins.
+        // Scrolled down, a hold still lifts the tile under the finger: Add food carried up over the ring lands
+        // above it, and letting go ends rearranging.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
             .press(forDuration: 0.02, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)),
                    withVelocity: XCUIGestureVelocity(300), thenHoldForDuration: 0.3)
         sleep(1)
         XCTAssertLessThan(y(), top - 30, "the page didn't scroll down")
         let addFood = app.buttons["Add food"].firstMatch
-        addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.8)
+        addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: calories.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)),
+                   withVelocity: XCUIGestureVelocity(250), thenHoldForDuration: 0.3)
         let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 3), "holding a tile on a scrolled page didn't start rearranging")
+        XCTAssertTrue(done.waitForNonExistence(timeout: 2), "rearranging didn't end on letting go")
         XCTAssertFalse(app.textFields.firstMatch.exists, "the hold opened search")
+        XCTAssertLessThan(addFood.frame.minY, calories.frame.minY, "the tile wasn't carried on a scrolled page")
 
-        // While rearranging, a swipe still scrolls the page.
+        // Outside rearranging, holding a meal opens its own menu, with Edit Home in it (and doesn't lift the tile).
+        window.swipeUp(velocity: .fast)
+        sleep(1)
+        let meal = element(app, labelBeginsWith: "Ribeye")
+        XCTAssertTrue(meal.waitForExistence(timeout: 3), "no sample meal")
+        meal.press(forDuration: 1.0)
+        let editHome = app.buttons["Edit Home"].firstMatch
+        XCTAssertTrue(editHome.waitForExistence(timeout: 3), "a meal's hold menu didn't open")
+        XCTAssertFalse(done.exists, "holding a meal started rearranging instead of its menu")
+
+        // Edit Home starts rearranging, which stays until Done. Meanwhile a swipe still scrolls the page.
+        editHome.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 3), "Edit Home didn't start rearranging")
         let before = y()
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             .press(forDuration: 0.02, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
                    withVelocity: XCUIGestureVelocity(800), thenHoldForDuration: 0)
         sleep(1)
         XCTAssertGreaterThan(y(), before + 20, "the page didn't scroll while rearranging")
+        XCTAssertTrue(done.exists, "a scroll ended rearranging")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 3))
+    }
 
-        // Outside rearranging, holding a meal still opens its own menu, with Edit Home in it.
-        window.swipeUp(velocity: .fast)
+    /// Recording helper: carries the water and sun tile up over the ring, slowly, and lets go.
+    func testZZDragWaterAndSunForRecording() throws {
+        guard ProcessInfo.processInfo.environment["AVALON_RECORDING"] == "1" else { throw XCTSkip("recording helper") }
+        let app = launch(["-homeLayout", ""])
+        let calories = app.otherElements["Calories"].firstMatch
+        XCTAssertTrue(calories.waitForExistence(timeout: 10))
+        sleep(2)
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            .press(forDuration: 0.02, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                   withVelocity: XCUIGestureVelocity(300), thenHoldForDuration: 0.3)
         sleep(1)
-        let meal = element(app, labelBeginsWith: "Ribeye")
-        if meal.waitForExistence(timeout: 3) {
-            meal.press(forDuration: 1.0)
-            XCTAssertTrue(app.buttons["Edit Home"].waitForExistence(timeout: 3), "a meal's hold menu didn't open")
-            XCTAssertFalse(done.exists, "holding a meal started rearranging instead of its menu")
+        let water = element(app, labelBeginsWith: "Water")
+        XCTAssertTrue(water.waitForExistence(timeout: 3))
+        shot(app, "water-sun-before")
+        water.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            .press(forDuration: 0.6, thenDragTo: calories.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)),
+                   withVelocity: XCUIGestureVelocity(90), thenHoldForDuration: 1.0)
+        sleep(3)
+        shot(app, "water-sun-dropped")
+    }
+
+    /// Profiling helper: walks the app as a person would (Home scrolling and rearranging, every tab, a place on
+    /// the map, typing a search) so a profiler can watch where the time goes.
+    func testZZExerciseForProfiling() throws {
+        guard ProcessInfo.processInfo.environment["AVALON_RECORDING"] == "1" else { throw XCTSkip("profiling helper") }
+        // Each phase's start, so the app's hitch log (-hitchLog) can be lined up with what was happening.
+        func phase(_ name: String) { print(String(format: "PHASE %@ %.3f", name, Date().timeIntervalSince1970)) }
+        let app = launch(["-homeLayout", "", "-hitchLog"])
+        let window = app.windows.firstMatch
+        XCTAssertTrue(app.buttons["Add food"].firstMatch.waitForExistence(timeout: 10))
+        sleep(3)
+        phase("home-scroll")
+        for _ in 0..<3 {
+            window.swipeUp(velocity: .default); usleep(600_000)
+            window.swipeDown(velocity: .default); usleep(600_000)
+        }
+        sleep(1)
+        phase("home-drag")
+        let addFood = app.buttons["Add food"].firstMatch, ask = app.buttons["Ask Avalon"].firstMatch
+        addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)),
+                   withVelocity: XCUIGestureVelocity(150), thenHoldForDuration: 0.3)
+        addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95)),
+                   withVelocity: XCUIGestureVelocity(150), thenHoldForDuration: 0.3)
+        sleep(1)
+        phase("tabs")
+        for tab in ["Map", "Data", "Profile", "Home", "Data", "Home"] {
+            app.buttons[tab].firstMatch.tap(); sleep(2)
+        }
+        phase("map-wait")
+        app.buttons["Map"].firstMatch.tap()
+        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km'")).firstMatch
+        if pin.waitForExistence(timeout: 20) {
+            sleep(2)
+            phase("map-fly-in")
+            pin.tap(); sleep(4)
+            phase("map-fly-out")
+            app.buttons["Close"].firstMatch.tap(); sleep(3)
+        }
+        phase("search")
+        app.buttons["Home"].firstMatch.tap(); sleep(1)
+        app.buttons["Add food"].firstMatch.tap()
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("eggs"); sleep(2)
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
+        field.typeText("colostrum"); sleep(2)
+        phase("end")
+    }
+
+    /// Sampling helper: switches between Home, Data and Profile a few times, on an app that's already running.
+    func testZZTabsForSampling() throws {
+        guard ProcessInfo.processInfo.environment["AVALON_RECORDING"] == "1" else { throw XCTSkip("sampling helper") }
+        let app = XCUIApplication()
+        app.activate()
+        XCTAssertTrue(app.buttons["Home"].firstMatch.waitForExistence(timeout: 15))
+        sleep(6)   // time for the sampler to attach
+        for _ in 0..<3 {
+            for tab in ["Data", "Profile", "Home"] { app.buttons[tab].firstMatch.tap(); usleep(1_500_000) }
         }
     }
 
@@ -305,23 +397,31 @@ final class AvalonFeaturesUITests: XCTestCase {
 
     // MARK: Voice
 
+    /// Home's microphone opens search and starts listening, which first asks for the microphone. (It once opened
+    /// search without listening at all.) The microphone is declined here: the Simulator's audio can't be relied on to
+    /// reach the Mac's microphone, so this checks the asking and the message rather than the recording.
     func testMicrophoneAsksThenListens() {
-        let app = launch()
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .microphone)
+        app.launchArguments = ["-uiTestTabs", "-uiTestTab", "home", "-isGuest", "YES", "-uiTestBackdrop", "forest"]
+        var askedForMicrophone = false
         addUIInterruptionMonitor(withDescription: "permissions") { alert in
+            if alert.label.localizedCaseInsensitiveContains("microphone") {
+                askedForMicrophone = true
+                alert.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch.tap()
+                return true
+            }
             for label in ["Allow", "OK"] where alert.buttons[label].exists { alert.buttons[label].tap(); return true }
             return false
         }
+        app.launch()
         XCTAssertTrue(app.buttons["Talk to add food"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Talk to add food"].firstMatch.tap()
         // The permission alerts come from the system; touching the app lets the monitor answer them.
         for _ in 0..<3 { sleep(2); app.tap() }
-        let listening = app.buttons["Stop listening"].firstMatch
-        let problem = element(app, labelBeginsWith: "Couldn't start")
-        let unavailable = element(app, labelBeginsWith: "Speech recognition isn't available")
-        let off = element(app, labelBeginsWith: "Allow the microphone")
-        XCTAssertTrue(listening.exists || problem.exists || unavailable.exists || off.exists
-                      || app.staticTexts["Listening…"].exists || app.textFields.firstMatch.exists,
-                      "the search sheet didn't open from the microphone")
+        XCTAssertTrue(askedForMicrophone, "the microphone opened search without starting to listen")
+        XCTAssertTrue(element(app, labelBeginsWith: "Allow the microphone").waitForExistence(timeout: 3),
+                      "declining the microphone should say how to turn it on")
         shot(app, "voice")
         XCTAssertEqual(app.state, .runningForeground, "the app quit")
     }
@@ -346,6 +446,20 @@ final class AvalonFeaturesUITests: XCTestCase {
         shot(app, "map-zoomed-later")
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Directions"].waitForNonExistence(timeout: 5))
+        // It glides back out to the overview of places (and stays there).
+        sleep(3)
+        shot(app, "map-closed")
+        XCTAssertTrue(pin.waitForExistence(timeout: 5), "the pins didn't come back after closing")
+
+        // And again: flying in and out works every time.
+        pin.tap()
+        XCTAssertTrue(app.buttons["Directions"].waitForExistence(timeout: 5), "no place card the second time")
+        sleep(3)
+        shot(app, "map-zoomed-again")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Directions"].waitForNonExistence(timeout: 5))
+        sleep(3)
+        shot(app, "map-closed-again")
     }
 
     // MARK: Languages

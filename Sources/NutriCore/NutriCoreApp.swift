@@ -26,7 +26,13 @@ struct NutriCoreApp: App {
             if UITestLaunch.freshStart {
                 root
             } else if let tab = UITestLaunch.tab {
-                ContentView(initialTab: tab).modelContainer(VitalisPreviewData.container).preferredColorScheme(.dark)
+                ZStack {
+                    ContentView(initialTab: tab)
+                    // With the brief, the launch animation too, as a real launch has it (`-showBrief`).
+                    if UITestLaunch.showsBrief { LaunchHandoff() }
+                }
+                .modelContainer(UITestLaunch.demoWeek ? AvalonDemoWeek.container : VitalisPreviewData.container)
+                .preferredColorScheme(.dark)
             } else {
                 root
             }
@@ -62,6 +68,10 @@ enum UITestLaunch {
         defaults.removeObject(forKey: "legalAcceptedAt")
         return true
     }()
+
+    /// `-demoWeek`: three weeks of varied sample meals instead of the preview store (see `AvalonDemoWeek`).
+    static var demoWeek: Bool { ProcessInfo.processInfo.arguments.contains("-demoWeek") }
+    static var showsBrief: Bool { ProcessInfo.processInfo.arguments.contains("-showBrief") }
 
     static var tab: AppTab? {
         let args = ProcessInfo.processInfo.arguments

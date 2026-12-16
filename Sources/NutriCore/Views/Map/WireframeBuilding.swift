@@ -2,61 +2,36 @@ import SwiftUI
 
 /// A small white wireframe of the kind of place you've zoomed into, turning slowly and bobbing a little, like a
 /// model on a turntable: a barn and silo for a farm, a shop with an awning for a butcher, a market stall's canopy,
-/// a greenhouse for an organic shop. Drawn in the same thin white line as the app's line art. Pauses when the tab
-/// isn't showing; under Reduce Motion it holds still at a three-quarter view.
+/// a greenhouse for an organic shop. Drawn in the same thin white line as the app's line art. Under Reduce Motion it
+/// holds still at a three-quarter view.
+///
+/// Drawn as shapes that SwiftUI animates itself (one steady turn every 14 s, repeating), not with a timeline and a
+/// canvas: those don't draw inside a map pin, which is where this lives.
 struct WireframeBuilding: View {
     let kind: PlaceKind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.pageVisible) private var pageVisible
-    @State private var shown = false
+    @State private var turn: Double = 0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || !pageVisible)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                let model = Self.model(kind)
-                // One turn about every 14 s; a gentle bob and a slight nod on top.
-                let yaw = reduceMotion ? 0.6 : t.truncatingRemainder(dividingBy: 14) / 14 * 2 * .pi
-                let bob = reduceMotion ? 0 : sin(t * 1.3) * 0.05
-                let pitch = 0.42 + (reduceMotion ? 0 : sin(t * 0.7) * 0.04)
-                let scale = min(size.width, size.height) * 0.36
-                let centre = CGPoint(x: size.width / 2, y: size.height / 2 + scale * 0.25)
-
-                func project(_ p: SIMD3<Double>) -> CGPoint {
-                    // Turn about the vertical axis, then tip towards the viewer.
-                    let x1 = p.x * cos(yaw) + p.z * sin(yaw)
-                    let z1 = -p.x * sin(yaw) + p.z * cos(yaw)
-                    let y1 = p.y + bob
-                    let y2 = y1 * cos(pitch) - z1 * sin(pitch)
-                    let z2 = y1 * sin(pitch) + z1 * cos(pitch)
-                    let perspective = 3.2 / (3.2 + z2)
-                    return CGPoint(x: centre.x + x1 * scale * perspective, y: centre.y - y2 * scale * perspective)
-                }
-
-                // The ground: a faint ring the model turns on.
-                var ground = Path()
-                for s in 0...48 {
-                    let a = Double(s) / 48 * 2 * .pi
-                    let point = project(SIMD3(cos(a) * 1.25, -0.0001 - bob, sin(a) * 1.25))
-                    if s == 0 { ground.move(to: point) } else { ground.addLine(to: point) }
-                }
-                context.stroke(ground, with: .color(Mono.text.opacity(0.25)), lineWidth: 1)
-
-                var path = Path()
-                for line in model {
-                    guard let first = line.first else { continue }
-                    path.move(to: project(first))
-                    for p in line.dropFirst() { path.addLine(to: project(p)) }
-                }
-                context.stroke(path, with: .color(Mono.text.opacity(0.92)),
-                               style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
-            }
+        ZStack {
+            WireframeShape(lines: Self.ground, turn: reduceMotion ? 0.1 : turn, still: reduceMotion, bobs: false)
+                .stroke(Mono.text.opacity(0.25), lineWidth: 1)
+            WireframeShape(lines: Self.model(kind), turn: reduceMotion ? 0.1 : turn, still: reduceMotion, bobs: true)
+                .stroke(Mono.text.opacity(0.92), style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
         }
-        .scaleEffect(shown ? 1 : 0.8)
-        .opacity(shown ? 1 : 0)
-        .onAppear { withAnimation(Motion.glide(0.7)) { shown = true } }
+        .onAppear {
+            guard !reduceMotion else { return }
+            turn = 0
+            withAnimation(.linear(duration: 14).repeatForever(autoreverses: false)) { turn = 1 }
+        }
         .accessibilityHidden(true)
     }
+
+    /// The ground: a faint ring the model turns on.
+    private static let ground: [Line] = [(0...48).map { s in
+        let a = Double(s) / 48 * 2 * .pi
+        return SIMD3(cos(a) * 1.25, -0.0001, sin(a) * 1.25)
+    }]
 
     // MARK: Models
 
@@ -152,5 +127,47 @@ struct WireframeBuilding: View {
                   [SIMD3(-1.1, 0.2, 0.2), SIMD3(-1.22, 0.3, 0.2)], [SIMD3(-1.1, 0.25, 0.2), SIMD3(-0.98, 0.34, 0.2)]]
             return m
         }
+    }
+}
+
+/// Model-space polylines seen from a camera that circles them: `turn` runs 0 → 1 for one full turn. The gentle bob
+/// and nod go with the turn (three bobs and two nods a turn), so it loops without a seam.
+private struct WireframeShape: Shape {
+    let lines: [[SIMD3<Double>]]
+    var turn: Double
+    let still: Bool
+    /// The model bobs; the ground it turns on stays put.
+    let bobs: Bool
+
+    var animatableData: Double {
+        get { turn }
+        set { turn = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let yaw = still ? 0.6 : turn * 2 * .pi
+        let bob = still || !bobs ? 0 : sin(yaw * 3) * 0.05
+        let pitch = 0.42 + (still ? 0 : sin(yaw * 2) * 0.04)
+        let scale = min(rect.width, rect.height) * 0.36
+        let centre = CGPoint(x: rect.midX, y: rect.midY + scale * 0.25)
+
+        func project(_ p: SIMD3<Double>) -> CGPoint {
+            // Turn about the vertical axis, then tip towards the viewer.
+            let x1 = p.x * cos(yaw) + p.z * sin(yaw)
+            let z1 = -p.x * sin(yaw) + p.z * cos(yaw)
+            let y1 = p.y + bob
+            let y2 = y1 * cos(pitch) - z1 * sin(pitch)
+            let z2 = y1 * sin(pitch) + z1 * cos(pitch)
+            let perspective = 3.2 / (3.2 + z2)
+            return CGPoint(x: centre.x + x1 * scale * perspective, y: centre.y - y2 * scale * perspective)
+        }
+
+        var path = Path()
+        for line in lines {
+            guard let first = line.first else { continue }
+            path.move(to: project(first))
+            for p in line.dropFirst() { path.addLine(to: project(p)) }
+        }
+        return path
     }
 }

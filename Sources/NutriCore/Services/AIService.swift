@@ -3,7 +3,7 @@ import UIKit
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Photo meal recognition: the photo goes to the `ai` Edge Function (Claude Opus 5.5, rate limited on the server);
+/// Photo meal recognition: the photo goes to the `ai` Edge Function (Claude Sonnet 5.5, rate limited on the server);
 /// each food it names is then matched to USDA on the device for its full nutrient profile (see `PhotoMeal`).
 @MainActor
 final class AIService: ObservableObject {

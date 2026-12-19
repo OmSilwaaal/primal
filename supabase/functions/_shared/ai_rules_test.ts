@@ -5,10 +5,10 @@ import {
   cleanHistory, cleanMeal, MAX_SCAN_ITEMS, SCAN_EFFORT, SCAN_MODEL, SCAN_SYSTEM, stripLinks,
 } from "./ai_rules.ts";
 
-Deno.test("Ask uses Claude Haiku 5.5; photo scans use Claude Opus 5.5 at medium effort", () => {
+Deno.test("Ask uses Claude Haiku 5.5; photo scans use Claude Sonnet 5.5 at low effort", () => {
   assertEquals(MODEL, "claude-haiku-5-5");
-  assertEquals(SCAN_MODEL, "claude-opus-5-5");
-  assertEquals(SCAN_EFFORT, "medium");
+  assertEquals(SCAN_MODEL, "claude-sonnet-5-5");
+  assertEquals(SCAN_EFFORT, "low");
 });
 
 Deno.test("the scan prompt covers mixed dishes, hidden fats, portion sizing and photos of screens", () => {

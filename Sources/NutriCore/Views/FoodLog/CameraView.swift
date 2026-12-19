@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import PhotosUI
 
 /// Scan: the camera full screen (opening on Meal), round glass controls along the top (close, Meal/Barcode, flash),
 /// rounded white viewfinder corners, and a thick glass sheet when food is found: what it is and its kcal side by side,
@@ -24,6 +25,8 @@ struct CameraView: View {
     @State private var lockFlash = 0
     /// The photo just taken, held in the viewfinder while it's read, so it's clear a picture was taken.
     @State private var frozenPhoto: UIImage?
+    /// A photo picked from the library, while it loads.
+    @State private var pickedPhoto: PhotosPickerItem?
     @State private var showPaywall = false
     /// A barcode photo had no barcode in it.
     @State private var noBarcodeInPhoto = false
@@ -109,6 +112,10 @@ struct CameraView: View {
                     ctx.fill(CGRect(x: 0, y: 0, width: 756, height: 1008))
                 }
                 aiService.isAnalyzing = true
+            }
+            if ProcessInfo.processInfo.arguments.contains("-uiTestPhotoMeal") {
+                cameraManager.isAuthorized = true
+                aiService.result = PhotoMeal.debugBowl()
             }
             if ProcessInfo.processInfo.arguments.contains("-uiTestScanLimit") {
                 cameraManager.isAuthorized = true
@@ -237,8 +244,37 @@ struct CameraView: View {
         }
     }
 
-    /// Takes the picture: of the meal, or of a barcode, so you needn't hold the phone over it until it reads.
+    /// The shutter, with the photo library beside it: a meal photographed earlier (or a screenshot) is scanned the
+    /// same way as one taken now.
     private var shutter: some View {
+        HStack {
+            PhotosPicker(selection: $pickedPhoto, matching: .images, photoLibrary: .shared()) {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.ui(size: 20, weight: .medium)).foregroundColor(Mono.text)
+                    .frame(width: 52, height: 52)
+                    .glass(.clear, in: Circle())
+            }
+            .accessibilityLabel(selectedMode == "Barcode" ? "Choose a photo of a barcode" : "Choose a photo of a meal")
+            .disabled(cameraManager.isCapturing)
+            Spacer()
+            shutterButton
+            Spacer()
+            Color.clear.frame(width: 52, height: 52)
+        }
+        .padding(.horizontal, 36)
+        .onChange(of: pickedPhoto) { _, item in
+            guard let item else { return }
+            Task {
+                let data = try? await item.loadTransferable(type: Data.self)
+                pickedPhoto = nil
+                if let data { cameraManager.capturedPhotoData = data }
+                else { aiService.errorMessage = "Couldn't open that photo. Try another one." }
+            }
+        }
+    }
+
+    /// Takes the picture: of the meal, or of a barcode, so you needn't hold the phone over it until it reads.
+    private var shutterButton: some View {
         Button {
             Haptics.tap()
             cameraManager.capturePhoto()

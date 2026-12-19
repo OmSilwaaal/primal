@@ -34,6 +34,10 @@ final class CameraManager: NSObject, ObservableObject {
     // prompt) doesn't spin up at launch while the Scan tab is still off screen.
 
     func checkPermissions() {
+        #if DEBUG
+        // The photo-result preview needs no camera (and no permission prompt over it).
+        if ProcessInfo.processInfo.arguments.contains("-uiTestPhotoMeal") { return }
+        #endif
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             isAuthorized = true

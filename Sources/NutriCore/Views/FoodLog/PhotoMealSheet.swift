@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// What a photo scan found, food by food: each with its own serving control, opening on what the model saw
-/// ("3 bananas", "2 egg yolks", "200 g" of steak), and the plate's total energy. "Add" logs each food as its own meal
-/// entry, so each can be edited or removed later on its own.
+/// ("3 bananas", "2 egg yolks", "200 g" of steak), and the plate's total energy. A mixed dish's parts sit together
+/// under its name ("Chicken burrito bowl"); each can be ticked off if the model got it wrong, and likely-but-unseen
+/// extras (cooking oil, dressing) say so. "Add" logs each ticked food as its own meal entry.
 struct PhotoMealSheet: View {
     let meal: PhotoMeal.Result
     let onLog: ([MealEntry]) -> Void
@@ -10,6 +11,7 @@ struct PhotoMealSheet: View {
 
     @State private var grams: [Double]
     @State private var units: [ServingUnit]
+    @State private var included: [Bool]
 
     init(meal: PhotoMeal.Result, onLog: @escaping ([MealEntry]) -> Void, onCancel: @escaping () -> Void) {
         self.meal = meal
@@ -17,10 +19,31 @@ struct PhotoMealSheet: View {
         self.onCancel = onCancel
         _grams = State(initialValue: meal.parts.map { $0.item.grams.rounded() })
         _units = State(initialValue: meal.parts.map { $0.item.servingUnit ?? .gram })
+        _included = State(initialValue: meal.parts.map { _ in true })
     }
 
     private func kcal(_ i: Int) -> Double { meal.parts[i].food.energyKcal * grams[i] / 100 }
-    private var totalKcal: Double { meal.parts.indices.reduce(0) { $0 + kcal($1) } }
+    private var totalKcal: Double { meal.parts.indices.filter { included[$0] }.reduce(0) { $0 + kcal($1) } }
+    private var includedCount: Int { included.filter { $0 }.count }
+
+    /// Parts in display order: each dish's parts together, in the order the dishes first appear.
+    private var order: [Int] {
+        var dishes: [String] = []
+        for p in meal.parts where !dishes.contains(p.item.dishName) { dishes.append(p.item.dishName) }
+        return dishes.flatMap { d in meal.parts.indices.filter { meal.parts[$0].item.dishName == d } }
+    }
+
+    /// A dish's name above its parts, unless the whole photo is that one dish (already the headline).
+    private func showsHeader(_ dish: String, after previous: String?) -> Bool {
+        guard !dish.isEmpty, dish != previous else { return false }
+        let dishes = Set(meal.parts.map(\.item.dishName))
+        return !(dishes.count == 1 && dish == meal.mealName)
+    }
+
+    private var headline: String {
+        if !meal.mealName.isEmpty { return meal.mealName }
+        return meal.parts.count == 1 ? meal.parts[0].item.name.capitalized : "\(meal.parts.count) foods"
+    }
 
     /// Say how much of it is real USDA data, so an estimate never passes for a measurement.
     private var title: String {
@@ -50,7 +73,7 @@ struct PhotoMealSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.ui(size: 13, weight: .medium)).foregroundColor(Mono.label).lineLimit(1)
-                    Text(meal.parts.count == 1 ? meal.parts[0].item.name.capitalized : "\(meal.parts.count) foods")
+                    Text(headline)
                         .font(.ui(size: 22, weight: .bold)).foregroundColor(Mono.text)
                         .lineLimit(2).minimumScaleFactor(0.8)
                 }
@@ -65,18 +88,34 @@ struct PhotoMealSheet: View {
                 .accessibilityElement(children: .combine)
             }
 
+            if meal.photoKind == "screen_or_print" {
+                Text("This looks like a photo of a screen or print, so amounts are a typical serving. Adjust them below.")
+                    .font(.ui(size: 12)).foregroundColor(Mono.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(meal.parts.indices, id: \.self) { i in
+                    ForEach(Array(order.enumerated()), id: \.element) { position, i in
+                        let dish = meal.parts[i].item.dishName
+                        let previous = position > 0 ? meal.parts[order[position - 1]].item.dishName : nil
+                        if showsHeader(dish, after: previous) {
+                            Text(dish.uppercased())
+                                .font(.ui(size: 11, weight: .semibold)).tracking(1.2).foregroundColor(Mono.label)
+                                .padding(.top, position > 0 ? 14 : 2).padding(.bottom, 2)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         row(i)
                             .overlay(alignment: .top) {
-                                if i > 0 { Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1) }
+                                if position > 0 && dish == (previous ?? "") {
+                                    Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+                                }
                             }
                     }
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 330)
+            .frame(maxHeight: 360)
             .fixedSize(horizontal: false, vertical: meal.parts.count <= 2)
 
             HStack(spacing: 10) {
@@ -86,6 +125,8 @@ struct PhotoMealSheet: View {
                     onLog(entries())
                 }
                 .buttonStyle(.bentoPrimary)
+                .disabled(includedCount == 0)
+                .opacity(includedCount == 0 ? 0.45 : 1)
             }
         }
         .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 18)
@@ -94,28 +135,58 @@ struct PhotoMealSheet: View {
 
     private func row(_ i: Int) -> some View {
         let part = meal.parts[i]
+        let on = included[i]
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                // Tick off anything the model got wrong; it isn't logged.
+                Button {
+                    Haptics.selection()
+                    withAnimation(.easeInOut(duration: 0.18)) { included[i].toggle() }
+                } label: {
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                        .font(.ui(size: 20)).foregroundColor(on ? Mono.text : Mono.label)
+                        .frame(width: 28, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(on ? "Remove \(part.item.name)" : "Include \(part.item.name)")
+
                 Text(part.item.name.capitalized).font(.bentoBody).foregroundColor(Mono.text).lineLimit(1)
-                if part.match == nil {
+                    .layoutPriority(1)
+                if part.item.isInferred {
+                    // Likely but not seen (oil, dressing): worth a glance before logging.
+                    tag("Likely")
+                } else if part.item.isUnsure {
+                    tag("Check amount")
+                } else if part.match == nil {
                     // No trustworthy USDA record: the model's own macros, and no vitamins or minerals.
-                    Text("Estimate").font(.ui(size: 11, weight: .semibold)).foregroundColor(Mono.label)
-                        .padding(.horizontal, 7).frame(height: 20)
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
+                    tag("Estimate")
                 }
                 Spacer(minLength: 8)
                 Text("\(Int(kcal(i).rounded())) kcal").font(.ui(size: 14, weight: .semibold)).monospacedDigit()
                     .foregroundColor(Mono.text)
                     .contentTransition(.numericText())
             }
-            PortionControl(grams: $grams[i], unit: $units[i],
-                           units: ServingUnit.options([part.item.servingUnit].compactMap { $0 }))
+            if on {
+                PortionControl(grams: $grams[i], unit: $units[i],
+                               units: ServingUnit.options([part.item.servingUnit].compactMap { $0 }))
+                    .padding(.leading, 38)
+                    .transition(.opacity)
+            }
         }
-        .padding(.vertical, 10)
+        .opacity(on ? 1 : 0.5)
+        .padding(.vertical, 8)
+    }
+
+    private func tag(_ text: String) -> some View {
+        Text(text).font(.ui(size: 11, weight: .semibold)).foregroundColor(Mono.label)
+            .lineLimit(1).fixedSize()
+            .padding(.horizontal, 7).frame(height: 20)
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
     }
 
     private func entries() -> [MealEntry] {
-        meal.parts.indices.map { i in
+        meal.parts.indices.filter { included[$0] }.map { i in
             let entry = MealEntry(from: meal.parts[i].food, servingSize: grams[i])
             entry.unit = units[i]
             // The USDA record it matched, so editing it later can offer that food's sizes ("medium", "cup").

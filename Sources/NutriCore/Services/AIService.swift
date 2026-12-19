@@ -3,7 +3,7 @@ import UIKit
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Photo meal recognition: the photo goes to the `ai` Edge Function (Claude Haiku 5.5, rate limited on the server);
+/// Photo meal recognition: the photo goes to the `ai` Edge Function (Claude Opus 5.5, rate limited on the server);
 /// each food it names is then matched to USDA on the device for its full nutrient profile (see `PhotoMeal`).
 @MainActor
 final class AIService: ObservableObject {
@@ -34,7 +34,7 @@ final class AIService: ObservableObject {
             _ = await signedIn
             let reply = try await VitalisAI.scan(jpeg: jpeg, entitlement: await entitlement)
             scansLeftToday = reply.remaining
-            let meal = await PhotoMeal.resolve(reply.items)
+            let meal = await PhotoMeal.resolve(reply.items, mealName: reply.mealName ?? "", photoKind: reply.photoKind ?? "meal")
             if meal.parts.isEmpty { errorMessage = "No food recognised. Try again with the plate centred." }
             else { result = meal }
         } catch let failure as VitalisAI.Failure {
@@ -62,17 +62,19 @@ final class AIService: ObservableObject {
 
     /// Downscale + recompress: full-resolution photos are several MB and slow the request for no accuracy gain.
     /// The server only accepts JPEGs up to 1.2 MB, so this also keeps every photo inside that.
-    /// Decodes straight to 1024 px (ImageIO reads a 12 MP photo at the smaller size, never the full ~48 MB bitmap),
-    /// upright, then encodes the JPEG; the full decode is only a fallback.
+    /// Decodes straight to `maxPixels` on the long side (ImageIO reads a 12 MP photo at the smaller size, never the
+    /// full ~48 MB bitmap), upright, then encodes the JPEG; the full decode is only a fallback. Any format iOS reads
+    /// works (HEIC, PNG screenshots, JPEG from the camera roll).
+    nonisolated static let maxPixels: CGFloat = 1600
     nonisolated static func prepare(_ data: Data) throws -> Data {
         if let source = CGImageSourceCreateWithData(data as CFData, nil),
            let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                kCGImageSourceCreateThumbnailFromImageAlways: true,
                kCGImageSourceCreateThumbnailWithTransform: true,
                kCGImageSourceShouldCacheImmediately: true,
-               kCGImageSourceThumbnailMaxPixelSize: 1024,
+               kCGImageSourceThumbnailMaxPixelSize: maxPixels,
            ] as CFDictionary) {
-            for quality in [0.7, 0.55, 0.4] {
+            for quality in [0.75, 0.6, 0.45, 0.3] {
                 let out = NSMutableData()
                 guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { break }
                 CGImageDestinationAddImage(dest, small, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
@@ -80,7 +82,7 @@ final class AIService: ObservableObject {
             }
         }
         guard let image = UIImage(data: data) else { throw PrepareError.badImage }
-        let maxSide: CGFloat = 1024
+        let maxSide = maxPixels
         let scale = min(1, maxSide / max(image.size.width, image.size.height))
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let format = UIGraphicsImageRendererFormat.default()
@@ -88,7 +90,7 @@ final class AIService: ObservableObject {
         let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: size))
         }
-        for quality in [0.7, 0.55, 0.4] {
+        for quality in [0.75, 0.6, 0.45, 0.3] {
             if let jpeg = resized.jpegData(compressionQuality: quality), jpeg.count <= 1_100_000 { return jpeg }
         }
         throw PrepareError.badImage

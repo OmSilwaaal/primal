@@ -29,6 +29,16 @@ enum PhotoMeal {
         /// One piece, singular and plural: "banana" / "bananas".
         var unit: String? = nil
         var unitPlural: String? = nil
+        /// The dish this is part of ("Chicken burrito bowl"); empty or nil for a food on its own.
+        var dish: String? = nil
+        /// "high" | "medium" | "low": how sure the model is of the food and its amount.
+        var confidence: String? = nil
+        /// Likely there but not clearly seen (cooking oil, dressing, butter in a sandwich).
+        var inferred: Bool? = nil
+
+        var isInferred: Bool { inferred == true }
+        var isUnsure: Bool { confidence == "low" }
+        var dishName: String { dish?.trimmingCharacters(in: .whitespaces) ?? "" }
 
         /// The model's piece as a unit (one banana = total grams ÷ 3), so the scan card can step whole bananas.
         var servingUnit: ServingUnit? {
@@ -55,6 +65,10 @@ enum PhotoMeal {
         let matched: Int
         /// Each food separately (the scan card lets each be resized, and logs each as its own meal entry).
         var parts: [Part] = []
+        /// The model's name for the whole photo ("Chicken burrito bowl"); empty when it gave none.
+        var mealName: String = ""
+        /// "meal" | "packaged" | "screen_or_print": a photo of a screen or print gets typical-serving amounts.
+        var photoKind: String = "meal"
     }
 
     // The prompt and the model call live on the server (supabase/functions/ai, SCAN_SYSTEM): the app never
@@ -148,10 +162,30 @@ enum PhotoMeal {
         return items.allSatisfy(\.raw) && !names.lowercased().contains("raw") ? names + ", raw" : names
     }
 
+    #if DEBUG
+    /// Screenshots: a burrito bowl as the model would describe it (no USDA lookup).
+    static func debugBowl() -> Result {
+        func item(_ name: String, _ g: Double, _ kcal: Double, _ p: Double, _ c: Double, _ f: Double,
+                  inferred: Bool = false, confidence: String = "high", dish: String = "Chicken burrito bowl") -> Item {
+            Item(name: name, usdaQuery: name, grams: g, raw: false, kcal: kcal, protein: p, carbs: c, fat: f,
+                 dish: dish, confidence: confidence, inferred: inferred)
+        }
+        let items = [
+            item("Cilantro-lime rice", 180, 230, 4, 48, 2), item("Grilled chicken", 120, 200, 37, 0, 5),
+            item("Black beans", 90, 120, 8, 21, 0.5), item("Guacamole", 60, 95, 1, 5, 9),
+            item("Pico de gallo", 50, 10, 0.5, 2, 0), item("Shredded cheese", 25, 100, 6, 1, 8, confidence: "low"),
+            item("Cooking oil", 7, 62, 0, 0, 7, inferred: true), item("Iced coffee", 350, 20, 1, 3, 0.5, dish: ""),
+        ]
+        let parts = items.map { Part(item: $0, match: nil, food: combine([($0, nil)])) }
+        return Result(food: combine(items.map { ($0, nil) }), grams: items.reduce(0) { $0 + $1.grams }, items: items,
+                      matched: 0, parts: parts, mealName: "Chicken burrito bowl", photoKind: "meal")
+    }
+    #endif
+
     // MARK: Lookup
 
     /// Looks every item up in USDA (in parallel) and combines them.
-    static func resolve(_ items: [Item]) async -> Result {
+    static func resolve(_ items: [Item], mealName: String = "", photoKind: String = "meal") async -> Result {
         let matches = await withTaskGroup(of: (Int, FoodSearchResult?).self) { group in
             for (i, item) in items.enumerated() {
                 group.addTask {
@@ -172,6 +206,7 @@ enum PhotoMeal {
         let parts = Array(zip(items, matches)).map { (item: $0.0, match: $0.1) }
         return Result(food: combine(parts), grams: items.reduce(0) { $0 + $1.grams }, items: items,
                       matched: matches.compactMap { $0 }.count,
-                      parts: parts.map { Part(item: $0.item, match: $0.match, food: combine([$0])) })
+                      parts: parts.map { Part(item: $0.item, match: $0.match, food: combine([$0])) },
+                      mealName: mealName, photoKind: photoKind)
     }
 }

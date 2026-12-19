@@ -16,6 +16,9 @@ enum VitalisAI {
 
     struct ScanResult: Decodable {
         let items: [PhotoMeal.Item]
+        /// The whole photo's name and kind (sent by the server from its December 2026 update; nil before).
+        var mealName: String? = nil
+        var photoKind: String? = nil
         /// Photo scans left today on this plan.
         let remaining: Int
         let plan: String

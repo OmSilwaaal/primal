@@ -9,14 +9,20 @@
 
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { zodOutputFormat } from "npm:@anthropic-ai/sdk@1.3.0/helpers/zod";
+import { betaZodOutputFormat } from "npm:@anthropic-ai/sdk@1.3.0/helpers/beta/zod";
 import { admin, ipHash, requireUser } from "../_shared/supabase.ts";
 import { verifyPro } from "../_shared/apple_entitlement.ts";
 import {
-  AIRequest, ASK_SYSTEM, AskReply, buckets, checkQuestion, cleanAnswer, cleanHistory, cleanLog, cleanScan, dailyLimit,
-  decodeJpeg, type Kind, MAX_BODY_BYTES, MODEL, type Plan, REFUSALS, SCAN_SYSTEM, ScanReply,
+  AIRequest, ASK_SYSTEM, AskReply, buckets, checkQuestion, cleanAnswer, cleanHistory, cleanLog, cleanMeal, cleanScan,
+  dailyLimit, decodeJpeg, type Kind, MAX_BODY_BYTES, MODEL, type Plan, REFUSALS, SCAN_EFFORT, SCAN_MODEL, SCAN_SYSTEM,
+  ScanReply,
 } from "../_shared/ai_rules.ts";
 
-const claude = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY"), maxRetries: 1, timeout: 25_000 });
+// Photo scans think before answering (a mixed bowl is a dozen estimates), so they get longer than Ask.
+const claude = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY"), maxRetries: 1, timeout: 60_000 });
+
+/** Models that can hand a declined request to another model inside the same call (Claude Haiku can't). */
+const canFallBack = (model: string) => /^claude-(opus|sonnet|fable)-/.test(model);
 
 // A native app calls this, not a browser: no CORS headers, so no website can call it with someone's session.
 const json = (body: unknown, status = 200) =>
@@ -106,16 +112,19 @@ Deno.serve(async (req) => {
 
   try {
     if (body.action === "scan") {
-      const response = await claude.messages.parse({
-        model: MODEL,
-        max_tokens: 1500,
-        output_config: { effort: "low", format: zodOutputFormat(ScanReply) },
-        system: SCAN_SYSTEM,
+      const response = await claude.beta.messages.parse({
+        model: SCAN_MODEL,
+        // Room for the model's thinking as well as the list (thinking counts toward this).
+        max_tokens: 16_000,
+        output_config: { effort: SCAN_EFFORT, format: betaZodOutputFormat(ScanReply) },
+        // The instructions are the same for every photo: cached, they cost a tenth on later scans.
+        system: [{ type: "text", text: SCAN_SYSTEM, cache_control: { type: "ephemeral" } }],
+        ...(canFallBack(SCAN_MODEL) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
         messages: [{
           role: "user",
           content: [
             { type: "image", source: { type: "base64", media_type: "image/jpeg", data: body.image } },
-            { type: "text", text: "List the foods in this photo." },
+            { type: "text", text: "List every food in this photo, with amounts." },
           ],
         }],
       });
@@ -124,9 +133,14 @@ Deno.serve(async (req) => {
         return fail(422, "no_food", "No food recognised. Try again with the plate centred.");
       }
       const items = cleanScan(response.parsed_output);
+      const meal = cleanMeal(response.parsed_output);
       await log(user.id, kind, plan, items.length ? "ok" : "no_food", response.usage);
-      if (!items.length) return fail(422, "no_food", "No food recognised. Try again with the plate centred.");
-      return json({ items, remaining, plan });
+      if (!items.length) {
+        return fail(422, "no_food", meal.photoKind === "no_food"
+          ? "That doesn't look like food. Point the camera at your meal and try again."
+          : "No food recognised. Try again with the plate centred.");
+      }
+      return json({ items, ...meal, remaining, plan });
     } else {
       const history = cleanHistory(body.history);
       const response = await claude.messages.parse({

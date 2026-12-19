@@ -13,8 +13,22 @@ final class SpeechDictation: ObservableObject {
     @Published var errorMessage: String?
 
     private let engine = AVAudioEngine()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
+    /// The request the microphone feeds. Boxed so the audio thread can reach it while it's swapped mid-listen.
+    private let feed = RequestFeed()
+    private var request: SFSpeechAudioBufferRecognitionRequest? {
+        get { feed.request }
+        set { feed.request = newValue }
+    }
     private var task: SFSpeechRecognitionTask?
+    private var recognizer: SFSpeechRecognizer?
+
+    /// On-device recognition is off on this iPhone while Siri and Dictation are both turned off; once seen, Avalon
+    /// goes straight to Apple's online recognizer.
+    private static let onDeviceOffKey = "speechOnDeviceUnavailable"
+    private var onDeviceOff: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.onDeviceOffKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.onDeviceOffKey) }
+    }
     private var silenceTask: Task<Void, Never>?
 
     func toggle() {
@@ -33,23 +47,20 @@ final class SpeechDictation: ObservableObject {
             return
         }
         stop()
+        self.recognizer = recognizer
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             guard session.isInputAvailable else { throw DictationError.noMicrophone }
 
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.shouldReportPartialResults = true
-            if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-            self.request = request
-
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
             guard format.sampleRate > 0 else { throw DictationError.noMicrophone }
             input.removeTap(onBus: 0)
+            let feed = self.feed
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-                request.append(buffer)
+                feed.request?.append(buffer)
                 let level = Self.loudness(buffer)
                 Task { @MainActor in self?.level = level }
             }
@@ -59,25 +70,49 @@ final class SpeechDictation: ObservableObject {
             transcript = ""
             isListening = true
             Haptics.tap()
-            task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-                Task { @MainActor in
-                    guard let self, self.isListening else { return }
-                    if let result {
-                        self.transcript = result.bestTranscription.formattedString
-                        self.restartSilenceTimer()
-                        if result.isFinal { self.stop() }
-                    } else if let error {
-                        // Said why, rather than the mic just going quiet.
-                        if self.transcript.isEmpty { self.errorMessage = Self.message(for: error) }
-                        self.stop()
-                    }
-                }
-            }
+            recognize(onDevice: recognizer.supportsOnDeviceRecognition && !onDeviceOff)
             restartSilenceTimer(first: true)
         } catch {
             errorMessage = String(localized: "Couldn't start the microphone.")
             stop()
         }
+    }
+
+    /// Starts (or restarts) recognition on what the microphone is already hearing. On the device when it can be;
+    /// if this iPhone refuses that (Siri and Dictation off), it switches to Apple's online recognizer on the spot.
+    private func recognize(onDevice: Bool) {
+        guard let recognizer else { return }
+        task?.cancel()
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.requiresOnDeviceRecognition = onDevice
+        self.request = request
+        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            Task { @MainActor in
+                guard let self, self.isListening, self.request === request else { return }
+                if let result {
+                    self.transcript = result.bestTranscription.formattedString
+                    self.restartSilenceTimer()
+                    if result.isFinal { self.stop() }
+                } else if let error {
+                    if onDevice, self.transcript.isEmpty, Self.isOnDeviceOff(error) {
+                        self.onDeviceOff = true
+                        self.recognize(onDevice: false)
+                        return
+                    }
+                    // Said why, rather than the mic just going quiet.
+                    if self.transcript.isEmpty { self.errorMessage = Self.message(for: error) }
+                    self.stop()
+                }
+            }
+        }
+    }
+
+    /// "Siri and Dictation are disabled": on-device recognition is off, the online recognizer still works.
+    nonisolated static func isOnDeviceOff(_ error: Error) -> Bool {
+        let e = error as NSError
+        return (e.domain == "kLSRErrorDomain" && e.code == 201)
+            || (e.domain == "kAFAssistantErrorDomain" && (e.code == 1101 || e.code == 1700))
     }
 
     func stop() {
@@ -91,6 +126,7 @@ final class SpeechDictation: ObservableObject {
         request = nil
         task?.finish()
         task = nil
+        recognizer = nil
         if isListening { Haptics.selection() }
         isListening = false
         level = 0
@@ -123,12 +159,11 @@ final class SpeechDictation: ObservableObject {
     private static func message(for error: Error) -> String {
         let e = error as NSError
         // kAFAssistantErrorDomain: 1110 no speech heard; 1101 / 1700 dictation turned off or not set up.
-        if e.domain == "kAFAssistantErrorDomain" {
-            switch e.code {
-            case 1110: return String(localized: "Didn't catch that. Tap the mic and try again.")
-            case 1101, 1700: return String(localized: "Turn on Dictation in Settings › General › Keyboard to talk to Avalon.")
-            default: break
-            }
+        if e.domain == "kAFAssistantErrorDomain" && e.code == 1110 {
+            return String(localized: "Didn't catch that. Tap the mic and try again.")
+        }
+        if isOnDeviceOff(error) {
+            return String(localized: "Turn on Dictation in Settings › General › Keyboard to talk to Avalon.")
         }
         return String(localized: "Speech recognition isn't available right now.")
     }
@@ -149,5 +184,15 @@ final class SpeechDictation: ObservableObject {
         let rms = sqrt(sum / Float(buffer.frameLength))
         let db = 20 * log10(max(rms, 1e-6))
         return Double(min(1, max(0, (db + 50) / 40)))
+    }
+}
+
+/// The live recognition request, shared between the main actor (which swaps it) and the audio thread (which feeds it).
+private final class RequestFeed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _request: SFSpeechAudioBufferRecognitionRequest?
+    var request: SFSpeechAudioBufferRecognitionRequest? {
+        get { lock.lock(); defer { lock.unlock() }; return _request }
+        set { lock.lock(); _request = newValue; lock.unlock() }
     }
 }

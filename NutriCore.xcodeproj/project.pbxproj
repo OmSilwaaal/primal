@@ -70,6 +70,7 @@
 		5C3D9E79D86E5414317C1922 /* SocialModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04EE70B4BD2E64C8CC922240 /* SocialModels.swift */; };
 		5D9FFF4EBA16F21314EBD802 /* RawHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25A8278F1F626B1A7EB6E39F /* RawHubView.swift */; };
 		5E5D0B0C334B469D83E89FC8 /* ServingUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89138B04866C811F563BAA1D /* ServingUnit.swift */; };
+		5EAACE3D5DE9DC0E9CD4299D /* DictationHardwareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AD5C5D840BF6413B158E03 /* DictationHardwareTests.swift */; };
 		5FCFF79115DFB2AF3A1314A2 /* NutrientAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 560B83020143CC838BC6F5D2 /* NutrientAnalyzer.swift */; };
 		64B269FD1AAE01171778F0D2 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C9CB56696939BD9DC16FF9F /* OnboardingView.swift */; };
 		6521971AF2F5022BF63A0E8B /* SunService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A1A1EEE304EF9FF344B5FE /* SunService.swift */; };
@@ -248,6 +249,7 @@
 		46A1A1EEE304EF9FF344B5FE /* SunService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SunService.swift; sourceTree = "<group>"; };
 		474856B080FB52DA4FFD872C /* NutrientGoals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutrientGoals.swift; sourceTree = "<group>"; };
 		4771C986A52E7FF3096EEA32 /* TrophyBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrophyBadge.swift; sourceTree = "<group>"; };
+		47AD5C5D840BF6413B158E03 /* DictationHardwareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationHardwareTests.swift; sourceTree = "<group>"; };
 		495531A197C8429F58C78955 /* AvalonFoods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvalonFoods.swift; sourceTree = "<group>"; };
 		4B4D60F2F1C899BC0FAF566E /* SpeechDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechDictation.swift; sourceTree = "<group>"; };
 		4D6FA7E66374E8996710C714 /* DietRaterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DietRaterView.swift; sourceTree = "<group>"; };
@@ -519,6 +521,7 @@
 				449B53D7E71C4BBB0E06402C /* CameraHardwareTests.swift */,
 				6366638DAD4C79E3981DCEB1 /* CoreLogicTests.swift */,
 				BA1D84E7C29325F48353C095 /* DataDetailTests.swift */,
+				47AD5C5D840BF6413B158E03 /* DictationHardwareTests.swift */,
 				DAA611EACB126E6FCB40A6A8 /* GoalTests.swift */,
 				C8F2CA863615210469B9695F /* HomeRedrawCostTests.swift */,
 				C03573F1D8498E7CE30458E9 /* PortionTests.swift */,
@@ -997,6 +1000,7 @@
 				17BE7F1EC52E6D18FB387B68 /* CameraHardwareTests.swift in Sources */,
 				CDD6EB6F0C4D9676BE8CD571 /* CoreLogicTests.swift in Sources */,
 				C9AA724BFBDA70C96B1AD3E8 /* DataDetailTests.swift in Sources */,
+				5EAACE3D5DE9DC0E9CD4299D /* DictationHardwareTests.swift in Sources */,
 				3379C215384E0B161195038B /* GoalTests.swift in Sources */,
 				A2BFCD42A0A0C9A90422BE50 /* HomeRedrawCostTests.swift in Sources */,
 				45ABE3DE8B490629713FAD79 /* PortionTests.swift in Sources */,

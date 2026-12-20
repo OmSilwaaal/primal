@@ -38,7 +38,8 @@ enum VitalisAI {
         let nutrients: [String: Double]
     }
 
-    private struct ScanBody: Encodable { let action = "scan"; let image: String; let entitlement: String? }
+    /// `depth` is omitted when nil (photos from the library, phones without a depth camera).
+    struct ScanBody: Encodable { var action = "scan"; let image: String; var depth: DepthMeasure.Info? = nil; let entitlement: String? }
     /// One earlier message of an Ask chat (oldest first), so a follow-up like "and yesterday?" makes sense.
     struct Turn: Encodable, Equatable {
         let role: String   // "user" | "assistant"
@@ -64,8 +65,8 @@ enum VitalisAI {
     }
 
     /// With the subscription proof already in hand (fetched while the photo was being shrunk).
-    static func scan(jpeg: Data, entitlement: String?) async throws -> ScanResult {
-        try await call(ScanBody(image: jpeg.base64EncodedString(), entitlement: entitlement))
+    static func scan(jpeg: Data, depth: DepthMeasure.Info? = nil, entitlement: String?) async throws -> ScanResult {
+        try await call(ScanBody(image: jpeg.base64EncodedString(), depth: depth, entitlement: entitlement))
     }
 
     static func ask(_ question: String, meals: [MealEntry], history: [Turn] = []) async throws -> AskResult {

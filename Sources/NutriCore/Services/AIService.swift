@@ -19,7 +19,8 @@ final class AIService: ObservableObject {
     /// Set when the refusal is a limit Pro would lift, so the scan screen can offer Vitalis Pro.
     @Published private(set) var limitReached = false
 
-    func analyzeImage(_ imageData: Data) async {
+    /// `depth`: what the depth camera measured with the photo, when the phone has one (see `DepthMeasure`).
+    func analyzeImage(_ imageData: Data, depth: DepthMeasure.Info? = nil) async {
         isAnalyzing = true
         errorMessage = nil
         limitReached = false
@@ -32,7 +33,8 @@ final class AIService: ObservableObject {
             async let signedIn = AuthManager.shared.ensureSession()
             let jpeg = try await Task.detached(priority: .userInitiated) { try Self.prepare(imageData) }.value
             _ = await signedIn
-            let reply = try await VitalisAI.scan(jpeg: jpeg, entitlement: await entitlement)
+            let sized = depth.flatMap { d in Self.longSide(of: jpeg).map { d.forPhoto(longSide: $0) } }
+            let reply = try await VitalisAI.scan(jpeg: jpeg, depth: sized, entitlement: await entitlement)
             scansLeftToday = reply.remaining
             let meal = await PhotoMeal.resolve(reply.items, mealName: reply.mealName ?? "", photoKind: reply.photoKind ?? "meal")
             if meal.parts.isEmpty { errorMessage = "No food recognised. Try again with the plate centred." }
@@ -94,6 +96,15 @@ final class AIService: ObservableObject {
             if let jpeg = resized.jpegData(compressionQuality: quality), jpeg.count <= 1_100_000 { return jpeg }
         }
         throw PrepareError.badImage
+    }
+
+    /// The longest side of an image in pixels, as it displays (orientation applied).
+    nonisolated static func longSide(of data: Data) -> Double? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Double, let h = props[kCGImagePropertyPixelHeight] as? Double
+        else { return nil }
+        return max(w, h)
     }
 
     enum PrepareError: LocalizedError {

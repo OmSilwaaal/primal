@@ -134,7 +134,8 @@ struct CameraView: View {
             frozenPhoto = data.flatMap(UIImage.init(data:))
             guard let data else { return }
             if selectedMode == "Image" {
-                Task { await aiService.analyzeImage(data) }
+                let depth = cameraManager.capturedDepth
+                Task { await aiService.analyzeImage(data, depth: depth) }
             } else {
                 // A photo of a barcode: read it on the phone, then look it up as if it had been scanned live.
                 Task {
@@ -267,7 +268,10 @@ struct CameraView: View {
             Task {
                 let data = try? await item.loadTransferable(type: Data.self)
                 pickedPhoto = nil
-                if let data { cameraManager.capturedPhotoData = data }
+                if let data {
+                    cameraManager.capturedDepth = nil   // an older photo: no depth reading of its own
+                    cameraManager.capturedPhotoData = data
+                }
                 else { aiService.errorMessage = "Couldn't open that photo. Try another one." }
             }
         }

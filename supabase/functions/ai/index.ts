@@ -1,4 +1,4 @@
-// POST { action: "scan", image, entitlement? }            -> { items, remaining }
+// POST { action: "scan", image, depth?, entitlement? }            -> { items, remaining }
 // POST { action: "ask", question, log, entitlement? }       -> { answer, remaining }
 // Errors: { error: code, message } with 400 invalid | 401 unauthorized | 403 pro_required |
 //         413 too_large | 422 off_topic / crisis / no_food | 429 quota / slow_down | 503 busy | 502 error
@@ -14,7 +14,7 @@ import { admin, ipHash, requireUser } from "../_shared/supabase.ts";
 import { verifyPro } from "../_shared/apple_entitlement.ts";
 import {
   AIRequest, ASK_SYSTEM, AskReply, buckets, checkQuestion, cleanAnswer, cleanHistory, cleanLog, cleanMeal, cleanScan,
-  dailyLimit, decodeJpeg, type Kind, MAX_BODY_BYTES, MODEL, type Plan, REFUSALS, SCAN_EFFORT, SCAN_MODEL, SCAN_SYSTEM,
+  dailyLimit, decodeJpeg, decodePng, depthNote, type Kind, MAX_BODY_BYTES, MODEL, type Plan, REFUSALS, SCAN_EFFORT, SCAN_MODEL, SCAN_SYSTEM,
   ScanReply,
 } from "../_shared/ai_rules.ts";
 
@@ -67,6 +67,8 @@ Deno.serve(async (req) => {
   if (body.action === "scan") {
     image = decodeJpeg(body.image);
     if (!image) return fail(400, "invalid", "That photo couldn't be read.");
+    // A bad height map isn't worth failing the scan over: the photo alone still works.
+    if (body.depth && !decodePng(body.depth.heightMap)) body.depth = undefined;
   } else {
     const check = checkQuestion(body.question);
     if (!check.ok) return fail(check.code === "invalid" ? 400 : 422, check.code, REFUSALS[check.code]);
@@ -124,6 +126,12 @@ Deno.serve(async (req) => {
           role: "user",
           content: [
             { type: "image", source: { type: "base64", media_type: "image/jpeg", data: body.image } },
+            ...(body.depth
+              ? [
+                { type: "image" as const, source: { type: "base64" as const, media_type: "image/png" as const, data: body.depth.heightMap } },
+                { type: "text" as const, text: depthNote(body.depth) },
+              ]
+              : []),
             { type: "text", text: "List every food in this photo, with amounts." },
           ],
         }],

@@ -8,14 +8,13 @@ import SwiftData
 /// into a slot, and what's inside a tile never moves). Letting go places it and ends rearranging. The header with the
 /// date stays on top. Settings → Home layout puts the original order back.
 enum HomeSection: String, CaseIterable, Identifiable {
-    case ask, dates, calories, addFood, waterSun, meals
+    case dates, calories, addFood, waterSun, meals
 
     var id: String { rawValue }
 
     /// Spoken by VoiceOver while rearranging.
     var name: String {
         switch self {
-        case .ask: String(localized: "Ask")
         case .dates: String(localized: "Dates")
         case .calories: String(localized: "Calories")
         case .addFood: String(localized: "Add food")
@@ -28,7 +27,7 @@ enum HomeSection: String, CaseIterable, Identifiable {
 enum HomeLayout {
     static let storageKey = "homeLayout"
     /// The original order: Add food sits right under the calorie ring.
-    static let standard: [HomeSection] = [.ask, .dates, .calories, .addFood, .waterSun, .meals]
+    static let standard: [HomeSection] = [.dates, .calories, .addFood, .waterSun, .meals]
 
     /// The saved order, keeping every tile exactly once even if the app gained or lost one since it was saved.
     static func order(from stored: String) -> [HomeSection] {

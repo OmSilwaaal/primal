@@ -1,6 +1,6 @@
 import XCTest
 
-/// Ask from Home: the bar opens a chat; the field starts empty (its hint goes as you type); a question gets an
+/// Ask from Home: the header's Ask button opens a chat; the field starts empty (its hint goes as you type); a question gets an
 /// answer in the chat; the chat closes.
 final class AskChatUITests: XCTestCase {
     func testAskFromHome() {
@@ -9,8 +9,10 @@ final class AskChatUITests: XCTestCase {
         app.launch()
 
         let bar = app.buttons["Ask Avalon"].firstMatch
-        XCTAssertTrue(bar.waitForExistence(timeout: 10), "no ask bar on Home")
-        XCTAssertTrue(bar.isHittable, "the ask bar should be on screen without scrolling")
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "no Ask button on Home")
+        // Once Home's opening animation has settled.
+        let onScreen = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: bar)
+        wait(for: [onScreen], timeout: 5)
         bar.tap()
 
         let field = app.textViews["Your question"].firstMatch.exists ? app.textViews["Your question"].firstMatch

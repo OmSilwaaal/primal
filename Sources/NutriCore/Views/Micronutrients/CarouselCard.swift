@@ -24,17 +24,8 @@ struct CarouselCard: View {
                             .font(.display(44)).foregroundColor(.white)
                             .lineLimit(1).minimumScaleFactor(0.55)
                         if summary.isSeasonal {
-                            // How many of the season's foods you've had lately, then which season it is.
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(alignment: .lastTextBaseline, spacing: 6) {
-                                    DotMatrixText(text: "\(summary.seasonalEaten)", pitch: 4)
-                                    Text("/ \(summary.seasonal.count) eaten").font(.mono(12, .semibold))
-                                        .foregroundColor(.white.opacity(0.85))
-                                }
-                                Text("\(summary.seasonName) · in season now")
-                                    .font(.mono(11, .semibold)).tracking(0.88).textCase(.uppercase)
-                                    .foregroundColor(.white.opacity(0.75))
-                            }
+                            // The season and its numbers sit in the face below, after a weather card.
+                            EmptyView()
                         } else if kind == .guide {
                             // The Guide has no score: its number is how many nutrients it explains.
                             HStack(alignment: .lastTextBaseline, spacing: 6) {
@@ -56,9 +47,9 @@ struct CarouselCard: View {
                         .accessibilityHidden(true)
                 }
                 if summary.isSeasonal {
-                    Spacer(minLength: 18)
-                    SeasonalList(picks: summary.seasonal)
-                    Spacer(minLength: 18)
+                    Spacer(minLength: 6)
+                    SeasonalFace(summary: summary, size: size)
+                    Spacer(minLength: 0)
                 } else if kind == .guide {
                     Spacer(minLength: 18)
                     GuideFactsList(items: summary.items)
@@ -113,31 +104,6 @@ private struct CardGlass: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-/// The season's foods on the card, one per row: a lime tick when you've had it in the last two weeks, an outline
-/// when not yet, and what it's richest in.
-private struct SeasonalList: View {
-    let picks: [SeasonalPick]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(picks) { pick in
-                HStack(spacing: 10) {
-                    Image(systemName: pick.eaten ? "checkmark.circle.fill" : "circle")
-                        .font(.ui(size: 16, weight: .medium))
-                        .foregroundColor(pick.eaten ? .vitalisLime : .white.opacity(0.45))
-                    Text(pick.food.name).font(.ui(size: 15, weight: .semibold)).foregroundColor(.white)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                    Spacer(minLength: 6)
-                    Text(pick.food.nutrients.first ?? "").font(.mono(10, .semibold)).tracking(0.5).textCase(.uppercase)
-                        .foregroundColor(.white.opacity(0.7))
-                        .lineLimit(1)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
     }
 }
 

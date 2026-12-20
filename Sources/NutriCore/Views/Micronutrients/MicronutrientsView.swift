@@ -423,6 +423,13 @@ struct DataWheel: View {
             }
             if SceneMixer.shared.position != physics.position { SceneMixer.shared.position = physics.position }
             if DotWheel.shared.position != physics.position { DotWheel.shared.position = physics.position }
+            #if DEBUG
+            // Screenshots: `-uiTestWheelAt 3.3` holds the wheel part way between cards.
+            let args = ProcessInfo.processInfo.arguments
+            if let i = args.firstIndex(of: "-uiTestWheelAt"), i + 1 < args.count, let at = Double(args[i + 1]) {
+                physics.jump(to: at)
+            }
+            #endif
         }
         .onDisappear { physics.stop() }
         .onChange(of: index) { _, new in

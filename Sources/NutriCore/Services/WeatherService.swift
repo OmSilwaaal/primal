@@ -13,6 +13,12 @@ final class WeatherService: ObservableObject {
         let code: Int
         let isDay: Bool
 
+        /// The temperature as a number in the user's preferred unit (64 in the US, 18 elsewhere).
+        var temperatureValue: Double {
+            Measurement(value: celsius, unit: UnitTemperature.celsius)
+                .converted(to: UnitTemperature(forLocale: .current, usage: .weather)).value
+        }
+
         /// Temperature in the user's preferred unit, e.g. "64°".
         var temperature: String {
             Measurement(value: celsius, unit: UnitTemperature.celsius)

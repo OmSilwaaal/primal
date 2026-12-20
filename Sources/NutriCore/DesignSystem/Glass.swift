@@ -159,6 +159,31 @@ extension View {
     }
 }
 
+extension View {
+    /// A sheet on Liquid Glass (iOS 26), tinted nearly opaque so it reads like a solid card with glass edges and
+    /// light; a near-solid frosted fill before iOS 26 and with Reduce Transparency.
+    func liquidGlassSheetBackground() -> some View {
+        self
+            .environment(\.glassNested, true)
+            .presentationBackground { LiquidGlassSheetFill() }
+    }
+}
+
+private struct LiquidGlassSheetFill: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if #available(iOS 26.0, *), !reduceTransparency {
+            Color.clear
+                .glassEffect(.regular.tint(Mono.sheetInk.opacity(0.92)), in: Rectangle())
+                .environment(\.colorScheme, .dark)
+        } else {
+            Mono.sheetInk.opacity(reduceTransparency ? 1 : 0.94).background(.thinMaterial)
+                .environment(\.colorScheme, .dark)
+        }
+    }
+}
+
 // MARK: - Bottom panel
 
 extension View {

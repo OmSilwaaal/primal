@@ -205,35 +205,29 @@ struct ProfileView: View {
 
     private func bento(_ profile: UserProfile) -> some View {
         let week = weekMeals
-        let average = Self.dailyAverage(week)
         let latestPhoto = week.first(where: { $0.photoData != nil })?.photoData
 
         return GlassGroup(spacing: 4) {
             FlexRow(ratios: [1.1, 1], spacing: 10) {
-                // This week's energy. (Today's is Home's ring; this is the 7-day average against the target.)
-                Button { panel = .energy } label: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Week").font(.ui(size: 17, weight: .medium)).foregroundColor(.white.opacity(0.85))
-                        TileRing(eaten: average, goal: profile.dailyCalorieGoal, caption: "a day · of")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    // The landing page's line drawings: the sprig rising out of the corner.
-                    .background(alignment: .bottomTrailing) {
-                        Image(LineArt.sprig.rawValue).resizable().scaledToFit()
-                            .frame(width: 104, height: 104)
-                            .opacity(0.25)   // faint, so the ring stays the focus
-                            .offset(x: 18, y: 22)
-                            .accessibilityHidden(true)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-                    .vitalisGlass(RoundedRectangle(cornerRadius: 30, style: .continuous), tint: .vitalisLime, interactive: true)
-                    .contentShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                // This month's goals: a dot per day, on target or not. (The week's energy is in Trends and History.)
+                Button { route = .goals } label: {
+                    GoalsMonthTile(meals: recentMeals, goal: profile.dailyCalorieGoal)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        // The landing page's line drawings: the sprig rising out of the corner.
+                        .background(alignment: .bottomTrailing) {
+                            Image(LineArt.sprig.rawValue).resizable().scaledToFit()
+                                .frame(width: 104, height: 104)
+                                .opacity(0.18)
+                                .offset(x: 18, y: 22)
+                                .accessibilityHidden(true)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                        .vitalisGlass(RoundedRectangle(cornerRadius: 30, style: .continuous), tint: .vitalisLime, interactive: true)
+                        .contentShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("This week, \(Int(average)) kilocalories a day on average, of \(Int(profile.dailyCalorieGoal))")
-                .accessibilityHint("Opens this week's energy")
+                .accessibilityHint("Opens your goals")
 
                 VStack(spacing: 10) {
                     HStack(spacing: 10) {
@@ -245,9 +239,19 @@ struct ProfileView: View {
                         }
                     }
                     HStack(spacing: 10) {
-                        smallTile(tint: Color(hex: "#0A0B0A"), label: "Goals this month", action: { route = .goals }) {
-                            MiniGoalsMonth(meals: recentMeals, goal: profile.dailyCalorieGoal)
-                                .padding(10)
+                        // This week's trophy, the one the daily brief awards; tapping opens the brief.
+                        let tier = weekTier(profile)
+                        smallTile(tint: tier == .none ? nil : tier.colors.dark.opacity(0.55),
+                                  label: tier == .none ? "No trophy yet this week" : "This week's trophy, \(tier.title)",
+                                  action: { Haptics.tap(); DailyBriefGate.open() }) {
+                            VStack(spacing: 6) {
+                                TrophyBadge(tier: tier, size: 26)
+                                Text(tier == .none ? "No trophy" : tier.title)
+                                    .font(.ui(size: 12, weight: .semibold)).foregroundColor(.white)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .accessibilityHidden(true)
                         }
                         smallTile(tint: Color(hex: "#6E9A5B"), photo: latestPhoto,
                                   label: "History, \(week.count) meals in the last 7 days", action: { panel = .history }) {
@@ -269,6 +273,12 @@ struct ProfileView: View {
         }
         // No moving light on these tiles, and no tilt: the cluster stays still and centred.
         .environment(\.vitalisUnlit, true)
+    }
+
+    /// The week's trophy as the daily brief awards it (the seven full days before today).
+    private func weekTier(_ profile: UserProfile) -> AwardTier {
+        WeekReview.lastSevenDays(meals: recentMeals, goals: NutrientGoals.from(profile))
+            .awards.first { $0.id == "week" }?.tier ?? .none
     }
 
     /// A small tile's face: an icon over its name, centred, so no tile is ever blank.
@@ -734,9 +744,9 @@ private struct TileRing: View {
     }
 }
 
-/// This month at a glance in a small tile: a tiny dot per day (Moss on target, Ember off target, faint when nothing
-/// was logged, white for today) under a small "Goals" label.
-private struct MiniGoalsMonth: View {
+/// This month at a glance in Profile's large tile: how many days were on target over a dot per day (Moss on
+/// target, Ember off target, faint when nothing was logged, white for today).
+private struct GoalsMonthTile: View {
     let meals: [MealEntry]
     let goal: Double
 
@@ -749,17 +759,22 @@ private struct MiniGoalsMonth: View {
         let blanks = MonthMath.leadingBlanks(month)
         let days = MonthMath.days(in: month)
         let onTarget = days.filter { DayGoal(kcal: byDay[$0] ?? 0, goal: goal) == .onTarget }.count
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                AlgizMark().fill(Color.vitalisLime).frame(width: 7, height: 9)
-                Text("Goals").font(.ui(size: 11, weight: .semibold)).foregroundColor(.white)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Goals").font(.ui(size: 17, weight: .medium)).foregroundColor(.white.opacity(0.85))
+            Spacer(minLength: 8)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(onTarget)").font(.display(34)).foregroundColor(.white)
+                    .contentTransition(.numericText())
+                Text(onTarget == 1 ? "day on target" : "days on target")
+                    .font(.ui(size: 12)).foregroundColor(.white.opacity(0.7))
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }
-            Spacer(minLength: 0)
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(5), spacing: 3), count: 7), alignment: .leading, spacing: 3) {
-                ForEach(0..<blanks, id: \.self) { _ in Color.clear.frame(height: 5) }
+            Spacer(minLength: 8)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(9), spacing: 6), count: 7), alignment: .leading, spacing: 6) {
+                ForEach(0..<blanks, id: \.self) { _ in Color.clear.frame(height: 9) }
                 ForEach(days, id: \.self) { day in
                     Circle().fill(color(DayGoal(kcal: byDay[day] ?? 0, goal: goal), today: day == today, future: day > today))
-                        .frame(width: 5, height: 5)
+                        .frame(width: 9, height: 9)
                 }
             }
         }
@@ -773,7 +788,7 @@ private struct MiniGoalsMonth: View {
         switch g {
         case .onTarget: return .ncMoss
         case .offTarget: return .ncEmber
-        case .none: return .white.opacity(future ? 0.12 : 0.28)
+        case .none: return .white.opacity(future ? 0.14 : 0.3)
         }
     }
 }
@@ -1223,6 +1238,7 @@ struct DotMatrixText: View {
         ".": ["0", "0", "0", "0", "0", "0", "1"],
         ",": ["0", "0", "0", "0", "0", "1", "1"],
         "-": ["000", "000", "000", "111", "000", "000", "000"],
+        "°": ["111", "101", "111", "000", "000", "000", "000"],
         "—": ["000", "000", "000", "111", "000", "000", "000"],
         " ": ["00", "00", "00", "00", "00", "00", "00"],
     ]
@@ -1238,7 +1254,12 @@ struct DotMatrixText: View {
         var rel = (Double(slot) - wheel.position).truncatingRemainder(dividingBy: n)
         if rel >= n / 2 { rel -= n }
         if rel < -n / 2 { rel += n }
-        return CGFloat(max(-1, min(1, rel * 1.25)))
+        // In step with the wheel's switch, which happens halfway between cards (the line under the wheel and the
+        // haptic change there): the leaving number has come apart by then and the arriving one gathers from there,
+        // eased so it starts and lands softly rather than snapping at the ends.
+        let x = min(1, abs(rel) / 0.55)
+        let eased = x * x * (3 - 2 * x)
+        return CGFloat(rel < 0 ? -eased : eased)
     }
 
     /// Room around the number for the points to drift into, in pitches.

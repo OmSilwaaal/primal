@@ -105,6 +105,7 @@
 		85190B464E56E65E69F9B15F /* SocialRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 651FF95EEE52F10338346893 /* SocialRules.swift */; };
 		872B186F016DFE4CA383591E /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C40E1E923AF5B43E2EBB1B /* Brand.swift */; };
 		875781566DE5DFE9445A464D /* NutrientPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 545E4E07743CA37C2C2FC4B8 /* NutrientPill.swift */; };
+		87D8DA2200BB2A45A199DA04 /* SeasonalCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40718E76D33BDFEA1C9D5FA /* SeasonalCard.swift */; };
 		882EFFCD16B6736E93137501 /* AvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5721D3F0BB02B467F85E77B4 /* AvatarView.swift */; };
 		895CB68B877CC2A0C2E251D2 /* AppLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF689F1F37B60A7BE6B69CF3 /* AppLanguage.swift */; };
 		8B0ED450CD55785B6C63B803 /* CarouselCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81D5661F2993C909DBED3AE5 /* CarouselCard.swift */; };
@@ -338,6 +339,7 @@
 		AF125DA9A68420B8F434A5F6 /* GoalsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalsUITests.swift; sourceTree = "<group>"; };
 		B01121074273574E03EA87A3 /* RecallService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecallService.swift; sourceTree = "<group>"; };
 		B29170599826277F533BBD18 /* LegalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegalView.swift; sourceTree = "<group>"; };
+		B40718E76D33BDFEA1C9D5FA /* SeasonalCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeasonalCard.swift; sourceTree = "<group>"; };
 		B5AADEDA754664969AA15E67 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B893FB3E8EAABBB0EF48F418 /* FoodSearchRanking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodSearchRanking.swift; sourceTree = "<group>"; };
 		BA1D84E7C29325F48353C095 /* DataDetailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataDetailTests.swift; sourceTree = "<group>"; };
@@ -838,6 +840,7 @@
 				8553A6D92E1D4E7879A71878 /* MicronutrientsView.swift */,
 				2C5A0AF6C33F23F863FA66E2 /* NutrientGuide.swift */,
 				545E4E07743CA37C2C2FC4B8 /* NutrientPill.swift */,
+				B40718E76D33BDFEA1C9D5FA /* SeasonalCard.swift */,
 				ADE09B9F63831100B2C8E4B3 /* WeekCharts.swift */,
 			);
 			path = Micronutrients;
@@ -1158,6 +1161,7 @@
 				A408D166DCBEE96D8F6B1217 /* Reminders.swift in Sources */,
 				D3D2ACB1B1ADC9CF11B120F4 /* RiskEngine.swift in Sources */,
 				E3E89EC70672CB4AF7E3F51D /* SearchView.swift in Sources */,
+				87D8DA2200BB2A45A199DA04 /* SeasonalCard.swift in Sources */,
 				8FE4FE68813686A46CBB5343 /* SeasonalGuide.swift in Sources */,
 				5E5D0B0C334B469D83E89FC8 /* ServingUnit.swift in Sources */,
 				2816C0BABA51C569E3E0FF6C /* SetNewPasswordView.swift in Sources */,

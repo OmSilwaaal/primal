@@ -20,6 +20,11 @@ final class AvalonFeaturesUITests: XCTestCase {
         add(a)
     }
 
+    /// Home's Sun tile ("Sun, 0, of 30 min"), not the header's date ("Sun, Dec 20, …").
+    private func sunTile(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label MATCHES %@", "Sun, [0-9]+, of .*")).firstMatch
+    }
+
     private func element(_ app: XCUIApplication, labelBeginsWith prefix: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@", prefix)).firstMatch
     }
@@ -110,53 +115,63 @@ final class AvalonFeaturesUITests: XCTestCase {
     func testHomeBarRearrangeAndReset() {
         let app = launch(["-homeLayout", ""])
         let addFood = app.buttons["Add food"].firstMatch
-        let ask = app.buttons["Ask Avalon"].firstMatch
+        let water = element(app, labelBeginsWith: "Water")
+        // Sun's frame is the tile's own (Water's takes in its wave art), so slots are measured on it.
+        let sun = sunTile(app)
         XCTAssertTrue(addFood.waitForExistence(timeout: 10), "no Add food bar on Home")
         XCTAssertTrue(app.buttons["Talk to add food"].exists, "no microphone on the bar")
-        XCTAssertGreaterThan(addFood.frame.minY, ask.frame.maxY, "Add food should sit below the ring, under Ask")
-        sleep(1)
+        XCTAssertTrue(app.buttons["Ask Avalon"].firstMatch.exists, "no Ask button in the header")
+        XCTAssertTrue(water.waitForExistence(timeout: 5), "no Water tile")
+        sleep(2)   // Home's opening animation
+        let firstSlot = addFood.frame.minY
+        XCTAssertEqual(sun.frame.minY - addFood.frame.maxY, 12, accuracy: 3, "Add food should sit right above water and sun")
         shot(app, "home")
 
-        // One motion, as a finger would: hold the Add food bar, then drag it slowly up past the dates and Ask.
-        // It lands in Ask's slot, and letting go ends rearranging: no Done left to tap, nothing opened.
+        // One motion, as a finger would: hold the Add food bar, then drag it slowly down past water and sun.
+        // It lands in their slot, and letting go ends rearranging: no Done left to tap, nothing opened.
         let from = addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-        let to = ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
+        let to = water.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95))
         from.press(forDuration: 0.6, thenDragTo: to, withVelocity: XCUIGestureVelocity(220), thenHoldForDuration: 0.3)
         let done = app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitForNonExistence(timeout: 2), "rearranging didn't end when the tile was let go")
         XCTAssertFalse(app.staticTexts["Hold and drag a tile to move it"].exists)
         XCTAssertFalse(app.textFields.firstMatch.waitForExistence(timeout: 1), "the hold also opened search")
         shot(app, "home-dragged")
-        XCTAssertLessThan(addFood.frame.minY, ask.frame.minY, "the tile didn't move up a slot")
-        // It settled exactly into the top slot (no offset left over), with the gap above Ask.
-        XCTAssertEqual(ask.frame.minY - addFood.frame.maxY, 12, accuracy: 3, "the tile didn't settle into its slot")
+        XCTAssertGreaterThan(addFood.frame.minY, sun.frame.minY, "the tile didn't move down a slot")
+        // It settled exactly into its slot (no offset left over), with the gap under water and sun.
+        // Everything settled exactly into its slot (no offset left over): water and sun took the panel's first
+        // slot, where Add food was, and Add food's frame stays put.
+        XCTAssertEqual(sun.frame.minY, firstSlot, accuracy: 3, "water and sun didn't settle into the first slot")
+        let settled = addFood.frame.minY
+        usleep(500_000)
+        XCTAssertEqual(addFood.frame.minY, settled, accuracy: 1, "the tile was still moving")
 
-        // Home is back to normal: a tap on a tile works again (Ask opens), and closes.
-        ask.tap()
-        let close = app.buttons["Close"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 3), "a tap after rearranging didn't open Ask")
-        close.tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 3))
+        // Home is back to normal: a tap on a tile works again (Water opens its sheet), and closes.
+        water.tap()
+        let add = element(app, labelBeginsWith: "Add 250")
+        XCTAssertTrue(add.waitForExistence(timeout: 3), "a tap after rearranging didn't open Water")
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(add.waitForNonExistence(timeout: 3))
 
-        // A second hold-and-drag moves it back down, and again ends on letting go; a third puts it back up.
+        // A second hold-and-drag moves it back up, and again ends on letting go; a third puts it back down.
         addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.9)),
+            .press(forDuration: 0.5, thenDragTo: water.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)),
                    withVelocity: XCUIGestureVelocity(160), thenHoldForDuration: 0.3)
         XCTAssertTrue(done.waitForNonExistence(timeout: 2))
-        XCTAssertGreaterThan(addFood.frame.minY, ask.frame.minY, "the second drag didn't move it back")
+        XCTAssertLessThan(addFood.frame.minY, water.frame.minY, "the second drag didn't move it back")
         addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)),
+            .press(forDuration: 0.5, thenDragTo: water.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95)),
                    withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.2)
         XCTAssertTrue(done.waitForNonExistence(timeout: 2))
-        XCTAssertLessThan(addFood.frame.minY, ask.frame.minY)
+        XCTAssertGreaterThan(addFood.frame.minY, water.frame.minY)
 
         // It stays where it was put.
         app.terminate()
         let again = launch()
         let addFood2 = again.buttons["Add food"].firstMatch
-        let ask2 = again.buttons["Ask Avalon"].firstMatch
+        let water2 = element(again, labelBeginsWith: "Water")
         XCTAssertTrue(addFood2.waitForExistence(timeout: 10))
-        XCTAssertLessThan(addFood2.frame.minY, ask2.frame.minY, "the new order wasn't kept")
+        XCTAssertGreaterThan(addFood2.frame.minY, water2.frame.minY, "the new order wasn't kept")
 
         // Settings → Reset Home layout puts it back.
         again.buttons["Profile"].firstMatch.tap()
@@ -172,7 +187,7 @@ final class AvalonFeaturesUITests: XCTestCase {
         again.buttons["Home"].firstMatch.tap()
         XCTAssertTrue(addFood2.waitForExistence(timeout: 5))
         sleep(1)
-        XCTAssertGreaterThan(addFood2.frame.minY, ask2.frame.maxY, "reset didn't restore the order")
+        XCTAssertLessThan(addFood2.frame.minY, water2.frame.minY, "reset didn't restore the order")
     }
 
     /// Logs colostrum into the real (not sample) store, through Add food, so a normal launch has a ring to grow.
@@ -209,15 +224,15 @@ final class AvalonFeaturesUITests: XCTestCase {
         sleep(3)
         app.buttons["Home"].firstMatch.tap()
         sleep(4)
-        let ask = app.buttons["Ask Avalon"].firstMatch
+        let water = element(app, labelBeginsWith: "Water")
         addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            .press(forDuration: 0.6, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)),
+            .press(forDuration: 0.6, thenDragTo: water.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95)),
                    withVelocity: XCUIGestureVelocity(120), thenHoldForDuration: 0.5)
         sleep(2)
-        XCTAssertLessThan(addFood.frame.minY, ask.frame.minY)
+        XCTAssertGreaterThan(addFood.frame.minY, water.frame.minY)
         // Put it back so the phone-style layout is the standard one.
         addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95)),
+            .press(forDuration: 0.5, thenDragTo: water.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)),
                    withVelocity: XCUIGestureVelocity(120), thenHoldForDuration: 0.5)
         sleep(1)
         XCTAssertFalse(app.buttons["Done"].firstMatch.exists)
@@ -342,12 +357,12 @@ final class AvalonFeaturesUITests: XCTestCase {
         }
         sleep(1)
         phase("home-drag")
-        let addFood = app.buttons["Add food"].firstMatch, ask = app.buttons["Ask Avalon"].firstMatch
+        let addFood = app.buttons["Add food"].firstMatch, water = element(app, labelBeginsWith: "Water")
         addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)),
+            .press(forDuration: 0.5, thenDragTo: water.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95)),
                    withVelocity: XCUIGestureVelocity(150), thenHoldForDuration: 0.3)
         addFood.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            .press(forDuration: 0.5, thenDragTo: ask.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95)),
+            .press(forDuration: 0.5, thenDragTo: water.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)),
                    withVelocity: XCUIGestureVelocity(150), thenHoldForDuration: 0.3)
         sleep(1)
         phase("tabs")

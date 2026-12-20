@@ -1,38 +1,5 @@
 import SwiftUI
 
-/// Home's ask bar: one tap opens the Ask chat. It's a button, not a text field, so there's no placeholder to
-/// clear; the chat's own field starts empty with a hint that disappears as you type.
-struct AskBar: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button {
-            Haptics.tap()
-            action()
-        } label: {
-            HStack(spacing: 12) {
-                AlgizMark().fill(Mono.text).frame(width: 13, height: 16)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color.white.opacity(0.12)))
-                Text("Ask about food or your meals")
-                    .font(.ui(size: 15)).foregroundColor(Mono.label)
-                    .lineLimit(1).minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up").font(.ui(size: 14, weight: .bold)).foregroundColor(Mono.onWhite)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(Mono.text))
-            }
-            .padding(.leading, 10).padding(.trailing, 10)
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .contentShape(Capsule())
-            .vitalisGlass(Capsule(), interactive: true)
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.98))
-        .accessibilityLabel("Ask Avalon")
-        .accessibilityHint("Opens a chat about food and your meals")
-    }
-}
-
 /// Ask: a chat about food and your own meals. Questions and answers stay for the session.
 struct AskChatView: View {
     let meals: [MealEntry]

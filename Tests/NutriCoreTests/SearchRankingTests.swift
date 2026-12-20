@@ -158,9 +158,10 @@ final class SearchRankingTests: XCTestCase {
 
     func testHomeLayoutKeepsEveryTileOnce() {
         XCTAssertEqual(HomeLayout.order(from: ""), HomeLayout.standard)
-        XCTAssertEqual(HomeLayout.order(from: "meals,ask,meals,bogus"),
-                       [.meals, .ask, .dates, .calories, .addFood, .waterSun])
-        let moved: [HomeSection] = [.calories, .addFood, .ask, .dates, .waterSun, .meals]
+        // "ask" was a tile once (Ask is the header's button now): a saved order that has it drops it.
+        XCTAssertEqual(HomeLayout.order(from: "meals,ask,dates,meals,bogus"),
+                       [.meals, .dates, .calories, .addFood, .waterSun])
+        let moved: [HomeSection] = [.calories, .addFood, .dates, .waterSun, .meals]
         XCTAssertEqual(HomeLayout.order(from: HomeLayout.encode(moved)), moved)
         XCTAssertEqual(HomeLayout.standard.firstIndex(of: .addFood), HomeLayout.standard.firstIndex(of: .calories)! + 1,
                        "Add food sits right under the calorie ring")

@@ -117,12 +117,14 @@ struct DashboardView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: Bento.gap) {
                     BentoHomeHeader(day: selectedDay, onToday: isToday ? nil : { select(Calendar.current.startOfDay(for: .now)) },
-                                    weatherSymbol: weather.current?.symbol, onWeather: openWeather) {
+                                    weather: weather.current, onWeather: gate(openWeather), onAsk: gate { showAsk = true }) {
                         DaySummaryCard(day: selectedDay, calories: dayMeals.totalCalories, goal: goals.calories,
                                        protein: dayMeals.totalProtein, carbs: dayMeals.totalCarbs, fat: dayMeals.totalFat,
                                        waterLitres: (drinksMl + foodWaterMl) / 1000, sunMinutes: daySunMinutes)
                     }
                     .padding(.top, 8)
+                    // The first-open reminder under the chat button hangs over the tile below.
+                    .zIndex(1)
                     // While rearranging, the edit bar takes the header's place.
                     .opacity(editing ? 0 : 1)
                     .allowsHitTesting(!editing)
@@ -133,6 +135,17 @@ struct DashboardView: View {
                     }
                 }
                 .coordinateSpace(name: Self.space)
+                // One frosted panel behind every tile under the calorie section, worked out from the tiles' slots
+                // (not their drawn positions), so it follows the order as tiles are carried in and out of it.
+                .background(alignment: .topLeading) {
+                    if let rect = groupRect {
+                        HomeGroupPanel()
+                            .frame(width: rect.width, height: rect.height)
+                            .offset(x: rect.minX, y: rect.minY)
+                            .animation(Motion.small, value: rect)
+                            .allowsHitTesting(false)
+                    }
+                }
                 // Touch and hold a tile to lift it (see HomeHoldRecognizer: a swipe always scrolls the page).
                 .background {
                     HomeHoldRecognizer(canBegin: { section(at: $0) != nil },
@@ -165,6 +178,15 @@ struct DashboardView: View {
             .navigationTitle("Home") // names the back button on pushed screens
             .navigationDestination(item: $pushed) { $0.destination }
             .sheet(item: $editingMeal) { MealEditSheet(meal: $0) }
+            #if DEBUG
+            // Screenshots: `-uiTestWater` / `-uiTestSun` open those sheets.
+            .task {
+                try? await Task.sleep(for: .milliseconds(800))
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-uiTestWater") { showWater = true }
+                if args.contains("-uiTestSun") { showSun = true }
+            }
+            #endif
             .sheet(isPresented: $showAsk) { AskChatView(meals: meals) }
             .sheet(isPresented: $showWater) {
                 WaterSheet(drinksMl: drinksMl, foodMl: foodWaterMl) { ml in
@@ -250,14 +272,12 @@ struct DashboardView: View {
 
     @ViewBuilder private func content(_ section: HomeSection) -> some View {
         switch section {
-        case .ask:
-            // Ask: one tap from opening the app.
-            AskBar(action: gate { showAsk = true })
         case .dates:
             // Past days: scroll the drum back; the tiles below follow the day it lands on (view-only).
             DateWheel(days: EatingCycle.history(meals: meals, calorieGoal: baseGoals.calories),
                       selected: selectedDay, onSelect: { day in if tapsAllowed { select(day) } })
-                .padding(.horizontal, -Bento.margin)
+                // To the screen's edges, or inside the panel to its edges.
+                .padding(.horizontal, isGrouped(.dates) ? -Self.groupInset : -Bento.margin)
                 // Back to today sits at the wheel's right end (where today is), so the title never squeezes.
                 .overlay(alignment: .trailing) {
                     if !isToday {
@@ -352,6 +372,9 @@ struct DashboardView: View {
     private func arranged(_ section: HomeSection, index: Int) -> some View {
         let lifted = dragging == section
         return content(section)
+            // Inside the panel, inset from its edges.
+            .padding(.horizontal, isGrouped(section) ? Self.groupInset : 0)
+            .animation(lifted ? nil : Motion.small, value: isGrouped(section))
             // While rearranging, a clear cover takes the touches, so the tile's own buttons and scrolling don't.
             .overlay { if editing { Color.clear.contentShape(Rectangle()) } }
             // Lifted, a soft shadow under it: a blurred shape behind the tile, not a shadow of the tile itself.
@@ -374,6 +397,9 @@ struct DashboardView: View {
                     Color.clear.preference(key: HomeSectionFrames.self, value: [section: g.frame(in: .named(Self.space))])
                 }
             }
+            // Room above the panel's first tile (outside the measured frame, so slots stay exact; see slotCentre).
+            .padding(.top, section == firstGrouped ? Self.groupLead : 0)
+            .animation(lifted ? nil : Motion.small, value: firstGrouped)
             .accessibilityActions {
                 if editing {
                     Button("Move up") { move(section, by: -1) }
@@ -385,14 +411,50 @@ struct DashboardView: View {
     /// Where a tile's centre sits in its slot, from the current order and each tile's height, so it's right the
     /// moment the order changes (measured frames arrive a frame later).
     private func slotCentre(_ section: HomeSection) -> CGFloat {
-        let top = order.compactMap { frames[$0]?.minY }.min() ?? 0
-        var y = top
+        slot(section).midY
+    }
+
+    /// A tile's slot (top and height) from the current order and each tile's measured height, including the room
+    /// above the panel's first tile.
+    private func slot(_ section: HomeSection) -> (minY: CGFloat, midY: CGFloat, maxY: CGFloat) {
+        let first = firstGrouped
+        var y = order.compactMap { frames[$0]?.minY }.min() ?? 0
         for s in order {
             let h = frames[s]?.height ?? 0
-            if s == section { return y + h / 2 }
+            if s == first, s != order.first { y += Self.groupLead }
+            if s == section { return (y, y + h / 2, y + h) }
             if h > 0 { y += h + Bento.gap }
         }
-        return y
+        return (y, y, y)
+    }
+
+    // MARK: Grouping
+
+    /// The panel's padding around its tiles, and the extra room between the calorie section and the panel.
+    static let groupInset: CGFloat = 10
+    static let groupLead: CGFloat = 12
+
+    /// The tiles in the panel: everything after the calorie section in the current order.
+    private var grouped: [HomeSection] {
+        guard let i = order.firstIndex(of: .calories) else { return order }
+        return Array(order[(i + 1)...])
+    }
+
+    private func isGrouped(_ section: HomeSection) -> Bool { grouped.contains(section) }
+
+    /// The panel's first tile that has any height (Add food is hidden on past days).
+    private var firstGrouped: HomeSection? {
+        grouped.first { (frames[$0]?.height ?? 1) > 0 }
+    }
+
+    /// The panel, around the grouped tiles' slots; nil when nothing comes after the calorie section.
+    private var groupRect: CGRect? {
+        let shown = grouped.filter { (frames[$0]?.height ?? 0) > 0 }
+        guard let first = shown.first, let last = shown.last,
+              let width = order.compactMap({ frames[$0]?.width }).max() else { return nil }
+        let top = slot(first).minY - Self.groupInset
+        let bottom = slot(last).maxY + Self.groupInset
+        return CGRect(x: 0, y: top, width: width, height: bottom - top)
     }
 
     /// The tile under a point in the tiles' stack, if a hold there may lift it. The meals' rows have their own menu
@@ -610,47 +672,92 @@ extension EatingCycle.Mark {
 
 // MARK: - Header
 
-/// "Sunday, Nov 1" over the big title (Today, Yesterday or the weekday), with round glass Weather and Share buttons.
-/// (Profile is the tab bar's.)
-/// A "Today" capsule appears on past days. One fixed row, so nothing below jumps when it appears.
+/// The top of Home: the weather now as Apple's symbol and the temperature ("☀ 12°") over the day ("Sun, Dec 20, Today"), and on the right
+/// the Ask chat and Share as round glass buttons. Tapping the weather opens the weather card (asking for location the
+/// first time). The first time Home opens, a small "Ask about your meals" note points at the chat button for a few
+/// seconds. A "Today" capsule appears on past days. One fixed row, so nothing below jumps.
 private struct BentoHomeHeader<Card: View>: View {
     let day: Date
     /// Set when a past day is showing.
     let onToday: (() -> Void)?
-    /// The current conditions' symbol, once known.
-    let weatherSymbol: String?
+    /// The current conditions, once known.
+    let weather: WeatherService.Current?
     let onWeather: () -> Void
+    let onAsk: () -> Void
     @ViewBuilder let shareCard: () -> Card
 
-    private var label: String { day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()) }
-    private var title: String {
+    @AppStorage("homeAskHintSeen") private var hintSeen = false
+    @State private var showHint = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var dayName: String {
         let cal = Calendar.current
-        if cal.isDateInToday(day) { return "Today" }
-        if cal.isDateInYesterday(day) { return "Yesterday" }
+        if cal.isDateInToday(day) { return String(localized: "Today") }
+        if cal.isDateInYesterday(day) { return String(localized: "Yesterday") }
         return day.formatted(.dateTime.weekday(.wide))
+    }
+    private var dateLine: String {
+        let date = day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        let cal = Calendar.current
+        return cal.isDateInToday(day) || cal.isDateInYesterday(day) ? "\(date), \(dayName)" : date
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(LocalizedStringKey(label)).font(.bentoBody).foregroundColor(Mono.label).lineLimit(1)
-                Text(LocalizedStringKey(title)).font(.bentoTitle).foregroundColor(Mono.text)
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                    .contentTransition(.opacity)
+        HStack(alignment: .center, spacing: 12) {
+            Button(action: onWeather) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .center, spacing: 7) {
+                            // Apple's own weather symbol, in its colours.
+                            Image(systemName: weather?.symbol ?? "location.fill")
+                                .symbolRenderingMode(weather == nil ? .monochrome : .multicolor)
+                                .font(.system(size: weather == nil ? 14 : 22, weight: .medium))
+                                .foregroundColor(Mono.text)
+                                .contentTransition(.symbolEffect(.replace))
+                            Text(weather?.temperature ?? String(localized: "Weather"))
+                                .font(.ui(size: weather == nil ? 17 : 21, weight: .semibold)).monospacedDigit()
+                                .foregroundColor(Mono.text)
+                                .contentTransition(.numericText())
+                        }
+                        Text(LocalizedStringKey(dateLine))
+                            .font(.ui(size: 13)).foregroundColor(Mono.label)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .contentTransition(.opacity)
+                    }
+                }
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(PressScaleStyle(scale: 0.98))
             .accessibilityElement(children: .combine)
+            .accessibilityLabel(weather.map { "\(dateLine). \($0.temperature), \($0.summary)" } ?? dateLine)
+            .accessibilityHint("Opens the weather")
             .accessibilityAddTraits(.isHeader)
+
+            Spacer(minLength: 0)
+
+            if let onToday {
+                Button("Today") { Haptics.tap(); onToday() }
+                    .font(.ui(size: 13, weight: .semibold)).foregroundColor(Mono.text)
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .vitalisGlass(Capsule(), interactive: true)
+                    .buttonStyle(.plain)
+                    .transition(.opacity)
+            }
 
             GlassGroup(spacing: 10) {
             HStack(spacing: 10) {
-                Button(action: onWeather) {
-                    Image(systemName: weatherSymbol ?? "cloud.sun")
-                        .symbolRenderingMode(.hierarchical)
-                        .contentTransition(.symbolEffect(.replace))
+                Button {
+                    dismissHint()
+                    onAsk()
+                } label: {
+                    Image(systemName: "sparkle.magnifyingglass")
                 }
                 .buttonStyle(.bentoRound)
-                .accessibilityLabel("Weather")
+                .accessibilityLabel("Ask Avalon")
+                .accessibilityHint("Ask about food or your meals")
+                .overlay(alignment: .bottomTrailing) {
+                    if showHint { hint.fixedSize().offset(x: 6, y: 50).transition(.scale(scale: 0.85, anchor: .topTrailing).combined(with: .opacity)) }
+                }
                 ShareCardButton(title: "Share day", round: true, card: shareCard)
             }
             }
@@ -658,7 +765,61 @@ private struct BentoHomeHeader<Card: View>: View {
             .environment(\.glassInteractive, false)
             .fixedSize()
         }
-        .frame(minHeight: 64)
+        .frame(minHeight: 56)
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-uiTestAskHint") { hintSeen = false }
+            #endif
+            guard !hintSeen else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.75)) { showHint = true }
+            hintSeen = true
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-uiTestAskHint") { return }
+            #endif
+            try? await Task.sleep(for: .seconds(5))
+            dismissHint()
+        }
+    }
+
+    /// "Ask about your meals", pointing up at the chat button; tapping it opens the chat.
+    private var hint: some View {
+        Button {
+            dismissHint()
+            onAsk()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkle.magnifyingglass").font(.ui(size: 12, weight: .semibold))
+                Text("Ask about your meals").font(.ui(size: 13, weight: .semibold))
+            }
+            .foregroundColor(Mono.onWhite)
+            .padding(.horizontal, 12).frame(height: 32)
+            .background(Capsule().fill(Mono.text))
+            .overlay(alignment: .topTrailing) {
+                // The pointer, under the button's centre.
+                Triangle().fill(Mono.text).frame(width: 12, height: 7).offset(x: -16, y: -6)
+            }
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ask about your meals")
+    }
+
+    private func dismissHint() {
+        guard showHint else { return }
+        withAnimation(.easeOut(duration: 0.2)) { showHint = false }
+    }
+}
+
+/// An upward-pointing triangle, for the hint's pointer.
+private struct Triangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -895,6 +1056,8 @@ struct WaterSheet: View {
                     .font(.bentoBody).foregroundColor(Mono.label)
             }
 
+            Spacer(minLength: 8)
+
             // The amount, large, over the ruler that sets it.
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(amount >= 1000 ? String(format: "%.2g", amount / 1000) : "\(Int(amount))")
@@ -912,11 +1075,14 @@ struct WaterSheet: View {
             }
             .padding(.horizontal, -20)
 
-            LiquidFillButton(title: "Add \(label(amount))", onFilled: add)
+            // The title at the top of the sheet and Add at the bottom, the amount and ruler between.
+            Spacer(minLength: 8)
+            SheetAddButton(title: "Add \(label(amount))", action: add)
         }
-        .padding(20)
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 6)
+        .frame(maxHeight: .infinity, alignment: .top)
         .presentationDetents([.height(380)])
-        .glassSheetBackground()
+        .liquidGlassSheetBackground()
         .presentationCornerRadius(Bento.radius)
     }
 
@@ -926,317 +1092,51 @@ struct WaterSheet: View {
     }
 }
 
-// MARK: - Liquid fill
+// MARK: - Group panel
 
-/// The water sheet's Add button: tapped, water pours in from its left edge and fills it, then `onFilled` runs. The
-/// water is simulated, not keyframed: the shallow-water equations (mass and momentum, with gravity) on a row of
-/// columns across the button. Water enters through the left edge, runs along the floor as a sloped front, hits the
-/// right end, piles up and runs back as a wave until the button is full. A Liquid Glass capsule, the water inside it. Drawn each frame (TimelineView). Reduce Motion: the water
-/// fades in instead.
-struct LiquidFillButton: View {
-    let title: String
-    let onFilled: () -> Void
-
-    @State private var sim = LiquidSim()
-    @State private var running = false
-    @State private var faded = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    static let height: CGFloat = 52
-    /// Deep water blue: lighter at the surface, darker at the floor.
-    static let surface = Color(red: 0.05, green: 0.27, blue: 0.70)
-    static let floor = Color(red: 0.02, green: 0.13, blue: 0.42)
+/// The Liquid Glass panel holding Home's tiles under the calorie section, with the moving light the other glass
+/// catches, tinted a little darker than the tiles on it so they read as one group over the photo.
+private struct HomeGroupPanel: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        Button(action: start) {
-            GeometryReader { geo in
-                TimelineView(.animation(paused: !running)) { timeline in
-                    let frame = sim.frame(at: timeline.date, size: geo.size, reduceMotion: reduceMotion, faded: faded)
-                    ZStack {
-                        frame.body.fill(LinearGradient(colors: [Self.surface, Self.floor], startPoint: .top, endPoint: .bottom))
-                        // Light catching the surface.
-                        frame.surface.stroke(.white.opacity(0.22), lineWidth: 1.2)
-                        label(Mono.text)
-                    }
-                    .clipShape(Capsule())
-                    .onChange(of: frame.full) { _, full in if full { finish() } }
-                }
-            }
-            .frame(height: Self.height)
-            // Liquid Glass: the water fills the glass capsule from inside.
-            .glass(.clear, in: Capsule(), interactive: true)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(LiquidPressStyle())
-        .disabled(running || faded)
-        .accessibilityLabel(Text(title))
-    }
-
-    private func label(_ color: Color) -> some View {
-        Text(title)
-            .font(.ui(size: 16, weight: .semibold))
-            .foregroundColor(color)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func start() {
-        guard !running else { return }
-        Haptics.tap()
-        sim.start()
-        running = true
-        if reduceMotion { withAnimation(.easeOut(duration: 0.25)) { faded = true } }
-    }
-
-    private func finish() {
-        guard running else { return }
-        // A beat with the button full, then the water is added and the sheet goes.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            running = false
-            Haptics.success()
-            onFilled()
+        let shape = RoundedRectangle(cornerRadius: Bento.radius + DashboardView.groupInset, style: .continuous)
+        if #available(iOS 26.0, *), !reduceTransparency, contrast != .increased {
+            Color.clear
+                .glassSheen(in: shape, strength: 0.7)
+                .glassEffect(.regular.tint(Mono.sheetInk.opacity(0.4)), in: shape)
+                .environment(\.colorScheme, .dark)
+        } else {
+            shape.fill(reduceTransparency ? AnyShapeStyle(Mono.solid) : AnyShapeStyle(.ultraThinMaterial))
+                .overlay(shape.fill(Mono.sheetInk.opacity(0.5)))
+                .overlay(shape.strokeBorder(Color.white.opacity(contrast == .increased ? 0.5 : 0.18), lineWidth: 1))
+                .environment(\.colorScheme, .dark)
         }
     }
 }
 
-/// The sun sheet's Add button, Liquid Glass. Tapped, sunlight falls on it: the glass warms to a sunlit yellow, a band of
-/// light passes across it and it glows, then the light fades back out to clear glass and `onShone` runs. One timeline
-/// drives every layer, so it can't stutter or pile up. Reduce Motion: a short yellow fade in and out, no moving light.
-struct SunShineButton: View {
+// MARK: - Add buttons
+
+/// The water and sun sheets' Add button: a clear glass capsule that adds straight away when tapped.
+struct SheetAddButton: View {
     let title: String
-    let onShone: () -> Void
-
-    @State private var start: Date?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    static let height: CGFloat = 52
-    static let duration: Double = 1.25
-    static let sun = Color(red: 1.0, green: 0.80, blue: 0.28)
-    static let pale = Color(red: 1.0, green: 0.93, blue: 0.62)
+    let action: () -> Void
 
     var body: some View {
-        Button(action: shine) {
-            TimelineView(.animation(paused: start == nil)) { timeline in
-                let t = start.map { min(1, timeline.date.timeIntervalSince($0) / Self.duration) } ?? 0
-                let light = Self.intensity(t)
-                ZStack {
-                    // The warm wash, brightest where the light is.
-                    Capsule().fill(
-                        RadialGradient(colors: [Self.pale.opacity(0.95 * light), Self.sun.opacity(0.75 * light)],
-                                       center: UnitPoint(x: reduceMotion ? 0.5 : 0.15 + 0.7 * t, y: 0.2),
-                                       startRadius: 4, endRadius: 220))
-                    // A band of light passing across the glass.
-                    if !reduceMotion {
-                        GeometryReader { geo in
-                            LinearGradient(colors: [.clear, .white.opacity(0.55 * light), .clear],
-                                           startPoint: .leading, endPoint: .trailing)
-                                // Tall enough that its ends never show once tilted, and soft-edged.
-                                .frame(width: geo.size.width * 0.35, height: geo.size.height * 4)
-                                .blur(radius: 6)
-                                .rotationEffect(.degrees(18))
-                                .position(x: -geo.size.width * 0.2 + geo.size.width * 1.4 * Self.ease(t),
-                                          y: geo.size.height / 2)
-                        }
-                        .blendMode(.plusLighter)
-                    }
-                    // White on clear glass, crossfading to dark as the yellow brightens (and back as it fades).
-                    let dark = Self.ease((light - 0.3) / 0.35)
-                    ZStack {
-                        Text(title).foregroundColor(Mono.text).opacity(1 - dark)
-                        Text(title).foregroundColor(Mono.onWhite).opacity(dark)
-                    }
-                    .font(.ui(size: 16, weight: .semibold))
-                }
-                .clipShape(Capsule())
-                .overlay(Capsule().strokeBorder(Self.pale.opacity(0.8 * light), lineWidth: 1))
-                // The glow the sunlit glass throws around itself.
-                .shadow(color: Self.sun.opacity(0.55 * light), radius: 18 * light)
-            }
-            .frame(maxWidth: .infinity).frame(height: Self.height)
-            .glass(.clear, in: Capsule(), interactive: true)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(LiquidPressStyle())
-        .disabled(start != nil)
-        .accessibilityLabel(Text(title))
-    }
-
-    /// How sunlit the glass is over the animation: in over the first quarter, held, out over the last third.
-    static func intensity(_ t: Double) -> Double {
-        if t <= 0 || t >= 1 { return 0 }
-        if t < 0.25 { return ease(t / 0.25) }
-        if t < 0.62 { return 1 }
-        return 1 - ease((t - 0.62) / 0.38)
-    }
-
-    static func ease(_ x: Double) -> Double { let c = max(0, min(1, x)); return c * c * (3 - 2 * c) }
-
-    private func shine() {
-        guard start == nil else { return }
-        Haptics.tap()
-        start = .now
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.duration) {
+        Button {
             Haptics.success()
-            onShone()
+            action()
+        } label: {
+            Text(title)
+                .font(.ui(size: 16, weight: .semibold))
+                .foregroundColor(Mono.text)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .glass(.clear, in: Capsule(), interactive: true)
+                .contentShape(Capsule())
         }
-    }
-}
-
-
-/// Press feedback without the tap haptic (the pour gives its own).
-private struct LiquidPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(Motion.press, value: configuration.isPressed)
-    }
-}
-
-/// The pour's physics: 1D shallow-water equations, solved with a finite-volume (Rusanov) scheme. Each column has a
-/// water depth `h` and a momentum `q` (depth × speed); every step moves mass and momentum between neighbours, with
-/// gravity pushing water from deep to shallow. The left edge is an inlet (a full-height stream flowing in), the right
-/// edge a wall that reflects it. Steps are sized by the CFL condition, so it's stable at any frame rate, and the
-/// steps for one frame are capped so a stalled frame can't make it jump.
-@MainActor final class LiquidSim {
-    struct Frame {
-        var body: Path
-        var surface: Path
-        var full: Bool
-    }
-
-    private static let columns = 110
-    /// Gravity (pt/s²) and the inlet's speed (pt/s): tuned so the button fills in about three quarters of a second.
-    private static let gravity: CGFloat = 14_000
-    private static let inflow: CGFloat = 820
-
-    private var h = [CGFloat](repeating: 0, count: columns)
-    private var q = [CGFloat](repeating: 0, count: columns)
-    private var started = false
-    private var lastTime: Date?
-    private var elapsed: CGFloat = 0
-    /// Once nearly full, the last bit is eased in over a short top-off so it doesn't creep.
-    private var topOff: CGFloat = 0
-    private var size: CGSize = .zero
-    private var cached: (Date, Frame)?
-
-    func start() {
-        h = [CGFloat](repeating: 0, count: Self.columns)
-        q = [CGFloat](repeating: 0, count: Self.columns)
-        started = true
-        lastTime = nil
-        elapsed = 0
-        topOff = 0
-        cached = nil
-    }
-
-    func frame(at date: Date, size: CGSize, reduceMotion: Bool, faded: Bool) -> Frame {
-        if let cached, cached.0 == date, self.size == size { return cached.1 }
-        if self.size != size, started, elapsed > 0 {
-            // Laid out again mid-pour (rare): rescale the depths to the new height.
-            let k = size.height / max(self.size.height, 1)
-            h = h.map { $0 * k }; q = q.map { $0 * k }
-        }
-        self.size = size
-        let w = size.width, H = size.height
-        guard started, w > 0, H > 0 else { return Frame(body: Path(), surface: Path(), full: false) }
-        if reduceMotion {
-            let rect = Path(CGRect(origin: .zero, size: size))
-            let f = Frame(body: faded ? rect : Path(), surface: Path(), full: faded)
-            cached = (date, f); return f
-        }
-
-        let dt = lastTime.map { CGFloat(min(max(date.timeIntervalSince($0), 0), 1.0 / 30)) } ?? 1.0 / 120
-        lastTime = date
-        var remaining = dt
-        var steps = 0
-        while remaining > 1e-6 && steps < 80 {
-            let s = min(remaining, stableStep(width: w, height: H))
-            advance(s, width: w, height: H)
-            remaining -= s
-            elapsed += s
-            steps += 1
-        }
-
-        let lowest = h.min() ?? 0
-        if lowest > 0.9 * H { topOff = min(1, topOff + dt / 0.14) }
-        let f = Self.draw(h: h, width: w, height: H, topOff: topOff)
-        let frame = Frame(body: f.body, surface: f.surface, full: topOff >= 1)
-        cached = (date, frame)
-        return frame
-    }
-
-    /// The largest stable step: no wave may cross more than ~0.45 of a column per step.
-    private func stableStep(width w: CGFloat, height H: CGFloat) -> CGFloat {
-        let g = Self.gravity
-        var fastest = Self.inflow + (g * H).squareRoot()
-        for i in 0..<Self.columns where h[i] > 1e-3 {
-            fastest = max(fastest, abs(q[i] / h[i]) + (g * h[i]).squareRoot())
-        }
-        return 0.45 * (w / CGFloat(Self.columns)) / fastest
-    }
-
-    private func advance(_ dt: CGFloat, width w: CGFloat, height H: CGFloat) {
-        let n = Self.columns, g = Self.gravity
-        let dx = w / CGFloat(n)
-        // The inlet ramps up over the first 50 ms, like a tap opening.
-        let speed = Self.inflow * min(1, elapsed / 0.05)
-        @inline(__always) func flux(_ hh: CGFloat, _ qq: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
-            guard hh > 1e-4 else { return (0, 0, 0) }
-            let u = qq / hh
-            return (qq, qq * u + 0.5 * g * hh * hh, abs(u) + (g * hh).squareRoot())
-        }
-        // Fluxes through the n + 1 faces; ghost cells: the inlet on the left, a mirror (wall) on the right.
-        var fh = [CGFloat](repeating: 0, count: n + 1)
-        var fq = [CGFloat](repeating: 0, count: n + 1)
-        for i in 0...n {
-            let hl = i == 0 ? H : h[i - 1], ql = i == 0 ? H * speed : q[i - 1]
-            let hr = i == n ? h[n - 1] : h[i], qr = i == n ? -q[n - 1] : q[i]
-            let a = flux(hl, ql), b = flux(hr, qr)
-            let s = max(a.2, b.2)
-            fh[i] = 0.5 * (a.0 + b.0) - 0.5 * s * (hr - hl)
-            fq[i] = 0.5 * (a.1 + b.1) - 0.5 * s * (qr - ql)
-        }
-        let r = dt / dx
-        for i in 0..<n {
-            h[i] -= r * (fh[i + 1] - fh[i])
-            q[i] -= r * (fq[i + 1] - fq[i])
-            if h[i] < 1e-4 { h[i] = 0; q[i] = 0 }
-            // The button's ceiling: water can't rise above it, and loses its upward push there.
-            if h[i] > H { q[i] *= H / h[i]; h[i] = H }
-            q[i] *= 1 - 0.6 * dt          // a little friction with the floor
-        }
-    }
-
-    /// The water as a filled shape and its surface line, smoothed through the column depths.
-    private static func draw(h: [CGFloat], width w: CGFloat, height H: CGFloat, topOff: CGFloat)
-        -> (body: Path, surface: Path) {
-        let n = h.count
-        let dx = w / CGFloat(n)
-        // Light smoothing so single columns don't show as steps.
-        var s = h
-        for i in 0..<n {
-            let a = h[max(i - 1, 0)], b = h[i], c = h[min(i + 1, n - 1)]
-            s[i] = (a + 2 * b + c) / 4
-        }
-        let ease = topOff * topOff * (3 - 2 * topOff)
-        var pts: [CGPoint] = [CGPoint(x: -2, y: H - (H + (H - H) * ease))]
-        for i in 0..<n {
-            let depth = s[i] + (H + 2 - s[i]) * ease
-            pts.append(CGPoint(x: (CGFloat(i) + 0.5) * dx, y: H - depth))
-        }
-        pts.append(CGPoint(x: w + 2, y: pts.last!.y))
-        // The dry part ahead of the front sits on the floor, so the front is a sloped edge that reaches it.
-        var surface = Path()
-        surface.move(to: pts[0])
-        for i in 1..<pts.count {
-            let mid = CGPoint(x: (pts[i - 1].x + pts[i].x) / 2, y: (pts[i - 1].y + pts[i].y) / 2)
-            surface.addQuadCurve(to: mid, control: pts[i - 1])
-        }
-        surface.addLine(to: pts[pts.count - 1])
-        var body = surface
-        body.addLine(to: CGPoint(x: w + 2, y: H + 4))
-        body.addLine(to: CGPoint(x: -2, y: H + 4))
-        body.closeSubpath()
-        return (body, surface)
+        .buttonStyle(PressScaleStyle(scale: 0.97))
     }
 }
 
@@ -1259,6 +1159,8 @@ struct SunSheet: View {
                 Text("\(Int(minutes)) of \(goal) min today").font(.bentoBody).foregroundColor(Mono.label)
             }
 
+            Spacer(minLength: 8)
+
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("\(Int(amount))").font(.bentoNumber(44)).tracking(Font.bentoTracking(44))
                     .contentTransition(.numericText())
@@ -1272,11 +1174,14 @@ struct SunSheet: View {
             LineRuler(amount: $amount, range: 5...120, step: 5, major: 15, spokenUnit: "minutes") { "\($0)" }
                 .padding(.horizontal, -20)
 
-            SunShineButton(title: "Add \(Int(amount)) min", onShone: add)
+            // The title at the top of the sheet and Add at the bottom, the amount and ruler between.
+            Spacer(minLength: 8)
+            SheetAddButton(title: "Add \(Int(amount)) min", action: add)
         }
-        .padding(20)
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 6)
+        .frame(maxHeight: .infinity, alignment: .top)
         .presentationDetents([.height(380)])
-        .glassSheetBackground()
+        .liquidGlassSheetBackground()
         .presentationCornerRadius(Bento.radius)
     }
 

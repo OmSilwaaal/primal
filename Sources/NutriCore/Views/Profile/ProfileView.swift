@@ -33,6 +33,10 @@ struct ProfileView: View {
     @State private var panel: Panel?
     enum Panel { case log, energy, history, info }
     @State private var showScan = false
+    /// The small trophy tile's 3D cup, built off the main thread.
+    @State private var trophyScene: TrophyScene?
+    @State private var trophyShown = false
+    @Environment(\.pageVisible) private var pageVisible
     @State private var expanded = false
     /// The extra stats' natural height, measured, so the panel can open to exactly that.
     @State private var extraHeight: CGFloat = 0
@@ -71,6 +75,7 @@ struct ProfileView: View {
             .navigationTitle("Profile") // names the back button on pushed screens
             .navigationDestination(item: $pushed) { $0.destination }
             // The Friends card's faces and requests (bootstrap loads them at sign-in; this catches up on a return).
+            .task { if trophyScene == nil { trophyScene = await TrophyScene.load() } }
             .task {
                 if SocialService.isEnabled, social.myId != nil { await social.refreshFriends() }
                 #if DEBUG
@@ -244,13 +249,21 @@ struct ProfileView: View {
                         smallTile(tint: tier == .none ? nil : tier.colors.dark.opacity(0.55),
                                   label: tier == .none ? "No trophy yet this week" : "This week's trophy, \(tier.title)",
                                   action: { Haptics.tap(); DailyBriefGate.open() }) {
-                            VStack(spacing: 6) {
-                                TrophyBadge(tier: tier, size: 26)
-                                Text(tier == .none ? "No trophy" : tier.title)
-                                    .font(.ui(size: 12, weight: .semibold)).foregroundColor(.white)
-                                    .lineLimit(1).minimumScaleFactor(0.8)
+                            // The daily brief's 3D cup, small, tilting with the phone; just the trophy, no name.
+                            ZStack {
+                                if let trophyScene {
+                                    TrophyView(scene: trophyScene, tier: tier,
+                                               active: trophyShown && pageVisible && route == nil && pushed == nil)
+                                        .padding(4)
+                                        .transition(.opacity)
+                                } else {
+                                    TrophyBadge(tier: tier, size: 30)
+                                }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .animation(.easeOut(duration: 0.3), value: trophyScene == nil)
+                            .onAppear { trophyShown = true }
+                            .onDisappear { trophyShown = false }
                             .accessibilityHidden(true)
                         }
                         smallTile(tint: Color(hex: "#6E9A5B"), photo: latestPhoto,

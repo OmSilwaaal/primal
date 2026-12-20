@@ -1094,25 +1094,13 @@ struct WaterSheet: View {
 
 // MARK: - Group panel
 
-/// The Liquid Glass panel holding Home's tiles under the calorie section, with the moving light the other glass
-/// catches, tinted a little darker than the tiles on it so they read as one group over the photo.
+/// The glass holding Home's tiles under the calorie section: the same clear holder as Profile's tile cluster, a
+/// faint fill and a light rim, so the tiles' own glass reads as one group.
 private struct HomeGroupPanel: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Bento.radius + DashboardView.groupInset, style: .continuous)
-        if #available(iOS 26.0, *), !reduceTransparency, contrast != .increased {
-            Color.clear
-                .glassSheen(in: shape, strength: 0.7)
-                .glassEffect(.regular.tint(Mono.sheetInk.opacity(0.4)), in: shape)
-                .environment(\.colorScheme, .dark)
-        } else {
-            shape.fill(reduceTransparency ? AnyShapeStyle(Mono.solid) : AnyShapeStyle(.ultraThinMaterial))
-                .overlay(shape.fill(Mono.sheetInk.opacity(0.5)))
-                .overlay(shape.strokeBorder(Color.white.opacity(contrast == .increased ? 0.5 : 0.18), lineWidth: 1))
-                .environment(\.colorScheme, .dark)
-        }
+        Color.clear
+            .vitalisGlass(RoundedRectangle(cornerRadius: Bento.radius + DashboardView.groupInset, style: .continuous),
+                          holder: true)
     }
 }
 

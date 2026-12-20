@@ -77,7 +77,9 @@ struct ContentView: View {
                 ForEach([AppTab.home, .data, .profile], id: \.self) { t in
                     if visited.contains(t) || tab == t {
                         page(t)
-                            .environment(\.pageVisible, tab == t)
+                            // Under the brief nothing shows, so the page's continuous drawing (the 3D trophy, the
+                            // tiles' light) pauses while it's up and its entrance has the GPU to itself.
+                            .environment(\.pageVisible, tab == t && !briefUp)
                             .opacity(tab == t ? 1 : 0)
                             .allowsHitTesting(tab == t)
                             .accessibilityHidden(tab != t)
@@ -107,7 +109,10 @@ struct ContentView: View {
             ToastOverlay().zIndex(60)
 
             if briefUp {
-                DailyBrief { briefUp = false }
+                DailyBrief {
+                    briefUp = false
+                    Task { await TrophyScene.preload() }   // ready for the next time it's opened
+                }
                     .transition(.opacity)
                     .zIndex(100)
             }

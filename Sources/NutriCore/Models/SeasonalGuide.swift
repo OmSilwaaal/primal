@@ -21,7 +21,7 @@ struct SeasonalPick: Identifiable, Hashable {
     var id: String { food.id }
 }
 
-/// What's in season: six foods per season, a mix of plant and animal foods, for a temperate climate. The season
+/// What's in season: six meat, seafood, egg and dairy foods per season, for a temperate climate. The season
 /// comes from the date and, when the phone knows roughly where it is, the hemisphere (July is winter in Sydney).
 /// General guidance, not local harvest data.
 enum SeasonalGuide {
@@ -55,61 +55,60 @@ enum SeasonalGuide {
     static func foods(for kind: Season.Kind) -> [SeasonalFood] {
         switch kind {
         case .spring: [
-            food("asparagus", "Asparagus", "Among the first vegetables up after winter.",
-                 ["Folate", "Vitamin K"], ["asparagus"]),
-            food("strawberries", "Strawberries", "Late spring's first fruit.",
-                 ["Vitamin C", "Manganese"], ["strawberry", "strawberries"]),
-            food("peas", "Peas", "Garden and snap peas are picked from late spring.",
-                 ["Fiber", "Vitamin K", "Thiamin"], ["pea", "peas"]),
-            food("greens", "Spinach and spring greens", "Fast-growing leaves thrive in cool spring weather.",
-                 ["Vitamin K", "Folate", "Vitamin A"], ["spinach", "lettuce", "arugula", "chard", "greens"]),
             food("eggs", "Eggs", "Hens lay the most as the days lengthen.",
                  ["Choline", "Vitamin B12", "Vitamin D"], ["egg", "eggs", "yolk", "yolks"]),
+            food("lamb", "Spring lamb", "Lambs born in late winter are ready from spring.",
+                 ["Vitamin B12", "Zinc", "Iron"], ["lamb"]),
             food("chinook", "Salmon", "Spring chinook runs begin.",
                  ["Omega-3", "Vitamin D", "Selenium"], ["salmon"]),
+            food("halibut", "Halibut", "The Pacific halibut season opens in spring.",
+                 ["Selenium", "Vitamin B6", "Vitamin D"], ["halibut"]),
+            food("springmilk", "Raw milk", "Cows back on fresh spring grass give their richest milk.",
+                 ["Calcium", "Vitamin A", "Riboflavin"], ["milk", "kefir"]),
+            food("chevre", "Fresh goat's cheese", "Made as kidding season brings the goats' milk in.",
+                 ["Calcium", "Vitamin A", "Phosphorus"], ["goat", "chevre", "chèvre"]),
         ]
         case .summer: [
-            food("berries", "Berries", "Blueberries, raspberries and blackberries ripen.",
-                 ["Vitamin C", "Manganese", "Fiber"],
-                 ["blueberry", "blueberries", "raspberry", "raspberries", "blackberry", "blackberries"]),
-            food("stonefruit", "Stone fruit", "Peaches, cherries and apricots at their sweetest.",
-                 ["Vitamin C", "Potassium"], ["peach", "peaches", "cherry", "cherries", "apricot", "apricots", "plum", "plums"]),
-            food("tomatoes", "Tomatoes", "Field tomatoes ripen in the summer heat.",
-                 ["Vitamin C", "Potassium"], ["tomato", "tomatoes"]),
-            food("corn", "Sweet corn", "Picked from midsummer.",
-                 ["Fiber", "Thiamin"], ["corn"]),
-            food("beans", "Green beans", "Bush and pole beans crop through summer.",
-                 ["Vitamin K", "Vitamin C", "Fiber"], ["snap", "green beans", "string beans"]),
             food("sockeye", "Sockeye salmon", "The big sockeye and coho runs.",
                  ["Omega-3", "Vitamin D", "Vitamin B12"], ["salmon"]),
+            food("tuna", "Albacore tuna", "Albacore are caught through the summer.",
+                 ["Selenium", "Niacin", "Vitamin B12"], ["tuna", "albacore"]),
+            food("crab", "Blue crab", "Crabs are at their fullest in the warm months.",
+                 ["Zinc", "Copper", "Vitamin B12"], ["crab", "crabs"]),
+            food("lobster", "Lobster", "The summer lobster season.",
+                 ["Copper", "Zinc", "Selenium"], ["lobster", "lobsters"]),
+            food("pasturebeef", "Grass-fed beef", "Cattle are on lush summer pasture.",
+                 ["Iron", "Zinc", "Vitamin B12"], ["beef", "steak", "ribeye", "sirloin", "brisket"]),
+            food("butter", "Pasture butter", "Summer grass turns butter yellow with vitamin A.",
+                 ["Vitamin A", "Vitamin K2", "Vitamin E"], ["butter", "ghee", "cream"]),
         ]
         case .autumn: [
-            food("apples", "Apples and pears", "The orchard harvest.",
-                 ["Vitamin C", "Fiber"], ["apple", "apples", "pear", "pears"]),
-            food("squash", "Squash and pumpkin", "Harvested now and stored through the winter.",
-                 ["Vitamin A", "Potassium"], ["squash", "pumpkin"]),
-            food("sweetpotato", "Sweet potatoes", "Dug before the first frost.",
-                 ["Vitamin A", "Fiber", "Potassium"], ["sweet potato", "sweet potatoes", "yam", "yams"]),
-            food("brassicas", "Broccoli and Brussels sprouts", "Cool autumn weather suits them.",
-                 ["Vitamin C", "Vitamin K", "Folate"], ["broccoli", "brussels", "cauliflower"]),
             food("oysters", "Oysters", "Back in season as the water cools, the months with an R.",
                  ["Zinc", "Vitamin B12", "Copper"], ["oyster", "oysters"]),
             food("venison", "Venison and game", "Hunting season in many places.",
                  ["Iron", "Vitamin B12", "Zinc"], ["venison", "deer", "elk", "bison", "boar", "moose"]),
+            food("gamebirds", "Duck and game birds", "Duck, goose and pheasant come into season.",
+                 ["Iron", "Selenium", "Niacin"], ["duck", "goose", "pheasant", "quail", "grouse"]),
+            food("pork", "Pork", "Autumn is the traditional time to raise and cure pork.",
+                 ["Thiamin", "Selenium", "Zinc"], ["pork", "bacon", "ham"]),
+            food("organs", "Liver and organ meats", "Fresh offal with the autumn harvest of meat.",
+                 ["Vitamin A", "Vitamin B12", "Copper"], ["liver", "heart", "kidney", "tongue", "sweetbread", "sweetbreads"]),
+            food("agedcheese", "Aged cheese", "Cheese made from summer milk is ready to eat.",
+                 ["Calcium", "Vitamin K2", "Phosphorus"], ["cheese", "cheddar", "gouda", "parmesan", "gruyere"]),
         ]
         case .winter: [
             food("shellfish", "Oysters and mussels", "Cold-water shellfish are at their plumpest.",
                  ["Zinc", "Vitamin B12", "Iron"], ["oyster", "oysters", "mussel", "mussels", "clam", "clams", "scallop", "scallops"]),
-            food("citrus", "Citrus", "Oranges, grapefruit and mandarins peak in winter.",
-                 ["Vitamin C", "Folate"], ["orange", "oranges", "grapefruit", "lemon", "lemons", "mandarin", "mandarins", "tangerine"]),
-            food("kale", "Kale and cabbage", "Hardy greens that keep growing in the cold.",
-                 ["Vitamin K", "Vitamin C", "Vitamin A"], ["kale", "cabbage", "collards", "collard"]),
-            food("roots", "Root vegetables", "Carrots, beets and parsnips store well through winter.",
-                 ["Vitamin A", "Fiber", "Folate"], ["carrot", "carrots", "beet", "beets", "parsnip", "parsnips", "turnip", "turnips"]),
             food("oilyfish", "Sardines and herring", "Oily fish, a food source of vitamin D when there's less sun.",
                  ["Vitamin D", "Omega-3", "Calcium"], ["sardine", "sardines", "herring", "mackerel", "anchovy", "anchovies"]),
-            food("ferments", "Sauerkraut and kimchi", "Fermented at harvest and kept through the winter.",
-                 ["Vitamin C", "Vitamin K", "Fiber"], ["sauerkraut", "kimchi"]),
+            food("cod", "Cod", "Winter is cod season in the North Atlantic.",
+                 ["Iodine", "Selenium", "Vitamin B12"], ["cod"]),
+            food("dungeness", "Dungeness crab", "The Dungeness season runs through the winter.",
+                 ["Zinc", "Copper", "Selenium"], ["crab", "crabs"]),
+            food("slowbeef", "Slow-cooked beef", "Shin, cheek and short rib for long, warming cooks.",
+                 ["Iron", "Zinc", "Vitamin B12"], ["beef", "brisket", "short rib", "oxtail", "cheek", "shank"]),
+            food("broth", "Bone broth", "Simmered from bones, rich in gelatin for the cold months.",
+                 ["Protein", "Phosphorus", "Calcium"], ["broth", "bone broth", "stock"]),
         ]
         }
     }

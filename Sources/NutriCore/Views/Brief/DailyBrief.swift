@@ -291,7 +291,7 @@ struct DailyBrief: View {
         let goals = profiles.first.map(NutrientGoals.from) ?? .default
         model = BriefModel.make(meals: meals, goals: goals, profile: profiles.first)
         Task { @MainActor in
-            let built = await TrophyScene.load()
+            let built = await TrophyScene.takeSpare()
             scene = built
         }
 

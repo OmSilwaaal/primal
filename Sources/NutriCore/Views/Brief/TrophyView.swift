@@ -55,6 +55,17 @@ final class TrophyScene: NSObject, SCNSceneRendererDelegate, @unchecked Sendable
         await Task.detached(priority: .userInitiated) { TrophyScene() }.value
     }
 
+    /// A scene built ahead (when Profile opens, and again after each brief) so the brief opened from Profile's trophy
+    /// starts on a ready cup instead of building one while it fades in.
+    @MainActor private static var spare: TrophyScene?
+    @MainActor static func preload() async {
+        if spare == nil { spare = await load() }
+    }
+    @MainActor static func takeSpare() async -> TrophyScene {
+        if let ready = spare { spare = nil; return ready }
+        return await load()
+    }
+
     let scene = SCNScene()
     let cameraNode = SCNNode()
     /// Tilts with the phone.

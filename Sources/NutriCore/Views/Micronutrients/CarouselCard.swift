@@ -29,12 +29,12 @@ struct CarouselCard: View {
                         } else if kind == .guide {
                             // The Guide has no score: its number is how many nutrients it explains.
                             HStack(alignment: .lastTextBaseline, spacing: 6) {
-                                DotMatrixText(text: "\(guideCount)", pitch: 4)
+                                DotMatrixText(text: "\(guideCount)", pitch: 5.5)
                                 Text("nutrients explained").font(.mono(12, .semibold)).foregroundColor(.white.opacity(0.85))
                             }
                         } else {
                             HStack(alignment: .lastTextBaseline, spacing: 6) {
-                                DotMatrixText(text: "\(summary.score)", pitch: 4)
+                                DotMatrixText(text: "\(summary.score)", pitch: 5.5)
                                 Text("/ 100").font(.mono(12, .semibold)).foregroundColor(.white.opacity(0.85))
                             }
                         }

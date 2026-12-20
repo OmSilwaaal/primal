@@ -179,12 +179,13 @@ struct DashboardView: View {
             .navigationDestination(item: $pushed) { $0.destination }
             .sheet(item: $editingMeal) { MealEditSheet(meal: $0) }
             #if DEBUG
-            // Screenshots: `-uiTestWater` / `-uiTestSun` open those sheets.
+            // Screenshots: `-uiTestWater` / `-uiTestSun` / `-uiTestWeather` open those sheets.
             .task {
                 try? await Task.sleep(for: .milliseconds(800))
                 let args = ProcessInfo.processInfo.arguments
                 if args.contains("-uiTestWater") { showWater = true }
                 if args.contains("-uiTestSun") { showSun = true }
+                if args.contains("-uiTestWeather") { openWeather() }
             }
             #endif
             .sheet(isPresented: $showAsk) { AskChatView(meals: meals) }
@@ -214,8 +215,7 @@ struct DashboardView: View {
                 }
             }
             .bottomPanel(isPresented: $showWeather, fraction: 0.46) {
-                WeatherSheet(current: weather.current, status: weatherLocation.authorizationStatus, sunGoal: sunGoal,
-                             latitude: weatherLocation.location?.coordinate.latitude) {
+                WeatherSheet(status: weatherLocation.authorizationStatus, location: weatherLocation.location) {
                     weatherLocation.requestPermission()
                 }
             }
@@ -1181,18 +1181,15 @@ struct SunSheet: View {
 
 // MARK: - Weather
 
-/// The weather card from Home's header: the conditions' symbol, the temperature large and a short summary, with a
-/// nudge towards the sun goal in clear daylight. Without location it explains why and offers the prompt.
+/// The weather sheet from Home's header: the Seasonal card's graph (the season, the temperature now, the year's arc)
+/// and where you are. What to eat this season stays on the Data page. Without location it explains why and offers
+/// the prompt.
 struct WeatherSheet: View {
-    let current: WeatherService.Current?
     let status: CLAuthorizationStatus
-    let sunGoal: Int
-    /// Decides the hemisphere for the season; without a location, the northern one is assumed.
-    let latitude: Double?
+    let location: CLLocation?
     let onAllowLocation: () -> Void
 
     var body: some View {
-        let season = Season(date: .now, latitude: latitude)
         VStack(alignment: .leading, spacing: 14) {
             Text("Weather").font(.ui(size: 22, weight: .bold)).foregroundColor(Mono.text)
             switch status {
@@ -1208,55 +1205,48 @@ struct WeatherSheet: View {
                 }
                 .buttonStyle(.bentoPrimary)
             default:
-                if let current {
-                    HStack(alignment: .center, spacing: 18) {
-                        Image(systemName: current.symbol).symbolRenderingMode(.multicolor)
-                            .font(.system(size: 54))
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(current.temperature).font(.display(52)).foregroundColor(Mono.text)
-                                .lineLimit(1).minimumScaleFactor(0.6)
-                            Text(current.summary).font(.bentoBody).foregroundColor(Mono.label)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                    if current.isDay && current.code <= 2 {
-                        Text("Clear and light out — a good time for your \(sunGoal) minutes outside.")
-                            .font(.ui(size: 13)).foregroundColor(Mono.label)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                } else {
-                    HStack(spacing: 10) {
-                        ProgressView().tint(Mono.text)
-                        Text("Checking the weather…").font(.bentoBody).foregroundColor(Mono.label)
-                    }
-                }
+                Spacer(minLength: 0)
+                SeasonGraph(clock: SeasonClock(date: .now, latitude: location?.coordinate.latitude),
+                            pitch: 7, arcHeight: 104)
+                PlaceLine(location: location)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 6)
             }
-            Spacer(minLength: 8)
-
-            // The season, brutalist: a mono label over the name in heavy caps, flush left and as big as the card
-            // allows.
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Season").font(.mono(11, .semibold)).tracking(1.6).textCase(.uppercase)
-                    .foregroundColor(Mono.label)
-                Text(season.name.uppercased()).font(.display(76)).tracking(-2.2).foregroundColor(Mono.text)
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                    .padding(.leading, -3)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 20)
-        .background(alignment: .bottomTrailing) {
-            Image(LineArt.sun.rawValue).resizable().scaledToFit().frame(width: 150, height: 150)
-                .opacity(0.14).offset(x: 30, y: 30).accessibilityHidden(true)
-        }
         .presentationDetents([.height(360)])
         .glassSheetBackground()
         .presentationCornerRadius(Bento.radius)
+    }
+}
+
+/// Where you are, as a town and region ("Austin, TX"), named by Apple's geocoder on the phone's rough position.
+private struct PlaceLine: View {
+    let location: CLLocation?
+    @State private var name: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "location.fill").font(.ui(size: 12, weight: .semibold)).foregroundColor(Mono.label)
+            Text(name ?? (location == nil ? String(localized: "Finding where you are…") : " "))
+                .font(.ui(size: 15, weight: .medium)).foregroundColor(Mono.text)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .contentTransition(.opacity)
+        }
+        .padding(.horizontal, 16).frame(height: 40)
+        .glass(.clear, in: Capsule())
+        .animation(.easeOut(duration: 0.25), value: name)
+        .accessibilityElement(children: .combine)
+        // Looked up again only when you've moved about a kilometre.
+        .task(id: location.map { "\(Int($0.coordinate.latitude * 100)),\(Int($0.coordinate.longitude * 100))" }) {
+            guard let location else { return }
+            let mark = try? await CLGeocoder().reverseGeocodeLocation(location).first
+            let place = [mark?.locality ?? mark?.subAdministrativeArea, mark?.administrativeArea ?? mark?.country]
+                .compactMap { $0 }
+            name = place.isEmpty ? String(localized: "Your location") : place.joined(separator: ", ")
+        }
     }
 }
 

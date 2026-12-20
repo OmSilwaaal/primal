@@ -6,7 +6,7 @@ struct NutrientFacts {
     let short: String
     /// What it does in the body.
     let role: String
-    /// Foods that provide it: plant and animal sources alike wherever both exist.
+    /// Foods that provide it: meat, organs, fish, eggs and raw dairy.
     let sources: String
     /// Too little, too much, and who should take care.
     let notes: String
@@ -15,8 +15,8 @@ struct NutrientFacts {
 }
 
 /// The Data tab's Guide card: every nutrient the app tracks, explained. Neutral, general information summarised from
-/// the NIH Office of Dietary Supplements fact sheets and the US Dietary Reference Intakes for adults. It favours no way
-/// of eating. Keys are `NutrientInfo` ids.
+/// the NIH Office of Dietary Supplements fact sheets and the US Dietary Reference Intakes for adults, with sources
+/// drawn from meat, organs, fish, eggs and raw dairy. Keys are `NutrientInfo` ids.
 enum NutrientGuide {
     static func facts(for id: String) -> NutrientFacts? { all[id] }
 
@@ -33,31 +33,31 @@ enum NutrientGuide {
         "pro": NutrientFacts(
             short: "Builds and repairs tissue",
             role: "Protein supplies amino acids, nine of which the body can't make. They're used to build and repair muscle, skin and organs, and to make enzymes, hormones and antibodies.",
-            sources: "Meat, poultry, fish, eggs, dairy, beans, lentils, tofu and other soy foods, nuts, seeds and whole grains.",
-            notes: "Most adults need about 0.8 g per kg of body weight a day. Needs are higher in pregnancy and may be higher for older adults and very active people. Plant proteins differ in their amino acids, so eating a mix of them covers all nine.",
+            sources: "Meat, organ meats, poultry, fish and shellfish, eggs, milk and cheese.",
+            notes: "Most adults need about 0.8 g per kg of body weight a day. Needs are higher in pregnancy and may be higher for older adults and very active people. Meat, fish, eggs and dairy carry all nine essential amino acids.",
             upperLimit: nil),
         "carb": NutrientFacts(
             short: "The body's main fuel",
             role: "Carbohydrates are broken down into glucose, the brain's main fuel and a key fuel for working muscles. What isn't needed straight away is stored as glycogen in the liver and muscles.",
-            sources: "Grains, bread, rice, pasta, potatoes, fruit, vegetables, beans, lentils and milk.",
-            notes: "US guidance suggests 45–65% of calories from carbohydrate, with added sugars under 10%. Whole-food sources also bring fiber, vitamins and minerals.",
+            sources: "Milk and fresh dairy (as lactose), raw honey, and small amounts in liver and shellfish.",
+            notes: "US guidance suggests 45–65% of calories from carbohydrate, with added sugars under 10%.",
             upperLimit: nil),
         "fat": NutrientFacts(
             short: "Energy, cells and vitamin absorption",
             role: "Fat is the most concentrated source of energy. It's needed to absorb vitamins A, D, E and K, forms part of every cell membrane, and supplies essential fatty acids the body can't make.",
-            sources: "Oils, nuts, seeds, avocado, olives, fish, meat, eggs and dairy.",
+            sources: "Fatty cuts of meat and animal fats such as tallow and lard, butter and cream, egg yolks, cheese and fatty fish.",
             notes: "US guidance suggests 20–35% of calories from fat, keeping saturated fat under 10% of calories and avoiding trans fat.",
             upperLimit: nil),
         "fib": NutrientFacts(
             short: "Digestion and gut health",
-            role: "Fiber is the part of plant foods the body can't digest. It keeps digestion regular, feeds helpful gut bacteria and slows how fast sugar is absorbed. Soluble fiber also helps lower LDL cholesterol.",
-            sources: "Whole grains, beans, lentils, vegetables, fruit, nuts and seeds. Animal foods contain none.",
+            role: "Fiber is the part of food the body can't digest. It keeps digestion regular, feeds helpful gut bacteria and slows how fast sugar is absorbed. Soluble fiber also helps lower LDL cholesterol.",
+            sources: "Not found in meat, fish, eggs or dairy.",
             notes: "The adequate intake is about 14 g per 1,000 kcal: around 25 g a day for women and 38 g for men. Adding it gradually, with enough fluid, avoids bloating.",
             upperLimit: nil),
         "o3": NutrientFacts(
             short: "Cell membranes, heart and brain",
             role: "Omega-3 fats (ALA, EPA and DHA) are built into cell membranes, especially in the brain and eyes, and are used to make signalling molecules that affect the heart, blood vessels and inflammation. ALA is essential; the body turns only a little of it into EPA and DHA.",
-            sources: "ALA: flaxseed, chia seeds, walnuts, hemp seeds, and canola and soybean oil. EPA and DHA: fatty fish such as salmon, sardines and mackerel, other seafood, and algae oil.",
+            sources: "EPA and DHA, the forms the body uses directly: fatty fish such as salmon, sardines and mackerel, fish roe, shellfish, cod liver oil, and eggs and meat from pasture-raised animals.",
             notes: "The adequate intake (as ALA) is 1.6 g a day for men and 1.1 g for women. High-dose supplements can affect bleeding, so check with a doctor if you take a blood thinner.",
             upperLimit: nil),
 
@@ -65,79 +65,79 @@ enum NutrientGuide {
         "va": NutrientFacts(
             short: "Vision, immunity and skin",
             role: "Vitamin A lets the eyes see in low light and keeps the surface of the eye healthy. It also supports the immune system, cell growth, and the skin and the linings of the lungs and gut.",
-            sources: "Preformed vitamin A (retinol): liver, fish oils, eggs, milk and cheese. Provitamin A carotenoids, which the body converts: sweet potatoes, carrots, spinach, kale, pumpkin, cantaloupe and mangoes.",
-            notes: "Too much preformed vitamin A, from liver, supplements or retinoid medicines, can harm the liver and cause birth defects, so it matters most in pregnancy. Carotenoids from plants don't carry that risk.",
+            sources: "Liver (by far the richest), cod liver oil, egg yolks, butter, cream, milk and cheese.",
+            notes: "Too much preformed vitamin A, from liver, supplements or retinoid medicines, can harm the liver and cause birth defects, so it matters most in pregnancy.",
             upperLimit: "3,000 mcg a day of preformed vitamin A"),
         "vc": NutrientFacts(
             short: "Collagen, immunity and iron absorption",
-            role: "Vitamin C is an antioxidant the body needs to make collagen for skin, blood vessels, bones and wound healing. It also supports the immune system and helps absorb iron from plant foods.",
-            sources: "Citrus fruit, bell peppers, kiwifruit, strawberries, broccoli, Brussels sprouts, tomatoes and potatoes.",
+            role: "Vitamin C is an antioxidant the body needs to make collagen for skin, blood vessels, bones and wound healing. It also supports the immune system and helps absorb iron.",
+            sources: "Fresh organ meats such as liver, spleen and thymus, fish roe, and raw milk in small amounts. Heat destroys much of it, so raw and lightly cooked sources keep the most.",
             notes: "The body stores little, so it's needed regularly; going without for weeks causes scurvy. Smokers need 35 mg more a day. Very high doses can upset the stomach.",
             upperLimit: "2,000 mg a day"),
         "vd": NutrientFacts(
             short: "Calcium absorption and bones",
             role: "Vitamin D helps the gut absorb calcium and phosphorus, which keeps bones and teeth strong. It also has roles in muscles, nerves and the immune system.",
-            sources: "Made in the skin in sunlight. Food: fatty fish such as salmon, trout and sardines, egg yolks, fortified milk and plant milks, fortified cereals, and mushrooms exposed to UV light.",
+            sources: "Made in the skin in sunlight. Food: fatty fish such as salmon, trout and sardines, cod liver oil, egg yolks, butter, and milk from sun-raised animals.",
             notes: "Few foods are rich in it, so sunlight, fortified foods or supplements often make up the difference, especially in winter and far from the equator. Too much, almost always from supplements, raises blood calcium.",
             upperLimit: "100 mcg (4,000 IU) a day"),
         "ve": NutrientFacts(
             short: "Protects cells",
             role: "Vitamin E is an antioxidant that protects cell membranes from damage. It also supports immune function and helps keep blood vessels open.",
-            sources: "Sunflower seeds, almonds, hazelnuts, peanuts and peanut butter, sunflower and safflower oil, spinach and broccoli.",
+            sources: "Egg yolks, fish roe, fish such as trout and salmon, shellfish, butter and liver.",
             notes: "Deficiency is rare and usually linked to conditions that affect fat absorption. High-dose supplements can increase the risk of bleeding.",
             upperLimit: "1,000 mg a day from supplements"),
         "vk": NutrientFacts(
             short: "Blood clotting and bones",
             role: "Vitamin K is needed to make the proteins that let blood clot and proteins that help build bone.",
-            sources: "Vitamin K1: kale, spinach, collards, broccoli, Brussels sprouts, and soybean and canola oil. Vitamin K2: natto and other fermented foods, cheese, egg yolks and meat.",
+            sources: "Vitamin K2: aged cheese, egg yolks, butter, liver and other organ meats, chicken and beef.",
             notes: "If you take warfarin or another blood thinner affected by vitamin K, keep your intake steady and talk to your doctor before changing it.",
             upperLimit: nil),
         "k2": NutrientFacts(
             short: "A form of vitamin K",
             role: "Vitamin K2 (menaquinones) does the same jobs as other forms of vitamin K: it activates proteins for blood clotting and for building bone. It's made by bacteria, including some in the gut.",
-            sources: "Natto (fermented soybeans), cheese, egg yolks, chicken, beef and other fermented foods.",
+            sources: "Aged cheeses such as Gouda and Brie, egg yolks, butter, goose and chicken liver, chicken and beef.",
             notes: "There's no separate official target for K2: the US adequate intake covers all forms of vitamin K together. The 100 mcg shown here is a reference point, not an official recommendation. The blood-thinner advice for vitamin K applies here too.",
             upperLimit: nil),
         "b1": NutrientFacts(
             short: "Turns food into energy",
             role: "Thiamin (vitamin B1) helps turn carbohydrates into energy and is needed for the nerves, muscles and heart to work normally.",
-            sources: "Whole grains, enriched bread, cereals, rice and pasta, pork, trout, beans, lentils, peas and sunflower seeds.",
+            sources: "Pork, organ meats such as heart and kidney, trout and salmon, eggs and milk.",
             notes: "Heavy drinking is the most common cause of deficiency. Excess is passed in urine, so no upper limit is set.",
             upperLimit: nil),
         "b2": NutrientFacts(
             short: "Energy and cell growth",
             role: "Riboflavin (vitamin B2) is part of enzymes that produce energy, help cells grow, and break down fats, medicines and steroid hormones.",
-            sources: "Eggs, milk and yogurt, meat, organ meats, fortified cereals, mushrooms, almonds and spinach.",
+            sources: "Liver and kidney, eggs, milk, yogurt and cheese, beef, lamb and salmon.",
             notes: "Deficiency is uncommon with a varied diet. Light breaks it down, which is why milk is often sold in opaque containers.",
             upperLimit: nil),
         "b3": NutrientFacts(
             short: "Energy, skin and nerves",
             role: "Niacin (vitamin B3) is used by hundreds of enzymes, mainly to turn food into energy, and helps repair DNA. It supports the skin, nerves and digestive system.",
-            sources: "Poultry, fish, beef, pork, peanuts, beans, brown rice, and whole or enriched grains. The body also makes some from tryptophan in protein.",
+            sources: "Beef liver, poultry, fish such as tuna and salmon, beef and pork. The body also makes some from tryptophan in protein.",
             notes: "Supplements above the upper limit can cause flushing, and very high doses may affect the liver. The limit applies to supplements and fortified foods, not to niacin found naturally in food.",
             upperLimit: "35 mg a day from supplements and fortified foods"),
         "b6": NutrientFacts(
             short: "Protein, brain and blood",
             role: "Vitamin B6 helps the body use protein, make messengers in the brain such as serotonin, and form hemoglobin in red blood cells. It also supports immune function.",
-            sources: "Chickpeas, fish, poultry, beef liver, potatoes, bananas, fortified cereals and nuts.",
+            sources: "Beef liver, fish such as tuna and salmon, poultry, beef, pork and eggs.",
             notes: "Taking high-dose supplements for a long time can damage nerves, causing numbness in the hands and feet.",
             upperLimit: "100 mg a day"),
         "fol": NutrientFacts(
             short: "DNA and new cells",
             role: "Folate (vitamin B9) is needed to make DNA and divide cells, including red blood cells. Getting enough before and early in pregnancy lowers the risk of neural tube defects in the baby.",
-            sources: "Leafy greens, asparagus, Brussels sprouts, beans, peas, lentils, avocado, oranges, liver, and enriched bread, pasta and cereals (as folic acid).",
+            sources: "Liver (one of the richest sources), kidney, egg yolks and raw milk.",
             notes: "Anyone who could become pregnant is advised to take 400 mcg of folic acid a day from supplements or fortified foods, on top of folate from food. Large amounts of folic acid can hide a vitamin B12 deficiency.",
             upperLimit: "1,000 mcg a day of folic acid from supplements and fortified foods"),
         "b12": NutrientFacts(
             short: "Nerves and red blood cells",
             role: "Vitamin B12 keeps nerve cells healthy and is needed to make red blood cells and DNA.",
-            sources: "Found naturally in animal foods: fish, shellfish, meat, poultry, eggs and dairy. Also added to fortified foods such as plant milks, breakfast cereals and nutritional yeast.",
-            notes: "People who eat few or no animal foods, adults over 50, and people taking metformin or stomach-acid medicines are more likely to run low, and may need fortified foods or a supplement. Excess is passed in urine, so no upper limit is set.",
+            sources: "Found naturally only in animal foods: liver, clams and oysters, sardines, beef, lamb, eggs and dairy.",
+            notes: "Adults over 50 and people taking metformin or stomach-acid medicines are more likely to run low, and may need a supplement. Excess is passed in urine, so no upper limit is set.",
             upperLimit: nil),
         "chol": NutrientFacts(
             short: "Cell membranes, memory and liver",
             role: "Choline is used to build cell membranes and to make acetylcholine, a messenger for memory, mood and muscle control. It also helps the liver move fat out.",
-            sources: "Eggs, beef, chicken, fish, soybeans, kidney beans, quinoa, broccoli, Brussels sprouts, potatoes and peanuts.",
+            sources: "Egg yolks, beef liver, beef, chicken, fish and milk.",
             notes: "The adequate intake is 550 mg a day for men and 425 mg for women, more in pregnancy and breastfeeding. Very high intakes, almost always from supplements, can cause a fishy body odor and low blood pressure.",
             upperLimit: "3,500 mg a day"),
 
@@ -145,62 +145,62 @@ enum NutrientGuide {
         "ca": NutrientFacts(
             short: "Bones, muscles and nerves",
             role: "Calcium builds and maintains bones and teeth, where 99% of it is stored. The rest helps muscles contract, nerves send signals, the heart keep its rhythm and blood clot.",
-            sources: "Milk, yogurt and cheese, calcium-set tofu, fortified plant milks and juices, canned sardines and salmon with the bones, kale, bok choy, broccoli and almonds.",
+            sources: "Milk, yogurt, kefir and cheese, and sardines and salmon eaten with their bones.",
             notes: "It's absorbed best with enough vitamin D. Very high intakes, usually from supplements, can cause kidney stones.",
             upperLimit: "2,500 mg a day (ages 19–50), 2,000 mg (51 and over)"),
         "fe": NutrientFacts(
             short: "Carries oxygen in the blood",
             role: "Iron is part of hemoglobin, which carries oxygen from the lungs around the body, and myoglobin, which holds oxygen in muscles. It's also needed for growth and to make some hormones.",
-            sources: "Heme iron, the most easily absorbed: meat, poultry, fish and shellfish. Non-heme iron: beans, lentils, tofu, spinach, fortified cereals and bread, nuts and dried fruit. Vitamin C in the same meal helps absorb non-heme iron.",
+            sources: "Heme iron, the most easily absorbed form: red meat, liver and other organ meats, oysters, clams and mussels, poultry and fish.",
             notes: "Women who menstruate need more (18 mg a day, against 8 mg for men and for women over 50), and pregnancy raises needs further. Too little causes anemia. Iron supplements are dangerous to young children, so keep them out of reach.",
             upperLimit: "45 mg a day"),
         "mg": NutrientFacts(
             short: "Muscles, nerves and energy",
             role: "Magnesium helps more than 300 enzymes work. It's needed for muscle and nerve function, energy production, blood sugar and blood pressure control, and building bone, DNA and protein.",
-            sources: "Pumpkin seeds, almonds, cashews, spinach, black beans, edamame, whole grains, potatoes, yogurt, salmon and dark chocolate.",
+            sources: "Fish such as salmon and mackerel, shellfish, milk and yogurt, beef and chicken.",
             notes: "Many people get less than recommended from food. Too much from supplements or laxatives can cause diarrhea; the upper limit applies to supplements, not food.",
             upperLimit: "350 mg a day from supplements"),
         "ph": NutrientFacts(
             short: "Bones and stored energy",
             role: "Phosphorus works with calcium to build bones and teeth. It's part of ATP, the molecule cells use to store energy, and of DNA and every cell membrane.",
-            sources: "Dairy, meat, poultry, fish, eggs, beans, lentils, nuts, seeds and whole grains. It's also added as phosphate to many processed foods and colas.",
+            sources: "Dairy, meat, organ meats, poultry, fish and eggs.",
             notes: "Deficiency is rare. People with kidney disease may need to limit it, so check with your doctor.",
             upperLimit: "4,000 mg a day (up to age 70), 3,000 mg (71 and over)"),
         "k": NutrientFacts(
             short: "Fluid balance, heart and muscles",
             role: "Potassium keeps fluid balanced inside cells and helps nerves fire and muscles contract, including the heart. Getting enough helps offset sodium's effect on blood pressure.",
-            sources: "Potatoes, beans, lentils, dried apricots, bananas, oranges, spinach, squash, yogurt, milk, salmon and chicken.",
+            sources: "Salmon and other fish, beef, chicken, pork, milk, yogurt and kefir.",
             notes: "Most people get less than the adequate intake: 3,400 mg a day for men and 2,600 mg for women. People with kidney disease or on some blood pressure medicines may need to limit it; ask your doctor before using salt substitutes or supplements.",
             upperLimit: nil),
         "zn": NutrientFacts(
             short: "Immunity and healing",
             role: "Zinc helps the immune system fight infection and wounds heal, and is needed to make proteins and DNA. It also supports growth and the senses of taste and smell.",
-            sources: "Oysters, beef, crab, pork, chicken, beans, chickpeas, pumpkin seeds, cashews, whole grains, fortified cereals, yogurt and cheese.",
-            notes: "Phytates in whole grains and legumes reduce how much is absorbed, so people who eat mostly plant foods may need more. Too much over time can cause copper deficiency.",
+            sources: "Oysters (by far the richest), beef, lamb, crab and lobster, pork, chicken, cheese and yogurt.",
+            notes: "Too much over time can cause copper deficiency.",
             upperLimit: "40 mg a day"),
         "se": NutrientFacts(
             short: "Thyroid and cell protection",
             role: "Selenium is part of proteins that help make thyroid hormones, protect cells from oxidative damage, make DNA and support reproduction.",
-            sources: "Brazil nuts (one or two can exceed a day's need), fish and shellfish, meat, poultry, eggs, brown rice, whole grains and beans.",
-            notes: "How much plant foods carry depends on the soil they grew in. Too much can cause brittle hair and nails, garlic-smelling breath and nerve problems.",
+            sources: "Fish and shellfish, organ meats such as kidney and liver, meat, poultry, eggs and dairy.",
+            notes: "How much meat and eggs carry depends partly on what the animals ate. Too much can cause brittle hair and nails, garlic-smelling breath and nerve problems.",
             upperLimit: "400 mcg a day"),
         "cu": NutrientFacts(
             short: "Red blood cells and energy",
             role: "Copper works with iron to make red blood cells, and helps produce energy, build connective tissue and keep the nerves and immune system working.",
-            sources: "Shellfish, organ meats such as liver, nuts, seeds, whole grains, beans, potatoes, mushrooms, dark leafy greens and dark chocolate.",
+            sources: "Beef liver and other organ meats, oysters, crab, lobster and other shellfish.",
             notes: "Deficiency is rare but can follow long-term high-dose zinc supplements. Too much can damage the liver.",
             upperLimit: "10 mg a day"),
         "mn": NutrientFacts(
             short: "Bones and metabolism",
             role: "Manganese is part of enzymes that help build bone, process carbohydrates, amino acids and cholesterol, and protect cells from oxidative damage.",
-            sources: "Whole grains, brown rice, oats, nuts, beans, leafy greens, pineapple, tea and mussels.",
+            sources: "Mussels, clams and oysters, liver, and smaller amounts in meat, fish and eggs.",
             notes: "Deficiency is rare. Too much, usually from breathing it in at work or from contaminated water, can affect the nervous system.",
             upperLimit: "11 mg a day"),
         "iod": NutrientFacts(
             short: "Makes thyroid hormones",
             role: "Iodine is needed to make thyroid hormones, which control metabolism, and for the brain and bones to develop normally in pregnancy and infancy.",
-            sources: "Iodized salt, seaweed, fish, shellfish, milk, yogurt, cheese and eggs.",
-            notes: "Many plant milks and sea salts carry little iodine, so people who avoid dairy and fish may need iodized salt or a supplement. Pregnancy and breastfeeding raise needs. Both too little and too much can upset the thyroid.",
+            sources: "Fish such as cod, shellfish, milk, yogurt, cheese and eggs.",
+            notes: "People who eat little dairy, fish or eggs may need iodized salt or a supplement. Pregnancy and breastfeeding raise needs. Both too little and too much can upset the thyroid.",
             upperLimit: "1,100 mcg a day"),
     ]
 }

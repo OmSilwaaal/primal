@@ -78,13 +78,13 @@ struct SeasonClock {
     var advice: String {
         switch season.kind {
         case .winter:
-            "Warming, filling food: slow-cooked meat, broth and root vegetables, with citrus and oily fish for vitamins C and D."
+            "Warming, filling food: slow-cooked beef, bone broth and shellfish, with oily fish and egg yolks for vitamin D."
         case .spring:
-            "Lighter food as the days lengthen: tender greens, asparagus and herbs, with eggs and lamb at their best."
+            "Lighter food as the days lengthen: eggs, spring lamb and salmon at their best, with fresh milk and cheese."
         case .summer:
-            "Eat with the heat: water-rich fruit, salads and berries, with grilled fish and meat. Drink more."
+            "Eat with the heat: raw and grilled fish, crab and grass-fed beef, with pasture butter. Drink more."
         case .autumn:
-            "Harvest food: squash, apples, mushrooms and brassicas, with heartier meat as it turns cold."
+            "Harvest food: oysters, venison, duck and organ meats, with aged cheese as it turns cold."
         }
     }
 }
@@ -95,26 +95,11 @@ struct SeasonClock {
 struct SeasonalFace: View {
     let summary: DataGroupSummary
     let size: CGSize
-    @ObservedObject private var weather = WeatherService.shared
 
     var body: some View {
         let clock = SeasonClock(date: .now, latitude: SeasonalGuide.latitude)
         VStack(spacing: 0) {
-            // The season, then the temperature (or daylight) as the big number.
-            Text(clock.season.name)
-                .font(.ui(size: 12, weight: .semibold)).foregroundColor(.white.opacity(0.9))
-                .padding(.horizontal, 12).frame(height: 26)
-                .background(Capsule().fill(Color.white.opacity(0.12)))
-            DotMatrixText(text: bigNumber(clock), pitch: 5)
-                .padding(.top, 10)
-            Text(caption(clock))
-                .font(.ui(size: 13)).foregroundColor(.white.opacity(0.7))
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.top, 6)
-
-            SeasonArc(clock: clock)
-                .frame(height: 84)
-                .padding(.top, 8)
+            SeasonGraph(clock: clock)
 
             HStack(alignment: .top, spacing: 0) {
                 figure("\(clock.dayOfSeason)", "Days into \(clock.season.name.lowercased())", clock.season.symbol)
@@ -141,6 +126,51 @@ struct SeasonalFace: View {
         .frame(maxWidth: .infinity)
     }
 
+    private func figure(_ value: String, _ label: String, _ icon: String) -> some View {
+        VStack(spacing: 4) {
+            Text(value).font(.ui(size: 16, weight: .semibold)).monospacedDigit().foregroundColor(.white)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.ui(size: 10, weight: .medium))
+                Text(label).font(.ui(size: 11)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundColor(.white.opacity(0.6))
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The year as a temperature hump: gold from the year's start to today with a soft glow beneath, faint after it, a
+/// The season graph: the season, the temperature now (or the day's daylight) in dot numbers with a caption, and the
+/// year's arc. The Seasonal card's top, and the weather sheet from Home's header.
+struct SeasonGraph: View {
+    let clock: SeasonClock
+    var pitch: CGFloat = 6
+    var arcHeight: CGFloat = 84
+    @ObservedObject private var weather = WeatherService.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(clock.season.name)
+                .font(.ui(size: 12, weight: .semibold)).foregroundColor(.white.opacity(0.9))
+                .padding(.horizontal, 12).frame(height: 26)
+                .background(Capsule().fill(Color.white.opacity(0.12)))
+            DotMatrixText(text: bigNumber(clock), pitch: pitch)
+                .padding(.top, 10)
+            Text(caption(clock))
+                .font(.ui(size: 13)).foregroundColor(.white.opacity(0.7))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.top, 6)
+            SeasonArc(clock: clock)
+                .frame(height: arcHeight)
+                .padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(clock.season.name). \(caption(clock))")
+    }
+
     private func bigNumber(_ clock: SeasonClock) -> String {
         if let current = weather.current {
             return "\(Int(current.temperatureValue.rounded()))°"
@@ -159,22 +189,8 @@ struct SeasonalFace: View {
         return "\(current.summary) · \(feel) · " + String(format: String(localized: "%.1f h of daylight"), clock.daylightHours)
     }
 
-    private func figure(_ value: String, _ label: String, _ icon: String) -> some View {
-        VStack(spacing: 4) {
-            Text(value).font(.ui(size: 16, weight: .semibold)).monospacedDigit().foregroundColor(.white)
-                .lineLimit(1).minimumScaleFactor(0.7)
-            HStack(spacing: 4) {
-                Image(systemName: icon).font(.ui(size: 10, weight: .medium))
-                Text(label).font(.ui(size: 11)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundColor(.white.opacity(0.6))
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
 }
 
-/// The year as a temperature hump: gold from the year's start to today with a soft glow beneath, faint after it, a
 /// dot where each season starts and a glowing dot for today.
 struct SeasonArc: View {
     let clock: SeasonClock

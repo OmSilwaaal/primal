@@ -33,8 +33,8 @@ enum DataGroupKind: String, CaseIterable, Identifiable, Hashable {
     /// Its line drawing, faint in the card's bottom-right corner like the Home tiles'.
     var art: LineArt {
         switch self {
-        case .macros: .wheat
-        case .vitamins: .citrus
+        case .macros: .rawCut
+        case .vitamins: .meat
         case .minerals: .mountain
         case .guide: .leaf
         case .seasonal: .seasonalSprig
@@ -294,7 +294,7 @@ enum VitalisPreviewData {
             ctx.insert(weight)
         }
         // Two goals, one done today, so the Goals calendar shows both kinds of mark.
-        let greens = Goal(title: "Eat vegetables", icon: "leaf", start: cal.date(byAdding: .day, value: -10, to: .now) ?? .now,
+        let greens = Goal(title: "Eat liver", icon: "fork.knife", start: cal.date(byAdding: .day, value: -10, to: .now) ?? .now,
                          weekdays: [2, 5])
         let sun = Goal(title: "Morning sun", icon: "sun.max", start: cal.date(byAdding: .day, value: -6, to: .now) ?? .now)
         sun.toggle(on: .now)

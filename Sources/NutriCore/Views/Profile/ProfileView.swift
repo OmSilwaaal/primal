@@ -75,7 +75,10 @@ struct ProfileView: View {
             .navigationTitle("Profile") // names the back button on pushed screens
             .navigationDestination(item: $pushed) { $0.destination }
             // The Friends card's faces and requests (bootstrap loads them at sign-in; this catches up on a return).
-            .task { if trophyScene == nil { trophyScene = await TrophyScene.load() } }
+            .task {
+                if trophyScene == nil { trophyScene = await TrophyScene.load() }
+                await TrophyScene.preload()   // the brief's own cup, so opening it from the trophy is smooth
+            }
             .task {
                 if SocialService.isEnabled, social.myId != nil { await social.refreshFriends() }
                 #if DEBUG
@@ -1267,16 +1270,16 @@ struct DotMatrixText: View {
         var rel = (Double(slot) - wheel.position).truncatingRemainder(dividingBy: n)
         if rel >= n / 2 { rel -= n }
         if rel < -n / 2 { rel += n }
-        // In step with the wheel's switch, which happens halfway between cards (the line under the wheel and the
-        // haptic change there): the leaving number has come apart by then and the arriving one gathers from there,
-        // eased so it starts and lands softly rather than snapping at the ends.
-        let x = min(1, abs(rel) / 0.55)
+        // Spread over most of the swipe between cards, so it's slow enough to watch: the leaving number is well
+        // apart by the wheel's switch halfway (the line under the wheel and the haptic change there) and the arriving
+        // one gathers from there, eased so it starts and lands softly rather than snapping at the ends.
+        let x = min(1, abs(rel) / 0.85)
         let eased = x * x * (3 - 2 * x)
         return CGFloat(rel < 0 ? -eased : eased)
     }
 
     /// Room around the number for the points to drift into, in pitches.
-    private static let spread: CGFloat = 9
+    private static let spread: CGFloat = 12
 
     var body: some View {
         let p = pitch * min(scale, 1.6)
@@ -1313,11 +1316,11 @@ struct DotMatrixText: View {
         .accessibilityLabel(text)
     }
 
-    /// One dot, come apart: three smaller points leaving it on their own paths, each easing out and fading. Every
+    /// One dot, come apart: six smaller points leaving it on their own paths, each easing out and fading. Every
     /// path is fixed by the dot's index, so the same amount always draws the same frame (scrubbing back reverses it).
     private static func drawScattered(ctx: GraphicsContext, at c: CGPoint, radius r: CGFloat, pitch p: CGFloat,
                                       seed: Int, amount: CGFloat, side: CGFloat) {
-        for j in 0..<3 {
+        for j in 0..<6 {
             let n = seed &* 7 &+ j &* 131
             let angle = hash(n) * 2 * .pi
             let reach = (2.5 + hash(n &+ 17) * 6) * p
@@ -1327,8 +1330,9 @@ struct DotMatrixText: View {
             let e = 1 - (1 - t) * (1 - t)                       // ease out: fast off the dot, slowing as it drifts
             let dx = cos(angle) * reach * e + side * 3.5 * p * e * hash(n &+ 41)
             let dy = sin(angle) * reach * e * 0.7 - p * 1.2 * e  // a little lift, like dust
-            let alpha = Double(max(0, 1 - pow(amount, 1.3) * (0.8 + 0.4 * hash(n &+ 53))))
-            let pr = r * (j == 0 ? 1 - 0.45 * e : 0.62 - 0.25 * e)
+            // They stay bright for most of the way and fade only near the end.
+            let alpha = Double(max(0, 1 - pow(amount, 2) * (0.8 + 0.4 * hash(n &+ 53))))
+            let pr = r * (j == 0 ? 1 - 0.4 * e : 0.66 - 0.22 * e - 0.06 * CGFloat(j % 3))
             let pt = CGPoint(x: c.x + dx, y: c.y + dy)
             ctx.fill(Circle().path(in: CGRect(x: pt.x - pr, y: pt.y - pr, width: pr * 2, height: pr * 2)),
                      with: .color(Color.ncPrimary.opacity(alpha)))

@@ -160,8 +160,9 @@ extension View {
 }
 
 extension View {
-    /// A sheet on Liquid Glass (iOS 26), tinted nearly opaque so it reads like a solid card with glass edges and
-    /// light; a near-solid frosted fill before iOS 26 and with Reduce Transparency.
+    /// A sheet on the app's own frosted backdrop (the blurred photo behind Home and Data), with a glass rim and top
+    /// highlight: opaque, so the page doesn't show through, but the same glass look as the pages. Solid with Reduce
+    /// Transparency.
     func liquidGlassSheetBackground() -> some View {
         self
             .environment(\.glassNested, true)
@@ -173,14 +174,19 @@ private struct LiquidGlassSheetFill: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        if #available(iOS 26.0, *), !reduceTransparency {
-            Color.clear
-                .glassEffect(.regular.tint(Mono.sheetInk.opacity(0.92)), in: Rectangle())
-                .environment(\.colorScheme, .dark)
-        } else {
-            Mono.sheetInk.opacity(reduceTransparency ? 1 : 0.94).background(.thinMaterial)
-                .environment(\.colorScheme, .dark)
+        let rim = RoundedRectangle(cornerRadius: Bento.radius, style: .continuous)
+        ZStack {
+            if reduceTransparency {
+                Mono.solid
+            } else {
+                AppBackdrop()
+                // A light wash, like the glass on top of the photo.
+                LinearGradient(colors: [.white.opacity(0.07), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom)
+            }
         }
+        .overlay(rim.strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.04)],
+                                                 startPoint: .top, endPoint: .center), lineWidth: 1))
+        .environment(\.colorScheme, .dark)
     }
 }
 

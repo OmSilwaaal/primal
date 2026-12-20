@@ -31,6 +31,14 @@ enum DailyBriefGate {
     static let openRequest = Notification.Name("AvalonOpenDailyBrief")
     private static var claimed = false
     private static let lastShownKey = "dailyBriefLastShown"
+    /// The start of the last day the brief was seen, as a time interval, so Profile's trophy can show an alert badge
+    /// until today's has been opened.
+    static let seenDayKey = "dailyBriefSeenDay"
+
+    @MainActor private static func markSeen(_ today: Date) {
+        UserDefaults.standard.set(today, forKey: lastShownKey)
+        UserDefaults.standard.set(today.timeIntervalSinceReferenceDate, forKey: seenDayKey)
+    }
 
     static var isEnabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
 
@@ -57,12 +65,13 @@ enum DailyBriefGate {
         let today = Calendar.current.startOfDay(for: .now)
         let last = UserDefaults.standard.object(forKey: lastShownKey) as? Date ?? .distantPast
         guard last < today else { return false }
-        UserDefaults.standard.set(today, forKey: lastShownKey)
+        markSeen(today)
         return true
     }
 
-    /// Profile's button: opens the brief over the app.
+    /// Profile's trophy: opens the brief over the app (and counts as today's, so it won't open again on its own).
     @MainActor static func open() {
+        markSeen(Calendar.current.startOfDay(for: .now))
         NotificationCenter.default.post(name: openRequest, object: nil)
     }
 }

@@ -1059,13 +1059,15 @@ struct WaterSheet: View {
             Spacer(minLength: 8)
 
             // The amount, large, over the ruler that sets it.
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(amount >= 1000 ? String(format: "%.2g", amount / 1000) : "\(Int(amount))")
-                    .font(.bentoNumber(44)).tracking(Font.bentoTracking(44))
-                    .contentTransition(.numericText())
-                    .animation(Motion.small, value: amount)
-                Text(amount >= 1000 ? "L" : "ml").font(.ui(size: 15, weight: .medium)).foregroundColor(Mono.label)
-            }
+            // In the Data cards' dot numbers.
+            // The number centred on the sheet, its unit just beside it; it gathers from points as the sheet comes up.
+            GatheringDots(text: amount >= 1000 ? String(format: "%.2g", amount / 1000) : "\(Int(amount))", pitch: 6)
+                .overlay(alignment: .bottomTrailing) {
+                    Text(amount >= 1000 ? "L" : "ml").font(.ui(size: 15, weight: .medium)).foregroundColor(Mono.label)
+                        .fixedSize()
+                        .alignmentGuide(.trailing) { $0[.leading] - 6 }
+                        .padding(.bottom, -2)
+                }
             .foregroundColor(Mono.text)
             .frame(maxWidth: .infinity)
             .accessibilityHidden(true)
@@ -1079,7 +1081,7 @@ struct WaterSheet: View {
             Spacer(minLength: 8)
             SheetAddButton(title: "Add \(label(amount))", action: add)
         }
-        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 6)
+        .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 6)
         .frame(maxHeight: .infinity, alignment: .top)
         .presentationDetents([.height(380)])
         .liquidGlassSheetBackground()
@@ -1149,12 +1151,15 @@ struct SunSheet: View {
 
             Spacer(minLength: 8)
 
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("\(Int(amount))").font(.bentoNumber(44)).tracking(Font.bentoTracking(44))
-                    .contentTransition(.numericText())
-                    .animation(Motion.small, value: amount)
-                Text("min").font(.ui(size: 15, weight: .medium)).foregroundColor(Mono.label)
-            }
+            // In the Data cards' dot numbers.
+            // The number centred on the sheet, its unit just beside it; it gathers from points as the sheet comes up.
+            GatheringDots(text: "\(Int(amount))", pitch: 6)
+                .overlay(alignment: .bottomTrailing) {
+                    Text("min").font(.ui(size: 15, weight: .medium)).foregroundColor(Mono.label)
+                        .fixedSize()
+                        .alignmentGuide(.trailing) { $0[.leading] - 6 }
+                        .padding(.bottom, -2)
+                }
             .foregroundColor(Mono.text)
             .frame(maxWidth: .infinity)
             .accessibilityHidden(true)
@@ -1166,7 +1171,7 @@ struct SunSheet: View {
             Spacer(minLength: 8)
             SheetAddButton(title: "Add \(Int(amount)) min", action: add)
         }
-        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 6)
+        .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 6)
         .frame(maxHeight: .infinity, alignment: .top)
         .presentationDetents([.height(380)])
         .liquidGlassSheetBackground()

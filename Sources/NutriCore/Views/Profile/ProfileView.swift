@@ -36,6 +36,8 @@ struct ProfileView: View {
     /// The small trophy tile's 3D cup, built off the main thread.
     @State private var trophyScene: TrophyScene?
     @State private var trophyShown = false
+    /// The last day the daily brief was opened: the trophy tile shows an alert until today's has been seen.
+    @AppStorage(DailyBriefGate.seenDayKey) private var briefSeenDay: Double = 0
     @Environment(\.pageVisible) private var pageVisible
     @State private var expanded = false
     /// The extra stats' natural height, measured, so the panel can open to exactly that.
@@ -128,17 +130,6 @@ struct ProfileView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             Spacer()
-            // The daily brief, again: the week's trophy, what ran short and today's focus.
-            Button { Haptics.tap(); DailyBriefGate.open() } label: {
-                AlgizMark().fill(Color.white)
-                    .frame(width: 15, height: 19)
-                    .frame(width: 48, height: 48)
-                    .vitalisGlass(Circle(), interactive: true)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Daily brief")
-            .accessibilityHint("Opens your week's trophy and today's focus")
             Button { route = .settings } label: {
                 Image(systemName: "gearshape").font(.ui(size: 18, weight: .medium)).foregroundColor(.white)
                     .frame(width: 48, height: 48)
@@ -249,8 +240,10 @@ struct ProfileView: View {
                     HStack(spacing: 10) {
                         // This week's trophy, the one the daily brief awards; tapping opens the brief.
                         let tier = weekTier(profile)
+                        let briefNew = briefSeenDay < Calendar.current.startOfDay(for: .now).timeIntervalSinceReferenceDate
                         smallTile(tint: tier == .none ? nil : tier.colors.dark.opacity(0.55),
-                                  label: tier == .none ? "No trophy yet this week" : "This week's trophy, \(tier.title)",
+                                  label: (tier == .none ? "No trophy yet this week" : "This week's trophy, \(tier.title)")
+                                      + (briefNew ? ". Today's brief is new" : ""),
                                   action: { Haptics.tap(); DailyBriefGate.open() }) {
                             // The daily brief's 3D cup, small, tilting with the phone; just the trophy, no name.
                             ZStack {
@@ -264,6 +257,18 @@ struct ProfileView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            // An alert, like History's count, until today's brief has been opened.
+                            .overlay(alignment: .topTrailing) {
+                                if briefNew {
+                                    Text("1").font(.ui(size: 12, weight: .bold)).foregroundColor(.white)
+                                        .frame(minWidth: 22, minHeight: 22)
+                                        .padding(.horizontal, 3)
+                                        .vitalisGlass(Capsule(), tint: .ncEmber)
+                                        .padding(7)
+                                        .transition(.scale.combined(with: .opacity))
+                                }
+                            }
+                            .animation(Motion.small, value: briefNew)
                             .animation(.easeOut(duration: 0.3), value: trophyScene == nil)
                             .onAppear { trophyShown = true }
                             .onDisappear { trophyShown = false }
@@ -1236,6 +1241,8 @@ extension EnvironmentValues {
 struct DotMatrixText: View {
     let text: String
     var pitch: CGFloat = 4
+    /// Set to scatter it by hand (0 whole … 1 apart) instead of following the Data wheel: `GatheringDots`.
+    var scatterOverride: CGFloat? = nil
     @ScaledMetric(relativeTo: .title) private var scale: CGFloat = 1
     @Environment(\.dotWheelSlot) private var slot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1263,6 +1270,7 @@ struct DotMatrixText: View {
 
     /// -1 ... 1: 0 whole, towards ±1 come apart; the sign is the side the card is moving to (points trail behind it).
     private var scatter: CGFloat {
+        if let scatterOverride { return scatterOverride }
         guard let slot else { return 0 }
         let wheel = DotWheel.shared
         let n = Double(wheel.count)
@@ -1346,6 +1354,38 @@ struct DotMatrixText: View {
         x = (x ^ (x >> 27)) &* 0x94D049BB133111EB
         x ^= x >> 31
         return CGFloat(x % 10_000) / 10_000
+    }
+}
+
+/// A dot number that gathers from scattered points when it first appears (the Data cards' come-apart, played in
+/// reverse), then stays whole as its value changes. Still under Reduce Motion.
+struct GatheringDots: View {
+    let text: String
+    var pitch: CGFloat = 4
+    var delay: Double = 0.2
+    @State private var apart: CGFloat = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        DotScatterFrame(text: text, pitch: pitch, apart: reduceMotion ? 0 : apart)
+            .onAppear {
+                withAnimation(.easeOut(duration: 1.3).delay(delay)) { apart = 0 }
+            }
+    }
+}
+
+/// Interpolates the scatter frame by frame while it animates.
+private struct DotScatterFrame: View, Animatable {
+    let text: String
+    let pitch: CGFloat
+    var apart: CGFloat
+    var animatableData: CGFloat {
+        get { apart }
+        set { apart = newValue }
+    }
+
+    var body: some View {
+        DotMatrixText(text: text, pitch: pitch, scatterOverride: apart)
     }
 }
 

@@ -43,6 +43,7 @@ final class LocalUSDA: Sendable {
     private let foods: [Food]
     /// Word → foods whose description has it (each food once).
     private let postings: [String: [Int32]]
+    private let byId: [Int: Int32]
     private let averageLength: Double
 
     var count: Int { foods.count }
@@ -89,6 +90,9 @@ final class LocalUSDA: Sendable {
         guard !foods.isEmpty else { return nil }
         self.foods = foods
         self.postings = postings
+        var byId: [Int: Int32] = [:]
+        for (i, food) in foods.enumerated() { byId[food.fdcId] = Int32(i) }
+        self.byId = byId
         self.averageLength = Double(totalLength) / Double(foods.count)
     }
 
@@ -116,7 +120,7 @@ final class LocalUSDA: Sendable {
 
     /// One food by its FoodData Central ID.
     func food(fdcId: Int) -> FoodSearchResult? {
-        foods.first { $0.fdcId == fdcId }.map(result)
+        byId[fdcId].map { result(foods[Int($0)]) }
     }
 
     private func result(_ food: Food) -> FoodSearchResult {

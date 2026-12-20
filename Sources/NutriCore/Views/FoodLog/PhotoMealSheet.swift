@@ -88,7 +88,12 @@ struct PhotoMealSheet: View {
                 .accessibilityElement(children: .combine)
             }
 
-            if abs(meal.portionFactor - 1) >= 0.03 {
+            if let remembered = meal.rememberedMeal {
+                Text(remembered.caseInsensitiveCompare(meal.mealName) == .orderedSame
+                     ? "Started from your usual portions." : "Started from your usual portions of \(remembered).")
+                    .font(.ui(size: 12)).foregroundColor(Mono.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if abs(meal.portionFactor - 1) >= 0.03 {
                 let percent = Int((abs(meal.portionFactor - 1) * 100).rounded())
                 Text("Sized to your past logs: \(percent)% \(meal.portionFactor < 1 ? "smaller" : "larger") than the AI's estimate.")
                     .font(.ui(size: 12)).foregroundColor(Mono.label)
@@ -130,8 +135,10 @@ struct PhotoMealSheet: View {
                 Button("Add to \(MealSlot.name())") {
                     Haptics.success()
                     // What was logged against what the AI estimated, so later scans start closer (PortionLearning).
-                    PortionLearning.record(meal.parts.indices.filter { included[$0] }.map { (meal.parts[$0].item, grams[$0]) },
-                                           factorUsed: meal.portionFactor)
+                    let logged = meal.parts.indices.filter { included[$0] }.map { (meal.parts[$0].item, grams[$0]) }
+                    PortionLearning.record(logged, factorUsed: meal.portionFactor)
+                    // And this meal's portions, for the next photo of it (MealMemory).
+                    MealMemory.record(mealName: meal.mealName, logged: logged)
                     onLog(entries())
                 }
                 .buttonStyle(.bentoPrimary)
@@ -177,15 +184,46 @@ struct PhotoMealSheet: View {
                     .foregroundColor(Mono.text)
                     .contentTransition(.numericText())
             }
-            if on {
+            if part.item.isInferred {
+                // Oil, butter, dressing: the photo can't show how much, so ask (one tap) instead of guessing.
+                hiddenAmount(i).padding(.leading, 38)
+            } else if on {
                 PortionControl(grams: $grams[i], unit: $units[i],
                                units: ServingUnit.options([part.item.servingUnit].compactMap { $0 }))
                     .padding(.leading, 38)
                     .transition(.opacity)
             }
         }
-        .opacity(on ? 1 : 0.5)
+        .opacity(on || part.item.isInferred ? 1 : 0.5)
         .padding(.vertical, 8)
+    }
+
+    /// None / A little (the AI's estimate) / A lot (twice it), for a likely-but-unseen extra.
+    private func hiddenAmount(_ i: Int) -> some View {
+        let estimate = meal.parts[i].item.grams.rounded()
+        let choices: [(String, Double)] = [("None", 0), ("A little", estimate), ("A lot", (estimate * 2).rounded())]
+        let current = included[i] ? grams[i] : 0
+        return HStack(spacing: 6) {
+            ForEach(choices, id: \.0) { label, value in
+                let selected = abs(current - value) < 0.5
+                Button {
+                    Haptics.selection()
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        included[i] = value > 0
+                        if value > 0 { grams[i] = value }
+                    }
+                } label: {
+                    Text(label).font(.ui(size: 13, weight: .semibold))
+                        .foregroundColor(selected ? .black : Mono.text)
+                        .padding(.horizontal, 12).frame(height: 30)
+                        .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("How much \(meal.parts[i].item.name.lowercased())")
     }
 
     private func tag(_ text: String) -> some View {

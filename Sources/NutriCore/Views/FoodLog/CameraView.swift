@@ -119,7 +119,9 @@ struct CameraView: View {
             }
             if ProcessInfo.processInfo.arguments.contains("-uiTestPhotoMeal") {
                 cameraManager.isAuthorized = true
-                aiService.result = PhotoMeal.debugBowl()
+                var bowl = PhotoMeal.debugBowl()
+                if ProcessInfo.processInfo.arguments.contains("-uiTestRemembered") { bowl.rememberedMeal = "Chicken burrito bowl" }
+                aiService.result = bowl
             }
             if ProcessInfo.processInfo.arguments.contains("-uiTestScanLimit") {
                 cameraManager.isAuthorized = true

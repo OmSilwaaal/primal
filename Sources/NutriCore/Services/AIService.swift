@@ -47,9 +47,11 @@ final class AIService: ObservableObject {
                 onMeal: { [weak self] name in self?.streamedMealName = name },
                 onItem: { [weak self] item in self?.streamedItems += PortionLearning.adjust([item], by: factor) })
             scansLeftToday = reply.remaining
-            var meal = await PhotoMeal.resolve(PortionLearning.adjust(reply.items, by: factor),
-                                               mealName: reply.mealName ?? "", photoKind: reply.photoKind ?? "meal")
+            // Then, for a meal they've logged before, their own portions of it (more specific than the factor).
+            let remembered = MealMemory.apply(PortionLearning.adjust(reply.items, by: factor), mealName: reply.mealName ?? "")
+            var meal = await PhotoMeal.resolve(remembered.items, mealName: reply.mealName ?? "", photoKind: reply.photoKind ?? "meal")
             meal.portionFactor = factor
+            meal.rememberedMeal = remembered.remembered
             if meal.parts.isEmpty { errorMessage = "No food recognised. Try again with the plate centred." }
             else { result = meal }
         } catch let failure as VitalisAI.Failure {

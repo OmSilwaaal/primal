@@ -36,6 +36,21 @@ enum PhotoMeal {
         /// Likely there but not clearly seen (cooking oil, dressing, butter in a sandwich).
         var inferred: Bool? = nil
 
+        /// The AI's own weight before the app adjusted it to this person (`PortionLearning`, `MealMemory`); nil when
+        /// unadjusted. Never sent by the server.
+        var estimatedGrams: Double? = nil
+
+        /// The same food at another weight, its macros scaled to match, remembering the AI's original estimate.
+        func resized(to newGrams: Double) -> Item {
+            guard grams > 0, newGrams != grams else { return self }
+            var r = self
+            let k = newGrams / grams
+            r.estimatedGrams = estimatedGrams ?? grams
+            r.grams = newGrams
+            r.kcal *= k; r.protein *= k; r.carbs *= k; r.fat *= k
+            return r
+        }
+
         var isInferred: Bool { inferred == true }
         var isUnsure: Bool { confidence == "low" }
         var dishName: String { dish?.trimmingCharacters(in: .whitespaces) ?? "" }
@@ -72,6 +87,8 @@ enum PhotoMeal {
         /// The scale `PortionLearning` applied to the AI's weights (1 when none), so logging can learn from the
         /// AI's own estimate rather than the scaled one.
         var portionFactor: Double = 1
+        /// The remembered meal whose portions this scan started from (`MealMemory`), if any.
+        var rememberedMeal: String? = nil
     }
 
     // The prompt and the model call live on the server (supabase/functions/ai, SCAN_SYSTEM): the app never
@@ -193,10 +210,11 @@ enum PhotoMeal {
                  dish: dish, confidence: confidence, inferred: inferred)
         }
         let items = [
-            item("Cilantro-lime rice", 180, 230, 4, 48, 2), item("Grilled chicken", 120, 200, 37, 0, 5),
+            item("Cilantro-lime rice", 180, 230, 4, 48, 2), item("Cooking oil", 7, 62, 0, 0, 7, inferred: true),
+            item("Grilled chicken", 120, 200, 37, 0, 5),
             item("Black beans", 90, 120, 8, 21, 0.5), item("Guacamole", 60, 95, 1, 5, 9),
             item("Pico de gallo", 50, 10, 0.5, 2, 0), item("Shredded cheese", 25, 100, 6, 1, 8, confidence: "low"),
-            item("Cooking oil", 7, 62, 0, 0, 7, inferred: true), item("Iced coffee", 350, 20, 1, 3, 0.5, dish: ""),
+            item("Iced coffee", 350, 20, 1, 3, 0.5, dish: ""),
         ]
         let parts = items.map { Part(item: $0, match: nil, food: combine([($0, nil)])) }
         return Result(food: combine(items.map { ($0, nil) }), grams: items.reduce(0) { $0 + $1.grams }, items: items,

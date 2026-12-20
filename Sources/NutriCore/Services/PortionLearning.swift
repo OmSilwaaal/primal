@@ -40,22 +40,16 @@ enum PortionLearning {
     /// The AI's foods with the learned scale applied (macros scale with the weight).
     static func adjust(_ items: [PhotoMeal.Item], by factor: Double) -> [PhotoMeal.Item] {
         guard factor != 1 else { return items }
-        return items.map { item in
-            guard applies(to: item) else { return item }
-            var scaled = item
-            scaled.grams = (item.grams * factor).rounded()
-            let k = scaled.grams / item.grams
-            scaled.kcal *= k; scaled.protein *= k; scaled.carbs *= k; scaled.fat *= k
-            return scaled
-        }
+        return items.map { applies(to: $0) ? $0.resized(to: ($0.grams * factor).rounded()) : $0 }
     }
 
-    /// Records what was logged against what the AI estimated (before any scaling: `item.grams / factorUsed`).
+    /// Records what was logged against what the AI estimated (before any adjustment: `estimatedGrams`, else
+    /// `item.grams / factorUsed`).
     static func record(_ logged: [(item: PhotoMeal.Item, grams: Double)], factorUsed: Double,
                        _ defaults: UserDefaults = .standard) {
         var all = samples(defaults)
         for (item, grams) in logged where applies(to: item) && grams > 0 {
-            let estimate = item.grams / factorUsed
+            let estimate = item.estimatedGrams ?? item.grams / factorUsed
             // A food someone sets to a tenth or ten times the estimate is a different portion (half eaten, seconds),
             // not a correction of the estimate.
             let ratio = grams / estimate

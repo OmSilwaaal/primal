@@ -102,6 +102,9 @@ struct CameraView: View {
         .onAppear {
             cameraManager.checkPermissions()
             cameraManager.setBarcodeScanning(selectedMode == "Barcode")
+            // Ready before the shutter: USDA's foods loaded, the AI's connection open and its function awake.
+            LocalUSDA.warmUp()
+            VitalisAI.warmUp()
             #if DEBUG
             // `-uiTestAnalyzing`: a portrait photo frozen on screen while "Analyzing" shows, as after the shutter,
             // so the layout can be checked in the Simulator (which has no camera).
@@ -112,6 +115,7 @@ struct CameraView: View {
                     ctx.fill(CGRect(x: 0, y: 0, width: 756, height: 1008))
                 }
                 aiService.isAnalyzing = true
+                if ProcessInfo.processInfo.arguments.contains("-uiTestStreaming") { aiService.debugShowStreaming() }
             }
             if ProcessInfo.processInfo.arguments.contains("-uiTestPhotoMeal") {
                 cameraManager.isAuthorized = true
@@ -221,7 +225,10 @@ struct CameraView: View {
                     ErrorCard(text: message, actionTitle: "Scan again") { resetBarcode() }
                 }
             } else if aiService.isAnalyzing {
-                StatusPill(text: "Analyzing image with AI…")
+                if !aiService.streamedItems.isEmpty {
+                    StreamedFoodsCard(mealName: aiService.streamedMealName, items: aiService.streamedItems)
+                }
+                StatusPill(text: aiService.streamedItems.isEmpty ? "Analyzing image with AI…" : "Finding foods…")
             } else if aiService.result != nil {
                 EmptyView()
             } else if let err = aiService.errorMessage {
@@ -379,6 +386,36 @@ struct ViewfinderCorners: View {
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
+    }
+}
+
+/// The foods the AI has named so far, while it's still looking: each appears as soon as the server streams it.
+struct StreamedFoodsCard: View {
+    let mealName: String
+    let items: [PhotoMeal.Item]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !mealName.isEmpty {
+                Text(mealName).font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text).lineLimit(1)
+            }
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(spacing: 8) {
+                    Text(item.name).font(.ui(size: 13, weight: .medium)).foregroundColor(Mono.text).lineLimit(1)
+                    if item.isInferred {
+                        Text("likely").font(.ui(size: 11)).foregroundColor(Mono.label)
+                    }
+                    Spacer(minLength: 8)
+                    Text("\(Int(item.grams.rounded())) g").font(.ui(size: 13).monospacedDigit()).foregroundColor(Mono.label)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .frame(maxWidth: 320, alignment: .leading)
+        .glass(.tinted, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .animation(.easeOut(duration: 0.25), value: items.count)
+        .accessibilityElement(children: .combine)
     }
 }
 

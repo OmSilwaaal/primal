@@ -3,8 +3,9 @@ import UIKit
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Photo meal recognition: the photo goes to the `ai` Edge Function (Claude Sonnet 5.5, rate limited on the server);
-/// each food it names is then matched to USDA on the device for its full nutrient profile (see `PhotoMeal`).
+/// Photo meal recognition: the photo goes to the `ai` Edge Function (Claude Sonnet 5.5, rate limited on the server),
+/// which streams back each food as the model names it; each is then matched to USDA's foods carried in the app for
+/// its full nutrient profile (see `PhotoMeal`, `LocalUSDA`).
 @MainActor
 final class AIService: ObservableObject {
     static let shared = AIService()
@@ -13,6 +14,9 @@ final class AIService: ObservableObject {
     @Published var isAnalyzing = false
     /// The photo's foods, matched to USDA.
     @Published var result: PhotoMeal.Result?
+    /// While the model is still writing: the meal's name and the foods named so far, shown as they arrive.
+    @Published private(set) var streamedMealName = ""
+    @Published private(set) var streamedItems: [PhotoMeal.Item] = []
     @Published var errorMessage: String?
     /// The server's latest word on photo scans left today (nil until the first scan of the session).
     @Published private(set) var scansLeftToday: Int?
@@ -25,6 +29,8 @@ final class AIService: ObservableObject {
         errorMessage = nil
         limitReached = false
         result = nil
+        streamedMealName = ""
+        streamedItems = []
         defer { isAnalyzing = false }
 
         do {
@@ -34,9 +40,16 @@ final class AIService: ObservableObject {
             let jpeg = try await Task.detached(priority: .userInitiated) { try Self.prepare(imageData) }.value
             _ = await signedIn
             let sized = depth.flatMap { d in Self.longSide(of: jpeg).map { d.forPhoto(longSide: $0) } }
-            let reply = try await VitalisAI.scan(jpeg: jpeg, depth: sized, entitlement: await entitlement)
+            // This person's portions against the AI's estimates so far (1 until there's enough to go on).
+            let factor = PortionLearning.factor()
+            let reply = try await VitalisAI.scanStreamed(
+                jpeg: jpeg, depth: sized, entitlement: await entitlement,
+                onMeal: { [weak self] name in self?.streamedMealName = name },
+                onItem: { [weak self] item in self?.streamedItems += PortionLearning.adjust([item], by: factor) })
             scansLeftToday = reply.remaining
-            let meal = await PhotoMeal.resolve(reply.items, mealName: reply.mealName ?? "", photoKind: reply.photoKind ?? "meal")
+            var meal = await PhotoMeal.resolve(PortionLearning.adjust(reply.items, by: factor),
+                                               mealName: reply.mealName ?? "", photoKind: reply.photoKind ?? "meal")
+            meal.portionFactor = factor
             if meal.parts.isEmpty { errorMessage = "No food recognised. Try again with the plate centred." }
             else { result = meal }
         } catch let failure as VitalisAI.Failure {
@@ -48,6 +61,13 @@ final class AIService: ObservableObject {
     }
 
     #if DEBUG
+    /// UI tests: half-way through a streamed scan (three foods named so far).
+    func debugShowStreaming() {
+        isAnalyzing = true
+        streamedMealName = "Chicken burrito bowl"
+        streamedItems = Array(PhotoMeal.debugBowl().items.prefix(3))
+    }
+
     /// UI tests: as if today's free photo scans had run out.
     func debugShowLimitReached() {
         errorMessage = "You've used today's 4 free photo scans. Avalon Pro gives you 30 a day."
@@ -58,6 +78,8 @@ final class AIService: ObservableObject {
 
     func clearResult() {
         result = nil
+        streamedMealName = ""
+        streamedItems = []
         errorMessage = nil
         limitReached = false
     }

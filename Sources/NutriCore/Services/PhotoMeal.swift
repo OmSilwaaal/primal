@@ -2,9 +2,9 @@ import Foundation
 
 /// Turns a photo's AI reading into a meal with real nutrition data.
 ///
-/// The model (Claude Haiku 5.5, on the server) is good at *what* and *how much* (it names each food on the plate and estimates its weight) and poor at
+/// The model (Claude Sonnet 5.5, on the server) is good at *what* and *how much* (it names each food on the plate and estimates its weight) and poor at
 /// micronutrients, so it only does that part. Each food is then looked up in USDA (Foundation / SR Legacy, then
-/// FNDDS for mixed dishes) for its full per-100 g profile — vitamins, minerals, omega-3 and all. A match is only used
+/// FNDDS for mixed dishes; carried in the app, see `LocalUSDA`) for its full per-100 g profile — vitamins, minerals, omega-3 and all. A match is only used
 /// when its name agrees with the food, it has energy, and its kcal is within reason of the model's own estimate;
 /// otherwise that food keeps the model's macros. The parts are combined into one per-100 g food, so the scan card's
 /// serving control and logging work exactly as for search and barcode.
@@ -69,6 +69,9 @@ enum PhotoMeal {
         var mealName: String = ""
         /// "meal" | "packaged" | "screen_or_print": a photo of a screen or print gets typical-serving amounts.
         var photoKind: String = "meal"
+        /// The scale `PortionLearning` applied to the AI's weights (1 when none), so logging can learn from the
+        /// AI's own estimate rather than the scaled one.
+        var portionFactor: Double = 1
     }
 
     // The prompt and the model call live on the server (supabase/functions/ai, SCAN_SYSTEM): the app never
@@ -89,18 +92,33 @@ enum PhotoMeal {
 
     // MARK: Matching
 
-    private static func words(_ text: String) -> [String] {
+    /// A name as matching words: lowercased, plurals cut ("eggs" → "egg"), filler words dropped.
+    static func words(_ text: String) -> [String] {
         text.lowercased()
             .split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "%") })
             .map { w in w.count > 3 && w.hasSuffix("s") && !w.hasSuffix("ss") ? String(w.dropLast()) : String(w) }
             .filter { !["and", "with", "the", "of", "a"].contains($0) }
     }
 
+    /// The words between a USDA-style name's first and second commas that aren't already in the first part: which
+    /// kind of the food it is ("Salad dressing, ranch dressing" → ranch).
+    private static func variety(_ name: String) -> Set<String> {
+        let segments = name.split(separator: ",")
+        guard segments.count > 1 else { return [] }
+        return Set(words(String(segments[1]))).subtracting(words(String(segments[0])))
+    }
+
     /// The best USDA candidate for an item, or nil when none is trustworthy.
     static func bestMatch(for item: Item, in candidates: [FoodSearchResult]) -> FoodSearchResult? {
-        let ordered = words(item.usdaQuery.isEmpty ? item.name : item.usdaQuery)
+        let text = item.usdaQuery.isEmpty ? item.name : item.usdaQuery
+        let ordered = words(text)
         let query = Set(ordered)
         guard let kind = ordered.first else { return nil }
+        // The part after the first comma says which one ("Salad dressing, vinaigrette"). When the record names a
+        // different one ("Salad dressing, mayonnaise") and neither appears in the other, it's a different food,
+        // however many other words they share. ("Oil, canola" still matches "Oil, vegetable, canola".)
+        let variety = Self.variety(text)
+        let forBabies = query.contains("babyfood") || query.contains("baby") || query.contains("infant")
         var best: (food: FoodSearchResult, score: Double)?
         for (rank, food) in candidates.enumerated() {
             let description = Set(words(food.description))
@@ -108,6 +126,10 @@ enum PhotoMeal {
             // USDA names lead with the kind of food ("Mollusks, oyster…", "Beef, liver…"): it must be there, so
             // "Mushrooms, oyster, raw" can't stand in for oysters.
             guard hit >= 0.6, description.contains(kind) else { continue }
+            let named = Self.variety(food.description)
+            if !variety.isEmpty, !named.isEmpty, variety.isDisjoint(with: description), named.isDisjoint(with: query) { continue }
+            // "Babyfood, vegetable and brown rice" isn't a rice pilaf.
+            if !forBabies, description.contains("babyfood") || description.contains("infant") || description.contains("toddler") { continue }
             // Energy must be there (unless the model sees a zero-calorie item), and close to the model's estimate:
             // a 2.5× gap means the search found the wrong thing (oyster mushrooms for oysters).
             let kcal = food.energyKcal * item.grams / 100
@@ -184,8 +206,21 @@ enum PhotoMeal {
 
     // MARK: Lookup
 
-    /// Looks every item up in USDA (in parallel) and combines them.
-    static func resolve(_ items: [Item], mealName: String = "", photoKind: String = "meal") async -> Result {
+    /// The USDA match for one item from the foods carried in the app: Foundation / SR Legacy first, then FNDDS for
+    /// mixed and cooked dishes ("beef stew"), as the network search did.
+    static func localMatch(for item: Item, in usda: LocalUSDA) -> FoodSearchResult? {
+        let query = item.usdaQuery.isEmpty ? item.name : item.usdaQuery
+        if let match = bestMatch(for: item, in: usda.search(query, kinds: [.foundation, .srLegacy])) { return match }
+        return bestMatch(for: item, in: usda.search(query, kinds: [.survey]))
+    }
+
+    /// Looks every item up in USDA and combines them: on the phone when the foods file loaded (milliseconds),
+    /// otherwise over the network (in parallel).
+    static func resolve(_ items: [Item], mealName: String = "", photoKind: String = "meal",
+                        usda: LocalUSDA? = LocalUSDA.shared) async -> Result {
+        if let usda {
+            return result(items, matches: items.map { localMatch(for: $0, in: usda) }, mealName: mealName, photoKind: photoKind)
+        }
         let matches = await withTaskGroup(of: (Int, FoodSearchResult?).self) { group in
             for (i, item) in items.enumerated() {
                 group.addTask {
@@ -203,6 +238,10 @@ enum PhotoMeal {
             for await (i, match) in group { found[i] = match }
             return found
         }
+        return result(items, matches: matches, mealName: mealName, photoKind: photoKind)
+    }
+
+    private static func result(_ items: [Item], matches: [FoodSearchResult?], mealName: String, photoKind: String) -> Result {
         let parts = Array(zip(items, matches)).map { (item: $0.0, match: $0.1) }
         return Result(food: combine(parts), grams: items.reduce(0) { $0 + $1.grams }, items: items,
                       matched: matches.compactMap { $0 }.count,

@@ -98,6 +98,8 @@ export const ScanRequest = z.object({
   action: z.literal("scan"),
   image: z.string().max(Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 8),
   depth: DepthSchema.optional(),
+  /** Reply as NDJSON, one food per line as the model writes it (see ai/index.ts). Older apps leave it out. */
+  stream: z.boolean().optional(),
   entitlement: z.string().max(20000).optional(),
 }).strict();
 
@@ -368,25 +370,29 @@ export const AskReply = z.object({
   answer: z.string(),
 });
 
+/** One food in a scan reply. (Tried in December 2026 and kept out: grouping foods under their dish to write each
+ *  dish name once, and a volumeMl field before grams. Both made weights worse on 61 weighed plates.) */
+export const ScanItem = z.object({
+  name: z.string(),
+  dish: z.string(),
+  usdaQuery: z.string(),
+  grams: z.number(),
+  count: z.number(),
+  unit: z.string(),
+  unitPlural: z.string(),
+  raw: z.boolean(),
+  kcal: z.number(),
+  protein: z.number(),
+  carbs: z.number(),
+  fat: z.number(),
+  confidence: z.enum(["high", "medium", "low"]),
+  inferred: z.boolean(),
+});
+
 export const ScanReply = z.object({
   mealName: z.string(),
   photoKind: z.enum(["meal", "packaged", "screen_or_print", "no_food"]),
-  items: z.array(z.object({
-    name: z.string(),
-    dish: z.string(),
-    usdaQuery: z.string(),
-    grams: z.number(),
-    count: z.number(),
-    unit: z.string(),
-    unitPlural: z.string(),
-    raw: z.boolean(),
-    kcal: z.number(),
-    protein: z.number(),
-    carbs: z.number(),
-    fat: z.number(),
-    confidence: z.enum(["high", "medium", "low"]),
-    inferred: z.boolean(),
-  })),
+  items: z.array(ScanItem),
 });
 
 export const MAX_ANSWER_CHARS = 700;

@@ -23,6 +23,8 @@ struct FoodSearchResult: Decodable, Identifiable {
     var loggedUnit: ServingUnit? = nil
     /// A note shown on Avalon's own foods (how the values were worked out).
     var note: String? = nil
+    /// How many nutrients USDA lists for the food, when only some of them are carried here (`LocalUSDA`).
+    var listedNutrients: Int? = nil
 
     var id: Int { fdcId }
 
@@ -80,7 +82,7 @@ struct FoodSearchResult: Decodable, Identifiable {
     }
 
     /// How many nutrients the record carries: SR Legacy foods list ~100, newer Foundation ones often ~20.
-    var nutrientCount: Int { foodNutrients.filter { $0.value > 0 }.count }
+    var nutrientCount: Int { listedNutrients ?? foodNutrients.filter { $0.value > 0 }.count }
 
     var caloriesPer100g: Double { energyKcal }
     var proteinPer100g: Double  { nutrient(1003) }

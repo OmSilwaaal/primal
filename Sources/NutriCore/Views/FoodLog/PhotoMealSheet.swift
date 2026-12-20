@@ -88,6 +88,13 @@ struct PhotoMealSheet: View {
                 .accessibilityElement(children: .combine)
             }
 
+            if abs(meal.portionFactor - 1) >= 0.03 {
+                let percent = Int((abs(meal.portionFactor - 1) * 100).rounded())
+                Text("Sized to your past logs: \(percent)% \(meal.portionFactor < 1 ? "smaller" : "larger") than the AI's estimate.")
+                    .font(.ui(size: 12)).foregroundColor(Mono.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if meal.photoKind == "screen_or_print" {
                 Text("This looks like a photo of a screen or print, so amounts are a typical serving. Adjust them below.")
                     .font(.ui(size: 12)).foregroundColor(Mono.label)
@@ -122,6 +129,9 @@ struct PhotoMealSheet: View {
                 Button("Retake", action: onCancel).buttonStyle(.bentoSecondary)
                 Button("Add to \(MealSlot.name())") {
                     Haptics.success()
+                    // What was logged against what the AI estimated, so later scans start closer (PortionLearning).
+                    PortionLearning.record(meal.parts.indices.filter { included[$0] }.map { (meal.parts[$0].item, grams[$0]) },
+                                           factorUsed: meal.portionFactor)
                     onLog(entries())
                 }
                 .buttonStyle(.bentoPrimary)

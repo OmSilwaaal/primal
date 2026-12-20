@@ -34,6 +34,9 @@ targets:
         buildPhase: resources
       - path: Resources/Sounds
         buildPhase: resources
+      # USDA's reference foods for matching photo scans on the phone (scripts/build_usda_pack.py).
+      - path: Resources/USDA
+        buildPhase: resources
       # Translations: Settings → Language (AppLanguage).
       - path: Resources/Localizable.xcstrings
         buildPhase: resources

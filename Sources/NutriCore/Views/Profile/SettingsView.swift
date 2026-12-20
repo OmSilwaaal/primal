@@ -37,6 +37,17 @@ struct SettingsView: View {
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
     @State private var deleteError: String?
+    @AppStorage(PlateSize.storageKey) private var plateCm = 0.0
+    @State private var showForgetConfirm = false
+
+    /// How far off photo weights have been against the person's scale, once they've weighed some.
+    private var scanFooter: String {
+        guard let a = PortionLearning.accuracy() else {
+            return String(localized: "Tick \"I weighed these\" when you log a weighed meal, and estimates learn from it.")
+        }
+        let ai = Int((a.ai * 100).rounded()), app = Int((a.app * 100).rounded())
+        return String(localized: "On \(a.foods) weighed foods, photo estimates were off by \(ai)% on their own and \(app)% after learning your portions (median).")
+    }
 
     private var recurringSubtitle: String {
         let count = RecurringMeals.load().filter(\.isOn).count
@@ -132,6 +143,37 @@ struct SettingsView: View {
                                 }
                             }
                             .padding(.vertical, 12)
+                        }
+                    }
+
+                    // ── Photo scans: scale reference and what the app has learned ───────────
+                    SettingsSection(title: "Photo scans", footer: scanFooter) {
+                        HStack(spacing: 12) {
+                            SettingsIcon(name: "circle.dashed")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Your plate size").font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
+                                Text("Measured across, for scale").font(.ui(size: 12)).foregroundColor(Mono.label)
+                            }
+                            Spacer()
+                            Menu {
+                                Picker("Plate size", selection: $plateCm) {
+                                    Text("Not set").tag(0.0)
+                                    ForEach(PlateSize.options, id: \.self) { Text(PlateSize.label($0)).tag($0) }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(PlateSize.label(plateCm > 0 ? plateCm : nil))
+                                    Image(systemName: "chevron.up.chevron.down").font(.ui(size: 11))
+                                }
+                                .font(.ui(size: 14, weight: .medium))
+                                .foregroundColor(.ncSecondary)
+                            }
+                        }
+                        .padding(.vertical, 12)
+                        SettingsDivider()
+                        SettingsRow(icon: "arrow.uturn.backward", title: "Forget learned portions",
+                                    subtitle: "Start photo estimates fresh") {
+                            showForgetConfirm = true
                         }
                     }
 
@@ -244,6 +286,14 @@ struct SettingsView: View {
         .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
         .onChange(of: showManageSubscriptions) { _, shown in
             if !shown { Task { await subManager.refreshEntitlement() } }
+        }
+        .confirmationDialog("Forget learned portions?", isPresented: $showForgetConfirm, titleVisibility: .visible) {
+            Button("Forget", role: .destructive) {
+                PortionLearning.reset()
+                MealMemory.reset()
+            }
+        } message: {
+            Text("Photo scans go back to the AI's own estimates. Your logged meals stay.")
         }
         .confirmationDialog("Sign out of Avalon?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await auth.signOut() } }

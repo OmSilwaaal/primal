@@ -100,8 +100,16 @@ export const ScanRequest = z.object({
   depth: DepthSchema.optional(),
   /** Reply as NDJSON, one food per line as the model writes it (see ai/index.ts). Older apps leave it out. */
   stream: z.boolean().optional(),
+  /** The person's usual plate, measured across in cm (set once in the app), for scale. */
+  plateCm: z.number().min(15).max(40).optional(),
   entitlement: z.string().max(20000).optional(),
 }).strict();
+
+/** The plate-size hint added to a scan when the person has set their usual plate. */
+export function plateNote(cm: number): string {
+  return `For scale: this person's usual plate is ${Math.round(cm)} cm across (they measured it). ` +
+    `Use it if a plate like that is in the photo; ignore it for bowls, other dishes or packaging.`;
+}
 
 /** One earlier message in an Ask conversation, as the app remembers it. */
 const TurnSchema = z.object({

@@ -17,7 +17,7 @@ import { admin, ipHash, requireUser } from "../_shared/supabase.ts";
 import { verifyPro } from "../_shared/apple_entitlement.ts";
 import {
   AIRequest, ASK_SYSTEM, AskReply, buckets, checkQuestion, cleanAnswer, cleanHistory, cleanLog, cleanMeal, cleanScan,
-  dailyLimit, decodeJpeg, decodePng, depthNote, type Kind, MAX_BODY_BYTES, MAX_SCAN_ITEMS, MODEL, type Plan, REFUSALS, SCAN_EFFORT,
+  dailyLimit, decodeJpeg, decodePng, depthNote, plateNote, type Kind, MAX_BODY_BYTES, MAX_SCAN_ITEMS, MODEL, type Plan, REFUSALS, SCAN_EFFORT,
   SCAN_MODEL, SCAN_SYSTEM, ScanItem, ScanReply,
 } from "../_shared/ai_rules.ts";
 import { ScanStreamParser } from "../_shared/scan_stream.ts";
@@ -142,6 +142,7 @@ Deno.serve(async (req) => {
                 { type: "text" as const, text: depthNote(body.depth) },
               ]
               : []),
+            ...(body.plateCm ? [{ type: "text" as const, text: plateNote(body.plateCm) }] : []),
             { type: "text" as const, text: "List every food in this photo, with amounts." },
           ],
         }],

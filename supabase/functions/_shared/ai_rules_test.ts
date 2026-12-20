@@ -209,3 +209,12 @@ Deno.test("meal name is cleaned and an unknown photo kind counts as a meal", () 
     { mealName: "Poke bowl", photoKind: "screen_or_print" });
   assertEquals(cleanMeal({ mealName: undefined, photoKind: "selfie" }).photoKind, "meal");
 });
+
+Deno.test("a scan can carry the person's plate size, within reason", async () => {
+  const { ScanRequest, plateNote } = await import("./ai_rules.ts");
+  const base = { action: "scan", image: "abc" };
+  assertEquals(ScanRequest.safeParse({ ...base, plateCm: 27 }).success, true);
+  assertEquals(ScanRequest.safeParse({ ...base }).success, true);
+  assertEquals(ScanRequest.safeParse({ ...base, plateCm: 90 }).success, false);
+  assertEquals(plateNote(26.6).includes("27 cm across"), true);
+});

@@ -91,6 +91,10 @@ enum MealMemory {
         save(Array(all.prefix(keptMeals)), defaults)
     }
 
+    static func reset(_ defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: storageKey)
+    }
+
     static func meals(_ defaults: UserDefaults = .standard) -> [Meal] {
         guard let data = defaults.data(forKey: storageKey) else { return [] }
         return (try? JSONDecoder().decode([Meal].self, from: data)) ?? []

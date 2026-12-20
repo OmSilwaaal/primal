@@ -42,6 +42,7 @@ enum VitalisAI {
     /// foods one by one as the model writes them (`scanStreamed`).
     struct ScanBody: Encodable {
         var action = "scan"; let image: String; var depth: DepthMeasure.Info? = nil; var stream: Bool? = nil
+        var plateCm: Double? = PlateSize.current
         let entitlement: String?
     }
 

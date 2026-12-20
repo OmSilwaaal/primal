@@ -61,3 +61,40 @@ final class PortionLearningTests: XCTestCase {
         XCTAssertEqual(PortionLearning.samples(defaults).count, PortionLearning.keptSamples)
     }
 }
+
+/// Foods weighed on a scale: counted as the truth, and kept to show real accuracy.
+final class WeighedPortionTests: XCTestCase {
+    private var defaults: UserDefaults!
+
+    override func setUp() {
+        defaults = UserDefaults(suiteName: "WeighedPortionTests")
+        defaults.removePersistentDomain(forName: "WeighedPortionTests")
+    }
+
+    private func item(_ name: String, _ grams: Double) -> PhotoMeal.Item {
+        PhotoMeal.Item(name: name, usdaQuery: name, grams: grams, raw: false, kcal: grams, protein: 0, carbs: 0, fat: 0)
+    }
+
+    func testTwoWeighedFoodsCountAsMuchAsSixEdits() {
+        PortionLearning.record([(item("Rice", 200), 140), (item("Chicken", 100), 70)], factorUsed: 1, weighed: true, defaults)
+        XCTAssertTrue(PortionLearning.samples(defaults).isEmpty, "kept apart from edits")
+        XCTAssertEqual(PortionLearning.factor(defaults), exp(log(0.7) * 6 / 16), accuracy: 0.001)
+    }
+
+    func testWeighedFoodsOutweighEdits() {
+        // Six edits say "as estimated"; four weighed foods (worth twelve) say 80%.
+        XCTAssertLessThan(PortionLearning.factor(samples: Array(repeating: 0, count: 6),
+                                                 weighed: Array(repeating: log(0.8), count: 4)), 0.9)
+    }
+
+    func testAccuracyComparesTheAIAndTheAppWithTheScale() {
+        let shown = item("Rice", 200).resized(to: 150)   // the AI said 200 g; learning showed 150 g
+        PortionLearning.record([(shown, 140), (item("Beans", 100), 110)], factorUsed: 1, weighed: true, defaults)
+        let a = PortionLearning.accuracy(defaults)
+        XCTAssertEqual(a?.foods, 2)
+        XCTAssertEqual(a?.ai ?? 0, (60.0 / 140 + 10.0 / 110) / 2, accuracy: 0.001)
+        XCTAssertEqual(a?.app ?? 0, (10.0 / 140 + 10.0 / 110) / 2, accuracy: 0.001)
+        PortionLearning.reset(defaults)
+        XCTAssertNil(PortionLearning.accuracy(defaults))
+    }
+}

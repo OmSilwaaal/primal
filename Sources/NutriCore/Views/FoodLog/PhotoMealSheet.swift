@@ -12,6 +12,8 @@ struct PhotoMealSheet: View {
     @State private var grams: [Double]
     @State private var units: [ServingUnit]
     @State private var included: [Bool]
+    /// The grams below are off a kitchen scale: PortionLearning counts them as the truth.
+    @State private var weighed = false
 
     init(meal: PhotoMeal.Result, onLog: @escaping ([MealEntry]) -> Void, onCancel: @escaping () -> Void) {
         self.meal = meal
@@ -130,13 +132,22 @@ struct PhotoMealSheet: View {
             .frame(maxHeight: 360)
             .fixedSize(horizontal: false, vertical: meal.parts.count <= 2)
 
+            Toggle(isOn: $weighed) {
+                HStack(spacing: 8) {
+                    Image(systemName: "scalemass").font(.ui(size: 14)).foregroundColor(Mono.label)
+                    Text("I weighed these on a scale").font(.ui(size: 14)).foregroundColor(Mono.text)
+                }
+            }
+            .tint(.white.opacity(0.85))
+            .padding(.top, 2)
+
             HStack(spacing: 10) {
                 Button("Retake", action: onCancel).buttonStyle(.bentoSecondary)
                 Button("Add to \(MealSlot.name())") {
                     Haptics.success()
                     // What was logged against what the AI estimated, so later scans start closer (PortionLearning).
                     let logged = meal.parts.indices.filter { included[$0] }.map { (meal.parts[$0].item, grams[$0]) }
-                    PortionLearning.record(logged, factorUsed: meal.portionFactor)
+                    PortionLearning.record(logged, factorUsed: meal.portionFactor, weighed: weighed)
                     // And this meal's portions, for the next photo of it (MealMemory).
                     MealMemory.record(mealName: meal.mealName, logged: logged)
                     onLog(entries())
@@ -188,6 +199,7 @@ struct PhotoMealSheet: View {
                 // Oil, butter, dressing: the photo can't show how much, so ask (one tap) instead of guessing.
                 hiddenAmount(i).padding(.leading, 38)
             } else if on {
+                if asksSize(i) { sizeChoices(i).padding(.leading, 38) }
                 PortionControl(grams: $grams[i], unit: $units[i],
                                units: ServingUnit.options([part.item.servingUnit].compactMap { $0 }))
                     .padding(.leading, 38)
@@ -198,20 +210,28 @@ struct PhotoMealSheet: View {
         .padding(.vertical, 8)
     }
 
-    /// None / A little (the AI's estimate) / A lot (twice it), for a likely-but-unseen extra.
-    private func hiddenAmount(_ i: Int) -> some View {
+    /// An unsure amount worth asking about: the AI said so, it's weighed not counted, and it's 100 kcal or more.
+    private func asksSize(_ i: Int) -> Bool {
+        let item = meal.parts[i].item
+        return item.isUnsure && !item.isInferred && item.servingUnit == nil
+            && meal.parts[i].food.energyKcal * item.grams / 100 >= 100
+    }
+
+    /// Smaller / As shown / Bigger for an unsure amount: one tap instead of guessing grams.
+    private func sizeChoices(_ i: Int) -> some View {
         let estimate = meal.parts[i].item.grams.rounded()
-        let choices: [(String, Double)] = [("None", 0), ("A little", estimate), ("A lot", (estimate * 2).rounded())]
-        let current = included[i] ? grams[i] : 0
-        return HStack(spacing: 6) {
+        return choiceRow([("Smaller", (estimate * 0.67).rounded()), ("As shown", estimate), ("Bigger", (estimate * 1.5).rounded())],
+                         current: grams[i]) { grams[i] = $0 }
+            .accessibilityLabel("How big was the \(meal.parts[i].item.name.lowercased())")
+    }
+
+    private func choiceRow(_ choices: [(String, Double)], current: Double, pick: @escaping (Double) -> Void) -> some View {
+        HStack(spacing: 6) {
             ForEach(choices, id: \.0) { label, value in
                 let selected = abs(current - value) < 0.5
                 Button {
                     Haptics.selection()
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        included[i] = value > 0
-                        if value > 0 { grams[i] = value }
-                    }
+                    withAnimation(.easeInOut(duration: 0.18)) { pick(value) }
                 } label: {
                     Text(label).font(.ui(size: 13, weight: .semibold))
                         .foregroundColor(selected ? .black : Mono.text)
@@ -223,6 +243,16 @@ struct PhotoMealSheet: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    /// None / A little (the AI's estimate) / A lot (twice it), for a likely-but-unseen extra.
+    private func hiddenAmount(_ i: Int) -> some View {
+        let estimate = meal.parts[i].item.grams.rounded()
+        let choices: [(String, Double)] = [("None", 0), ("A little", estimate), ("A lot", (estimate * 2).rounded())]
+        return choiceRow(choices, current: included[i] ? grams[i] : 0) { value in
+            included[i] = value > 0
+            if value > 0 { grams[i] = value }
+        }
         .accessibilityLabel("How much \(meal.parts[i].item.name.lowercased())")
     }
 

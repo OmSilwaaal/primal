@@ -76,6 +76,7 @@ struct ProfileView: View {
                 #if DEBUG
                 // Screenshots: `-uiTestFriends` opens Friends (with `-demoFriends` for made-up friends).
                 if ProcessInfo.processInfo.arguments.contains("-uiTestFriends") { pushed = .friends }
+                if ProcessInfo.processInfo.arguments.contains("-uiTestSettings") { route = .settings }
                 #endif
             }
             .navigationDestination(item: $route) { route in

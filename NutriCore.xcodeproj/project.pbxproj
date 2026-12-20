@@ -20,6 +20,7 @@
 		1153CE9EE62D8ACC19758157 /* PhotoEvalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 625B70E6C55820EC1FF61F1F /* PhotoEvalTests.swift */; };
 		12126A9B6C1CFE2745CD0259 /* NutrientExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23AFA299CFDAE8B9E5FEB99A /* NutrientExtras.swift */; };
 		124173302101384832CB9559 /* MealEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0712DDAAF60F9760150B04 /* MealEntry.swift */; };
+		1316E1115FFDD06F0353529A /* PlateSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67808AA1CBCF5283C52439E4 /* PlateSize.swift */; };
 		1396D7EE5EDDEC709E08969B /* GoalsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF125DA9A68420B8F434A5F6 /* GoalsUITests.swift */; };
 		1427A82A18A1EDF3B0EE84B9 /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9A77EBAD8D87738E365240C /* Constants.swift */; };
 		14F5A56A9E058289DB7EB43C /* OFL-IBMPlexMono.txt in Resources */ = {isa = PBXBuildFile; fileRef = AB7F10AF1EC87597030E11A3 /* OFL-IBMPlexMono.txt */; };
@@ -284,6 +285,7 @@
 		64D1957631168BB5774BD04D /* NutrientsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutrientsView.swift; sourceTree = "<group>"; };
 		651FF95EEE52F10338346893 /* SocialRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialRules.swift; sourceTree = "<group>"; };
 		66B754F67B6B6E0CB1AB4417 /* RawComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RawComponents.swift; sourceTree = "<group>"; };
+		67808AA1CBCF5283C52439E4 /* PlateSize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateSize.swift; sourceTree = "<group>"; };
 		6B7DF9F11867B82EFACF1261 /* BarcodeLookupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarcodeLookupService.swift; sourceTree = "<group>"; };
 		6BA6BC6DF3995A42BC131E41 /* PortionControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortionControl.swift; sourceTree = "<group>"; };
 		6D40FA594618CDB4ADC8A9CA /* SubscriptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionTests.swift; sourceTree = "<group>"; };
@@ -760,6 +762,7 @@
 				724EB78ECD1093BA381114ED /* MealMemory.swift */,
 				21FF1D7EDF634C3DBC0E2D5F /* PhotoMeal.swift */,
 				55A559C99831B64CEEC39210 /* PlaceSearch.swift */,
+				67808AA1CBCF5283C52439E4 /* PlateSize.swift */,
 				1ABB27F8724588BE24BDD0C6 /* PortionLearning.swift */,
 				149AD276A29D8A1C88CE1418 /* Reminders.swift */,
 				CE1AD6AC640EBE79C71B38BA /* SocialService.swift */,
@@ -1138,6 +1141,7 @@
 				526B40F0A42FE4C211677AF7 /* PhotoMealSheet.swift in Sources */,
 				83271C448004FB5C865437EB /* PlaceSearch.swift in Sources */,
 				78BAAA27D7BFDC2A1C8A2756 /* PlacesMapView.swift in Sources */,
+				1316E1115FFDD06F0353529A /* PlateSize.swift in Sources */,
 				664656CCC6A3F0F61FABC935 /* PortionControl.swift in Sources */,
 				B142E52A3157F6FCBF71C449 /* PortionLearning.swift in Sources */,
 				8B1B4409C53154BE5D8DC091 /* ProfileSetupView.swift in Sources */,

@@ -54,12 +54,15 @@ struct ContentView: View {
     @State private var showsPushedScreen = false
     /// The daily brief is over the app: on the first launch of the day, or opened from Profile (see `DailyBriefGate`).
     @State private var briefUp = DailyBriefGate.claim()
+    /// Whether the brief that's up came with the launch (only then does it carry on the launch animation's rune).
+    @State private var briefFromLaunch = true
     @Environment(\.scenePhase) private var scenePhase
 
     init(initialTab: AppTab = .home) { _tab = State(initialValue: initialTab) }
 
     private func openBrief() {
         guard !briefUp else { return }
+        briefFromLaunch = false
         withAnimation(.easeInOut(duration: 0.4)) { briefUp = true }
     }
 
@@ -109,7 +112,7 @@ struct ContentView: View {
             ToastOverlay().zIndex(60)
 
             if briefUp {
-                DailyBrief {
+                DailyBrief(fromLaunch: briefFromLaunch) {
                     briefUp = false
                     Task { await TrophyScene.preload() }   // ready for the next time it's opened
                 }

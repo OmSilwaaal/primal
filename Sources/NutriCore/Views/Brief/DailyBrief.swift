@@ -98,6 +98,9 @@ private struct BriefReveal: ViewModifier {
 
 /// The brief, over the whole app. `onFinished` runs once it has lifted off the screen.
 struct DailyBrief: View {
+    /// Opened by the app's launch (the first launch of the day): it picks up the launch animation's ᛉ and name.
+    /// Opened from Profile's trophy or on a new day it goes straight to the brief, with no rune or name.
+    let fromLaunch: Bool
     let onFinished: () -> Void
 
     @Query private var meals: [MealEntry]
@@ -121,7 +124,8 @@ struct DailyBrief: View {
     private enum DragAxis { case horizontal, vertical }
     static let pageCount = 3
 
-    init(onFinished: @escaping () -> Void) {
+    init(fromLaunch: Bool = false, onFinished: @escaping () -> Void) {
+        self.fromLaunch = fromLaunch
         self.onFinished = onFinished
         // The week before today, plus two more for food ideas from the log.
         let start = Calendar.current.date(byAdding: .day, value: -22, to: Calendar.current.startOfDay(for: .now)) ?? .now
@@ -295,7 +299,7 @@ struct DailyBrief: View {
         BriefMotion.shared.lift = 0
         BriefMotion.shared.pagerDrag = 0
         let cue = LaunchCue.shared
-        cue.briefWaiting = true
+        if fromLaunch { cue.briefWaiting = true }
         // Work out the brief and build the trophy while the launch animation plays.
         let goals = profiles.first.map(NutrientGoals.from) ?? .default
         model = BriefModel.make(meals: meals, goals: goals, profile: profiles.first)
@@ -307,7 +311,7 @@ struct DailyBrief: View {
         // Under the launch animation (it plays once per launch, from the app's first frame): show the rune in its spot
         // straight away, under the launch animation's own, and wait for it to finish; this copy then carries on from
         // exactly the same place. Opened later (from Profile, or a new day), there's no rune: it simply fades in.
-        if !cue.finished {
+        if fromLaunch && !cue.finished {
             heroVisible = true
             var waited = 0
             while !cue.started && waited < 80 { try? await Task.sleep(for: .milliseconds(25)); waited += 1 }

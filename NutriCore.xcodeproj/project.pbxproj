@@ -142,6 +142,7 @@
 		C0109886D000BEBEEE96E826 /* FoodWater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9139A9FEEF058D4EB56BD291 /* FoodWater.swift */; };
 		C1A5095B0B908CC77953FA7C /* GroupDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2715BAE48C52CED1740DD38C /* GroupDetailSheet.swift */; };
 		C3DBAB9B35225D2538E31F07 /* NutriCoreApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E1EF83A53A31EA88A5B4107 /* NutriCoreApp.swift */; };
+		C5A4407523AFF9CE8CCB004E /* BriefFromTrophyUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7A93EBF5067777D234041D /* BriefFromTrophyUITests.swift */; };
 		C9AA724BFBDA70C96B1AD3E8 /* DataDetailTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1D84E7C29325F48353C095 /* DataDetailTests.swift */; };
 		CAD248835D9D8F49F262B14C /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1BBE5253355C28064890C87 /* Glass.swift */; };
 		CB20D1899F3C1CD3D41564BC /* BriefPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34F4D10E5709D90B1CAF94E0 /* BriefPages.swift */; };
@@ -324,6 +325,7 @@
 		980C1948FB1B261D3DAAF19B /* GlassLight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassLight.swift; sourceTree = "<group>"; };
 		9DA0DA57110F9BDBAC5D0BA4 /* VitalisWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VitalisWidgets.swift; sourceTree = "<group>"; };
 		9DE028D2712E5E3DB2423CD5 /* terms-of-service.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "terms-of-service.md"; sourceTree = "<group>"; };
+		9F7A93EBF5067777D234041D /* BriefFromTrophyUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefFromTrophyUITests.swift; sourceTree = "<group>"; };
 		9FC213DF8182CD0ABC6A26BF /* RawLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RawLogView.swift; sourceTree = "<group>"; };
 		A1057EF263DDC3F56299B36C /* NutriCoreUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NutriCoreUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1082D74B25302B2EC64C638 /* DailyHydration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyHydration.swift; sourceTree = "<group>"; };
@@ -688,6 +690,7 @@
 			children = (
 				91291259BA3F73BEAF9E8880 /* AskChatUITests.swift */,
 				7D6CC110728EB33AC9F92A17 /* AvalonFeaturesUITests.swift */,
+				9F7A93EBF5067777D234041D /* BriefFromTrophyUITests.swift */,
 				A9877643B4EA57681697CFCA /* CameraDeviceUITests.swift */,
 				8C349EB95665F9F56165F752 /* DataDetailUITests.swift */,
 				E5B44089B45D653D2603CDF2 /* FirstRunUITests.swift */,
@@ -1194,6 +1197,7 @@
 			files = (
 				01661AE1E7C1D11EBA4B9456 /* AskChatUITests.swift in Sources */,
 				F40E83A8DB6A7EC95FAEBC42 /* AvalonFeaturesUITests.swift in Sources */,
+				C5A4407523AFF9CE8CCB004E /* BriefFromTrophyUITests.swift in Sources */,
 				3510F9D807498AD4650ED39D /* CameraDeviceUITests.swift in Sources */,
 				DE91970B479E7EC50D735647 /* DataDetailUITests.swift in Sources */,
 				E79DF627B6AA3A9A9F09A8A5 /* FirstRunUITests.swift in Sources */,

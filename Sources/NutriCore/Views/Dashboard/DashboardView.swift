@@ -33,6 +33,9 @@ struct DashboardView: View {
     @ObservedObject private var weather = WeatherService.shared
     /// The day Home shows. Past days are view-only.
     @State private var selectedDay = Calendar.current.startOfDay(for: .now)
+    /// The day it was when Home last looked. Past midnight, Home on that day moves on to the new today, so it
+    /// doesn't sit on "Yesterday" with adding switched off (no + on Water and Sun).
+    @State private var lastToday = Calendar.current.startOfDay(for: .now)
     @AppStorage(HealthPrimingView.pendingKey) private var healthPrimingPending = false
 
     // Rearranging Home (see HomeLayout): the order, whether it is being rearranged, and the tile being dragged.
@@ -219,8 +222,12 @@ struct DashboardView: View {
             .onChange(of: todaySnapshot) { _, _ in publishSnapshot() }
             // Back on Home from another tab (or Settings): anything recurring that has come due.
             .onChange(of: pageVisible) { _, visible in if visible { logRecurringMeals() } }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+                followNewDay()
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
+                    followNewDay()
                     ensureRecords()
                     logRecurringMeals()
                     Task { await healthManager.fetchTodayData() }
@@ -500,6 +507,17 @@ struct DashboardView: View {
             weatherLocation.requestOnce()
         }
         showWeather = true
+    }
+
+    /// Midnight has passed (while open, or while away): if Home was on today it moves on to the new today, and
+    /// today's records (water) are made. Left on a past day on purpose, it stays there.
+    private func followNewDay() {
+        let today = Calendar.current.startOfDay(for: .now)
+        guard today != lastToday else { return }
+        let wasOnToday = selectedDay == lastToday
+        lastToday = today
+        ensureRecords()
+        if wasOnToday { select(today) }
     }
 
     /// Moves Home to another day; every section follows with the same smooth animation.
@@ -894,7 +912,7 @@ struct WaterSheet: View {
             }
             .padding(.horizontal, -20)
 
-            Button("Add \(label(amount))", action: add).buttonStyle(.bentoPrimary)
+            LiquidFillButton(title: "Add \(label(amount))", onFilled: add)
         }
         .padding(20)
         .presentationDetents([.height(380)])
@@ -905,6 +923,320 @@ struct WaterSheet: View {
     private func add() {
         onAdd(amount)
         dismiss()
+    }
+}
+
+// MARK: - Liquid fill
+
+/// The water sheet's Add button: tapped, water pours in from its left edge and fills it, then `onFilled` runs. The
+/// water is simulated, not keyframed: the shallow-water equations (mass and momentum, with gravity) on a row of
+/// columns across the button. Water enters through the left edge, runs along the floor as a sloped front, hits the
+/// right end, piles up and runs back as a wave until the button is full. A Liquid Glass capsule, the water inside it. Drawn each frame (TimelineView). Reduce Motion: the water
+/// fades in instead.
+struct LiquidFillButton: View {
+    let title: String
+    let onFilled: () -> Void
+
+    @State private var sim = LiquidSim()
+    @State private var running = false
+    @State private var faded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let height: CGFloat = 52
+    /// Deep water blue: lighter at the surface, darker at the floor.
+    static let surface = Color(red: 0.05, green: 0.27, blue: 0.70)
+    static let floor = Color(red: 0.02, green: 0.13, blue: 0.42)
+
+    var body: some View {
+        Button(action: start) {
+            GeometryReader { geo in
+                TimelineView(.animation(paused: !running)) { timeline in
+                    let frame = sim.frame(at: timeline.date, size: geo.size, reduceMotion: reduceMotion, faded: faded)
+                    ZStack {
+                        frame.body.fill(LinearGradient(colors: [Self.surface, Self.floor], startPoint: .top, endPoint: .bottom))
+                        // Light catching the surface.
+                        frame.surface.stroke(.white.opacity(0.22), lineWidth: 1.2)
+                        label(Mono.text)
+                    }
+                    .clipShape(Capsule())
+                    .onChange(of: frame.full) { _, full in if full { finish() } }
+                }
+            }
+            .frame(height: Self.height)
+            // Liquid Glass: the water fills the glass capsule from inside.
+            .glass(.clear, in: Capsule(), interactive: true)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(LiquidPressStyle())
+        .disabled(running || faded)
+        .accessibilityLabel(Text(title))
+    }
+
+    private func label(_ color: Color) -> some View {
+        Text(title)
+            .font(.ui(size: 16, weight: .semibold))
+            .foregroundColor(color)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func start() {
+        guard !running else { return }
+        Haptics.tap()
+        sim.start()
+        running = true
+        if reduceMotion { withAnimation(.easeOut(duration: 0.25)) { faded = true } }
+    }
+
+    private func finish() {
+        guard running else { return }
+        // A beat with the button full, then the water is added and the sheet goes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            running = false
+            Haptics.success()
+            onFilled()
+        }
+    }
+}
+
+/// The sun sheet's Add button, Liquid Glass. Tapped, sunlight falls on it: the glass warms to a sunlit yellow, a band of
+/// light passes across it and it glows, then the light fades back out to clear glass and `onShone` runs. One timeline
+/// drives every layer, so it can't stutter or pile up. Reduce Motion: a short yellow fade in and out, no moving light.
+struct SunShineButton: View {
+    let title: String
+    let onShone: () -> Void
+
+    @State private var start: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let height: CGFloat = 52
+    static let duration: Double = 1.25
+    static let sun = Color(red: 1.0, green: 0.80, blue: 0.28)
+    static let pale = Color(red: 1.0, green: 0.93, blue: 0.62)
+
+    var body: some View {
+        Button(action: shine) {
+            TimelineView(.animation(paused: start == nil)) { timeline in
+                let t = start.map { min(1, timeline.date.timeIntervalSince($0) / Self.duration) } ?? 0
+                let light = Self.intensity(t)
+                ZStack {
+                    // The warm wash, brightest where the light is.
+                    Capsule().fill(
+                        RadialGradient(colors: [Self.pale.opacity(0.95 * light), Self.sun.opacity(0.75 * light)],
+                                       center: UnitPoint(x: reduceMotion ? 0.5 : 0.15 + 0.7 * t, y: 0.2),
+                                       startRadius: 4, endRadius: 220))
+                    // A band of light passing across the glass.
+                    if !reduceMotion {
+                        GeometryReader { geo in
+                            LinearGradient(colors: [.clear, .white.opacity(0.55 * light), .clear],
+                                           startPoint: .leading, endPoint: .trailing)
+                                // Tall enough that its ends never show once tilted, and soft-edged.
+                                .frame(width: geo.size.width * 0.35, height: geo.size.height * 4)
+                                .blur(radius: 6)
+                                .rotationEffect(.degrees(18))
+                                .position(x: -geo.size.width * 0.2 + geo.size.width * 1.4 * Self.ease(t),
+                                          y: geo.size.height / 2)
+                        }
+                        .blendMode(.plusLighter)
+                    }
+                    // White on clear glass, crossfading to dark as the yellow brightens (and back as it fades).
+                    let dark = Self.ease((light - 0.3) / 0.35)
+                    ZStack {
+                        Text(title).foregroundColor(Mono.text).opacity(1 - dark)
+                        Text(title).foregroundColor(Mono.onWhite).opacity(dark)
+                    }
+                    .font(.ui(size: 16, weight: .semibold))
+                }
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(Self.pale.opacity(0.8 * light), lineWidth: 1))
+                // The glow the sunlit glass throws around itself.
+                .shadow(color: Self.sun.opacity(0.55 * light), radius: 18 * light)
+            }
+            .frame(maxWidth: .infinity).frame(height: Self.height)
+            .glass(.clear, in: Capsule(), interactive: true)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(LiquidPressStyle())
+        .disabled(start != nil)
+        .accessibilityLabel(Text(title))
+    }
+
+    /// How sunlit the glass is over the animation: in over the first quarter, held, out over the last third.
+    static func intensity(_ t: Double) -> Double {
+        if t <= 0 || t >= 1 { return 0 }
+        if t < 0.25 { return ease(t / 0.25) }
+        if t < 0.62 { return 1 }
+        return 1 - ease((t - 0.62) / 0.38)
+    }
+
+    static func ease(_ x: Double) -> Double { let c = max(0, min(1, x)); return c * c * (3 - 2 * c) }
+
+    private func shine() {
+        guard start == nil else { return }
+        Haptics.tap()
+        start = .now
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.duration) {
+            Haptics.success()
+            onShone()
+        }
+    }
+}
+
+
+/// Press feedback without the tap haptic (the pour gives its own).
+private struct LiquidPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+/// The pour's physics: 1D shallow-water equations, solved with a finite-volume (Rusanov) scheme. Each column has a
+/// water depth `h` and a momentum `q` (depth × speed); every step moves mass and momentum between neighbours, with
+/// gravity pushing water from deep to shallow. The left edge is an inlet (a full-height stream flowing in), the right
+/// edge a wall that reflects it. Steps are sized by the CFL condition, so it's stable at any frame rate, and the
+/// steps for one frame are capped so a stalled frame can't make it jump.
+@MainActor final class LiquidSim {
+    struct Frame {
+        var body: Path
+        var surface: Path
+        var full: Bool
+    }
+
+    private static let columns = 110
+    /// Gravity (pt/s²) and the inlet's speed (pt/s): tuned so the button fills in about three quarters of a second.
+    private static let gravity: CGFloat = 14_000
+    private static let inflow: CGFloat = 820
+
+    private var h = [CGFloat](repeating: 0, count: columns)
+    private var q = [CGFloat](repeating: 0, count: columns)
+    private var started = false
+    private var lastTime: Date?
+    private var elapsed: CGFloat = 0
+    /// Once nearly full, the last bit is eased in over a short top-off so it doesn't creep.
+    private var topOff: CGFloat = 0
+    private var size: CGSize = .zero
+    private var cached: (Date, Frame)?
+
+    func start() {
+        h = [CGFloat](repeating: 0, count: Self.columns)
+        q = [CGFloat](repeating: 0, count: Self.columns)
+        started = true
+        lastTime = nil
+        elapsed = 0
+        topOff = 0
+        cached = nil
+    }
+
+    func frame(at date: Date, size: CGSize, reduceMotion: Bool, faded: Bool) -> Frame {
+        if let cached, cached.0 == date, self.size == size { return cached.1 }
+        if self.size != size, started, elapsed > 0 {
+            // Laid out again mid-pour (rare): rescale the depths to the new height.
+            let k = size.height / max(self.size.height, 1)
+            h = h.map { $0 * k }; q = q.map { $0 * k }
+        }
+        self.size = size
+        let w = size.width, H = size.height
+        guard started, w > 0, H > 0 else { return Frame(body: Path(), surface: Path(), full: false) }
+        if reduceMotion {
+            let rect = Path(CGRect(origin: .zero, size: size))
+            let f = Frame(body: faded ? rect : Path(), surface: Path(), full: faded)
+            cached = (date, f); return f
+        }
+
+        let dt = lastTime.map { CGFloat(min(max(date.timeIntervalSince($0), 0), 1.0 / 30)) } ?? 1.0 / 120
+        lastTime = date
+        var remaining = dt
+        var steps = 0
+        while remaining > 1e-6 && steps < 80 {
+            let s = min(remaining, stableStep(width: w, height: H))
+            advance(s, width: w, height: H)
+            remaining -= s
+            elapsed += s
+            steps += 1
+        }
+
+        let lowest = h.min() ?? 0
+        if lowest > 0.9 * H { topOff = min(1, topOff + dt / 0.14) }
+        let f = Self.draw(h: h, width: w, height: H, topOff: topOff)
+        let frame = Frame(body: f.body, surface: f.surface, full: topOff >= 1)
+        cached = (date, frame)
+        return frame
+    }
+
+    /// The largest stable step: no wave may cross more than ~0.45 of a column per step.
+    private func stableStep(width w: CGFloat, height H: CGFloat) -> CGFloat {
+        let g = Self.gravity
+        var fastest = Self.inflow + (g * H).squareRoot()
+        for i in 0..<Self.columns where h[i] > 1e-3 {
+            fastest = max(fastest, abs(q[i] / h[i]) + (g * h[i]).squareRoot())
+        }
+        return 0.45 * (w / CGFloat(Self.columns)) / fastest
+    }
+
+    private func advance(_ dt: CGFloat, width w: CGFloat, height H: CGFloat) {
+        let n = Self.columns, g = Self.gravity
+        let dx = w / CGFloat(n)
+        // The inlet ramps up over the first 50 ms, like a tap opening.
+        let speed = Self.inflow * min(1, elapsed / 0.05)
+        @inline(__always) func flux(_ hh: CGFloat, _ qq: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
+            guard hh > 1e-4 else { return (0, 0, 0) }
+            let u = qq / hh
+            return (qq, qq * u + 0.5 * g * hh * hh, abs(u) + (g * hh).squareRoot())
+        }
+        // Fluxes through the n + 1 faces; ghost cells: the inlet on the left, a mirror (wall) on the right.
+        var fh = [CGFloat](repeating: 0, count: n + 1)
+        var fq = [CGFloat](repeating: 0, count: n + 1)
+        for i in 0...n {
+            let hl = i == 0 ? H : h[i - 1], ql = i == 0 ? H * speed : q[i - 1]
+            let hr = i == n ? h[n - 1] : h[i], qr = i == n ? -q[n - 1] : q[i]
+            let a = flux(hl, ql), b = flux(hr, qr)
+            let s = max(a.2, b.2)
+            fh[i] = 0.5 * (a.0 + b.0) - 0.5 * s * (hr - hl)
+            fq[i] = 0.5 * (a.1 + b.1) - 0.5 * s * (qr - ql)
+        }
+        let r = dt / dx
+        for i in 0..<n {
+            h[i] -= r * (fh[i + 1] - fh[i])
+            q[i] -= r * (fq[i + 1] - fq[i])
+            if h[i] < 1e-4 { h[i] = 0; q[i] = 0 }
+            // The button's ceiling: water can't rise above it, and loses its upward push there.
+            if h[i] > H { q[i] *= H / h[i]; h[i] = H }
+            q[i] *= 1 - 0.6 * dt          // a little friction with the floor
+        }
+    }
+
+    /// The water as a filled shape and its surface line, smoothed through the column depths.
+    private static func draw(h: [CGFloat], width w: CGFloat, height H: CGFloat, topOff: CGFloat)
+        -> (body: Path, surface: Path) {
+        let n = h.count
+        let dx = w / CGFloat(n)
+        // Light smoothing so single columns don't show as steps.
+        var s = h
+        for i in 0..<n {
+            let a = h[max(i - 1, 0)], b = h[i], c = h[min(i + 1, n - 1)]
+            s[i] = (a + 2 * b + c) / 4
+        }
+        let ease = topOff * topOff * (3 - 2 * topOff)
+        var pts: [CGPoint] = [CGPoint(x: -2, y: H - (H + (H - H) * ease))]
+        for i in 0..<n {
+            let depth = s[i] + (H + 2 - s[i]) * ease
+            pts.append(CGPoint(x: (CGFloat(i) + 0.5) * dx, y: H - depth))
+        }
+        pts.append(CGPoint(x: w + 2, y: pts.last!.y))
+        // The dry part ahead of the front sits on the floor, so the front is a sloped edge that reaches it.
+        var surface = Path()
+        surface.move(to: pts[0])
+        for i in 1..<pts.count {
+            let mid = CGPoint(x: (pts[i - 1].x + pts[i].x) / 2, y: (pts[i - 1].y + pts[i].y) / 2)
+            surface.addQuadCurve(to: mid, control: pts[i - 1])
+        }
+        surface.addLine(to: pts[pts.count - 1])
+        var body = surface
+        body.addLine(to: CGPoint(x: w + 2, y: H + 4))
+        body.addLine(to: CGPoint(x: -2, y: H + 4))
+        body.closeSubpath()
+        return (body, surface)
     }
 }
 
@@ -940,7 +1272,7 @@ struct SunSheet: View {
             LineRuler(amount: $amount, range: 5...120, step: 5, major: 15, spokenUnit: "minutes") { "\($0)" }
                 .padding(.horizontal, -20)
 
-            Button("Add \(Int(amount)) min", action: add).buttonStyle(.bentoPrimary)
+            SunShineButton(title: "Add \(Int(amount)) min", onShone: add)
         }
         .padding(20)
         .presentationDetents([.height(380)])

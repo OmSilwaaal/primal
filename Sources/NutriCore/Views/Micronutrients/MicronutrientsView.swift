@@ -415,8 +415,14 @@ struct DataWheel: View {
             if let k = centred, let i = summaries.firstIndex(where: { $0.kind == k }) { physics.jump(to: Double(i)) }
             let scenes = summaries.map(\.kind.scene)
             if SceneMixer.shared.scenes != scenes { SceneMixer.shared.scenes = scenes }
-            physics.onFrame = { SceneMixer.shared.position = $0 }   // the scene rides the same motion, frame by frame
+            // The scene and the cards' dot numbers ride the same motion, frame by frame.
+            DotWheel.shared.count = summaries.count
+            physics.onFrame = { p in
+                SceneMixer.shared.position = p
+                DotWheel.shared.position = p
+            }
             if SceneMixer.shared.position != physics.position { SceneMixer.shared.position = physics.position }
+            if DotWheel.shared.position != physics.position { DotWheel.shared.position = physics.position }
         }
         .onDisappear { physics.stop() }
         .onChange(of: index) { _, new in
@@ -642,6 +648,8 @@ private struct WheelStage<Card: View>: View, Animatable {
                 // never shows the card tucked behind it — only the edge that peeks out is drawn.
                 let front = places.indices.filter { abs(places[$0].rel) < a && places[$0].opacity > 0.01 }
                 content(i)
+                    // Its place, so its dot number can come apart as it leaves the centre (see `DotWheel`).
+                    .environment(\.dotWheelSlot, i)
                     .scaleEffect(p.scale)
                     .brightness(-0.06 * min(a, 1))
                     .opacity(p.opacity)

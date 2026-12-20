@@ -1184,11 +1184,29 @@ struct MealDetailSheet: View {
 
 // MARK: - Dot-matrix numerals
 
-/// Numbers drawn in a 5 × 7 dot font, in Paper. `pitch` is the distance between dot centres.
+/// The Data wheel's position, for the dot numbers on its cards: each number comes apart into drifting points as its
+/// card leaves the centre and gathers as it arrives. The wheel writes `position` every frame; only the numbers read
+/// it, so a swipe redraws just their dots, not the cards around them. Pure position, no timers: it follows the finger
+/// exactly at any swipe speed, and scrubbing back reverses it.
+@MainActor @Observable final class DotWheel {
+    static let shared = DotWheel()
+    var position: Double = 0
+    var count = 0
+}
+
+extension EnvironmentValues {
+    /// The card's place on the Data wheel, for its dot number (nil off the wheel: the number stays whole).
+    @Entry var dotWheelSlot: Int? = nil
+}
+
+/// Numbers drawn in a 5 × 7 dot font, in Paper. `pitch` is the distance between dot centres. On the Data wheel the
+/// dots come apart into drifting points as the card moves off centre (see `DotWheel`).
 struct DotMatrixText: View {
     let text: String
     var pitch: CGFloat = 4
     @ScaledMetric(relativeTo: .title) private var scale: CGFloat = 1
+    @Environment(\.dotWheelSlot) private var slot
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let glyphs: [Character: [String]] = [
         "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
@@ -1210,27 +1228,85 @@ struct DotMatrixText: View {
 
     private var glyphs: [[String]] { text.map { Self.glyphs[$0] ?? Self.glyphs[" "]! } }
 
+    /// -1 ... 1: 0 whole, towards ±1 come apart; the sign is the side the card is moving to (points trail behind it).
+    private var scatter: CGFloat {
+        guard let slot else { return 0 }
+        let wheel = DotWheel.shared
+        let n = Double(wheel.count)
+        guard n > 0 else { return 0 }
+        var rel = (Double(slot) - wheel.position).truncatingRemainder(dividingBy: n)
+        if rel >= n / 2 { rel -= n }
+        if rel < -n / 2 { rel += n }
+        return CGFloat(max(-1, min(1, rel * 1.25)))
+    }
+
+    /// Room around the number for the points to drift into, in pitches.
+    private static let spread: CGFloat = 9
+
     var body: some View {
         let p = pitch * min(scale, 1.6)
         let columns = glyphs.reduce(0) { $0 + ($1.first?.count ?? 0) } + max(0, glyphs.count - 1)
+        let m = Self.spread * p
+        let amount = reduceMotion ? 0 : min(1, abs(scatter))
+        let side: CGFloat = scatter < 0 ? 1 : -1
         Canvas { ctx, _ in
+            ctx.translateBy(x: m, y: m)
             var x: CGFloat = 0
             let r = p * 0.36
+            var k = 0
             for g in glyphs {
                 let width = g.first?.count ?? 0
                 for (row, bits) in g.enumerated() {
                     for (col, bit) in bits.enumerated() where bit == "1" {
                         let c = CGPoint(x: x + CGFloat(col) * p + p / 2, y: CGFloat(row) * p + p / 2)
-                        ctx.fill(Circle().path(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
-                                 with: .color(.ncPrimary))
+                        k += 1
+                        if amount < 0.001 {
+                            ctx.fill(Circle().path(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
+                                     with: .color(.ncPrimary))
+                        } else {
+                            Self.drawScattered(ctx: ctx, at: c, radius: r, pitch: p, seed: k, amount: amount, side: side)
+                        }
                     }
                 }
                 x += CGFloat(width + 1) * p
             }
         }
-        .frame(width: CGFloat(columns) * p, height: 7 * p)
+        .frame(width: CGFloat(columns) * p + 2 * m, height: 7 * p + 2 * m)
+        .padding(-m)
+        .allowsHitTesting(false)
         .accessibilityElement()
         .accessibilityLabel(text)
+    }
+
+    /// One dot, come apart: three smaller points leaving it on their own paths, each easing out and fading. Every
+    /// path is fixed by the dot's index, so the same amount always draws the same frame (scrubbing back reverses it).
+    private static func drawScattered(ctx: GraphicsContext, at c: CGPoint, radius r: CGFloat, pitch p: CGFloat,
+                                      seed: Int, amount: CGFloat, side: CGFloat) {
+        for j in 0..<3 {
+            let n = seed &* 7 &+ j &* 131
+            let angle = hash(n) * 2 * .pi
+            let reach = (2.5 + hash(n &+ 17) * 6) * p
+            // Each point starts at its own moment, so the dot doesn't burst all at once.
+            let delay = hash(n &+ 29) * 0.35
+            let t = max(0, min(1, (amount - delay) / (1 - delay)))
+            let e = 1 - (1 - t) * (1 - t)                       // ease out: fast off the dot, slowing as it drifts
+            let dx = cos(angle) * reach * e + side * 3.5 * p * e * hash(n &+ 41)
+            let dy = sin(angle) * reach * e * 0.7 - p * 1.2 * e  // a little lift, like dust
+            let alpha = Double(max(0, 1 - pow(amount, 1.3) * (0.8 + 0.4 * hash(n &+ 53))))
+            let pr = r * (j == 0 ? 1 - 0.45 * e : 0.62 - 0.25 * e)
+            let pt = CGPoint(x: c.x + dx, y: c.y + dy)
+            ctx.fill(Circle().path(in: CGRect(x: pt.x - pr, y: pt.y - pr, width: pr * 2, height: pr * 2)),
+                     with: .color(Color.ncPrimary.opacity(alpha)))
+        }
+    }
+
+    /// A fixed pseudo-random number in 0 ..< 1 for `n`.
+    private static func hash(_ n: Int) -> CGFloat {
+        var x = UInt64(bitPattern: Int64(n)) &+ 0x9E3779B97F4A7C15
+        x = (x ^ (x >> 30)) &* 0xBF58476D1CE4E5B9
+        x = (x ^ (x >> 27)) &* 0x94D049BB133111EB
+        x ^= x >> 31
+        return CGFloat(x % 10_000) / 10_000
     }
 }
 

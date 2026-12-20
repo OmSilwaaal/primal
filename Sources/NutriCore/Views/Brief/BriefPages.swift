@@ -162,6 +162,91 @@ struct BriefScoreCard: View {
     }
 }
 
+// MARK: - What ran short (the second page's graphic)
+
+/// "Ran short this week": the vitamins and minerals that averaged under 70% of their target, lowest first, each as a
+/// bar of its weekly average against the target. With nothing under 70%, the lowest few instead. Drawn in when its
+/// page comes up.
+struct BriefShortCard: View {
+    let week: WeekReview
+    let drawn: Bool
+
+    private var rows: [NutrientWeek] {
+        let missed = week.missed
+        if !missed.isEmpty { return Array(missed.prefix(4)) }
+        return Array(week.micros.sorted { $0.average < $1.average }.prefix(4))
+    }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            card(details: true)
+            card(details: false)
+        }
+    }
+
+    private func card(details: Bool) -> some View {
+        VStack(alignment: .leading, spacing: details ? 12 : 16) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(week.missed.isEmpty && !week.isEmpty ? "Lowest this week" : "Ran short this week")
+                    .font(.ui(size: 15, weight: .semibold)).foregroundColor(.white.opacity(0.7))
+                Spacer()
+                if !week.isEmpty {
+                    Text(verbatim: "\(week.missed.count) under 70%")
+                        .font(.ui(size: 12, weight: .semibold)).monospacedDigit()
+                        .foregroundColor(.white.opacity(0.7))
+                        .padding(.horizontal, 9).padding(.vertical, 3)
+                        .background(Capsule().fill(Color.white.opacity(0.1)))
+                }
+            }
+            if week.isEmpty {
+                // Nothing logged yet: the same rows, empty, so the page keeps its shape.
+                ForEach(rows) { n in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(n.name).font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text.opacity(0.5))
+                            Spacer()
+                            Text(verbatim: "–").font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text.opacity(0.5))
+                        }
+                        Bar(value: 0, color: .clear, drawn: drawn)
+                    }
+                }
+                .accessibilityHidden(true)
+                Text("Log a few days of meals to fill this in.")
+                    .font(.ui(size: 12)).foregroundColor(.white.opacity(0.55))
+            } else {
+                ForEach(rows) { n in
+                    let pct = Int((n.average * 100).rounded())
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(n.name).font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(pct)%").font(.ui(size: 16, weight: .semibold))
+                                .foregroundColor(Mono.text).monospacedDigit()
+                        }
+                        Bar(value: n.average, color: partColor(n.average), drawn: drawn)
+                        if details {
+                            Text(verbatim: "Averaged \(amount(n.averageAmount)) of \(amount(n.goal)) \(n.unit) a day")
+                                .font(.ui(size: 12)).foregroundColor(.white.opacity(0.55))
+                                .lineLimit(1).minimumScaleFactor(0.85)
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(n.name), \(pct) percent of target. Averaged \(amount(n.averageAmount)) of \(amount(n.goal)) \(n.unit) a day")
+                }
+            }
+        }
+        .padding(18)
+        .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.white.opacity(0.06)) }
+        .overlay { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1) }
+    }
+
+    /// Whole numbers, with one decimal for small amounts (2.4 mg, not 2 mg).
+    private func amount(_ v: Double) -> String {
+        v < 10 ? v.formatted(.number.precision(.fractionLength(0...1))) : Int(v.rounded()).formatted()
+    }
+}
+
 /// A part's 0…1 as a colour: Moss when it's there, sand on the way, Ember when it's well short.
 private func partColor(_ v: Double) -> Color { v >= 0.85 ? .ncMoss : v >= 0.55 ? .ncOrange : .ncEmber }
 

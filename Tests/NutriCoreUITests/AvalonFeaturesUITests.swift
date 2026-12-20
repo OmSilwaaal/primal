@@ -24,6 +24,87 @@ final class AvalonFeaturesUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@", prefix)).firstMatch
     }
 
+    // MARK: Water
+
+    /// Add water: the button fills with water from the left, then the sheet closes and the water is added.
+    func testWaterPourFillsThenAdds() {
+        let app = launch()
+        let water = element(app, labelBeginsWith: "Water")
+        XCTAssertTrue(water.waitForExistence(timeout: 10), "no Water tile on Home")
+        water.tap()
+        let add = app.buttons["Add 250 ml"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 4), "the water sheet didn't open")
+        sleep(1)
+        shot(app, "water-sheet")
+        add.tap()
+        let sheetTitle = app.staticTexts["Add water"].firstMatch
+        XCTAssertTrue(sheetTitle.waitForNonExistence(timeout: 4), "the sheet didn't close after the pour")
+        shot(app, "water-added")
+    }
+
+    /// Add time outside: the glass button warms to sunlight yellow and fades back, then the sheet closes.
+    func testSunShineThenAdds() {
+        let app = launch()
+        let sun = element(app, labelBeginsWith: "Sun")
+        XCTAssertTrue(sun.waitForExistence(timeout: 10), "no Sun tile on Home")
+        sun.tap()
+        let add = element(app, labelBeginsWith: "Add 15 min")
+        XCTAssertTrue(add.waitForExistence(timeout: 4), "the sun sheet didn't open")
+        sleep(1)
+        add.tap()
+        let title = app.staticTexts["Add time outside"].firstMatch
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "the sheet didn't close after the shine")
+    }
+
+    // MARK: Brief
+
+    /// The brief: Continue buttons on the first pages; the last page has the slider instead. A short drag springs
+    /// back; a full slide closes the brief.
+    func testBriefSlideToContinue() {
+        let app = launch(["-showBrief", "-demoWeek"])
+        let next = app.buttons["Continue"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "no Continue on the first page")
+        sleep(2)
+        XCTAssertFalse(element(app, labelBeginsWith: "Slide to").exists, "the slider shows before the last page")
+        next.tap()
+        sleep(1)
+        shot(app, "brief-page-2")
+        XCTAssertTrue(app.buttons["Continue"].firstMatch.exists, "no Continue on the second page")
+        app.buttons["Continue"].firstMatch.tap()
+        let finish = element(app, labelBeginsWith: "Slide to finish")
+        XCTAssertTrue(finish.waitForExistence(timeout: 3), "the last page has no slider")
+        XCTAssertFalse(app.buttons["Continue"].firstMatch.exists, "Continue still shows on the last page")
+        sleep(1)
+        shot(app, "brief-page-3")
+        let start = finish.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5))
+        // Short of the end: springs back, the brief stays.
+        start.press(forDuration: 0.1, thenDragTo: finish.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                    withVelocity: 300, thenHoldForDuration: 0.3)
+        sleep(1)
+        XCTAssertTrue(finish.exists, "a short slide closed the brief")
+        // All the way: closes.
+        start.press(forDuration: 0.1, thenDragTo: finish.coordinate(withNormalizedOffset: CGVector(dx: 1.0, dy: 0.5)),
+                    withVelocity: 900, thenHoldForDuration: 0.1)
+        XCTAssertTrue(finish.waitForNonExistence(timeout: 4), "the brief didn't close")
+    }
+
+    // MARK: Data
+
+    /// The Data wheel: swiped slowly, then flicked fast several times; the dot numbers come apart and gather.
+    func testDataDotsScatterOnSwipe() {
+        let app = launch(tab: "data")
+        sleep(3)
+        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.42))
+        mid.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.42)),
+                  withVelocity: 180, thenHoldForDuration: 0.05)
+        sleep(1)
+        for _ in 0..<4 { app.swipeLeft(velocity: .fast) }
+        sleep(1)
+        for _ in 0..<3 { app.swipeRight(velocity: .fast) }
+        sleep(1)
+        shot(app, "data-settled")
+    }
+
     // MARK: Home
 
     func testHomeBarRearrangeAndReset() {

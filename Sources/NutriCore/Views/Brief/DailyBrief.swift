@@ -5,13 +5,13 @@ import SwiftData
 //
 // The opener, on the first launch of each day: black, with a slow light moving behind, one trophy for the week in
 // the middle with a short title and a line or two under it, and Continue at the bottom. Three pages, swiped
-// sideways: the week's score and what's going well, what ran short, and one thing for today (where the trophy gives
-// way to the score's parts). Nothing scrolls; Continue turns to the next page, and on the last one it reads Done and
+// sideways: the week's score and what's going well (the trophy), what ran short (the nutrients under target), and
+// one thing for today (the score's parts). Nothing scrolls; Continue turns to the next page, and on the last one it reads Done and
 // lifts the brief away while Home fades in.
 // Profile can open it again, and Settings turns it off.
 //
 // Smoothness: a swipe only writes to `BriefMotion`, which is read by small modifiers (the text pager's offset, the
-// trophy and chart trading places, Home's fade), so nothing else re-renders while a finger is down. The trophy's
+// trophy and cards trading places, Home's fade), so nothing else re-renders while a finger is down. The trophy's
 // scene is built off the main thread while the launch animation plays.
 
 /// The brief's moving parts, read only by the modifiers that draw them.
@@ -102,7 +102,8 @@ struct DailyBrief: View {
     @State private var page = 0
     @State private var axis: DragAxis?
     @State private var dismissing = false
-    /// The score card's bars, drawn in the first time its page comes up.
+    /// The cards' bars, drawn in the first time their page comes up.
+    @State private var shortDrawn = false
     @State private var drawn = false
     /// Demo: the tier the trophy is being tried in (nil: the one earned).
     @State private var previewTier: AwardTier?
@@ -142,12 +143,19 @@ struct DailyBrief: View {
                     dots
                         .padding(.bottom, 22)
                         .briefRise(shown, order: 2)
-                    Button { advance() } label: {
-                        Text(page == Self.pageCount - 1 ? "Done" : "Continue")
-                            .contentTransition(.opacity)
-                            .animation(.easeInOut(duration: 0.2), value: page)
+                    // Continue (a Liquid Glass button) on every page but the last, which closes the brief with a slide.
+                    // Both are 56 pt tall and crossfade, so nothing around them moves when the last page arrives.
+                    ZStack {
+                        if page == Self.pageCount - 1 {
+                            SlideToContinue(title: "Slide to finish", turn: page) { advance() }
+                                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        } else {
+                            Button("Continue") { advance() }
+                                .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: SlideToContinue.height))
+                                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        }
                     }
-                        .buttonStyle(BentoCapsuleButtonStyle(solid: true, height: 56))
+                    .animation(.easeInOut(duration: 0.25), value: page == Self.pageCount - 1)
                         .padding(.horizontal, Bento.margin)
                         .padding(.bottom, max(insets.bottom, 12) + 8)
                         .briefRise(shown, order: 3)
@@ -164,8 +172,8 @@ struct DailyBrief: View {
         }
         .task { await enter() }
         .onChange(of: page) { _, now in
-            guard now == 2, !drawn else { return }
-            withAnimation(Motion.draw.delay(0.15)) { drawn = true }
+            if now == 1, !shortDrawn { withAnimation(Motion.draw.delay(0.15)) { shortDrawn = true } }
+            if now == 2, !drawn { withAnimation(Motion.draw.delay(0.15)) { drawn = true } }
         }
         .accessibilityAction(named: "Continue") { advance() }
         .accessibilityAction(named: "Close") { dismiss() }
@@ -191,33 +199,37 @@ struct DailyBrief: View {
         }
     }
 
-    // MARK: The graphic: the trophy, then the score's parts
+    // MARK: The graphic: the trophy, what ran short, then the score's parts
 
     private func graphic(height: CGFloat, width: CGFloat) -> some View {
         ZStack {
             if let scene {
-                TrophyView(scene: scene, tier: shownTier(tier), active: shown && page < 2 && !dismissing)
+                TrophyView(scene: scene, tier: shownTier(tier), active: shown && page == 0 && !dismissing)
                     .frame(width: width, height: height)
                     .opacity(shown ? 1 : 0)
                     .animation(.easeOut(duration: 0.5), value: shown)
-                    .modifier(GraphicSwap(page: page, width: width, role: .trophy))
+                    .modifier(GraphicSwap(page: page, width: width, index: 0, sinks: true))
                     .contentShape(Rectangle())
                     .onTapGesture { tryNextTier() }
                     .accessibilityElement()
                     .accessibilityLabel(tier == .none ? "Trophy, not earned yet" : "\(tier.title) trophy")
             }
             if let model {
+                BriefShortCard(week: model.week, drawn: shortDrawn)
+                    .padding(.horizontal, Bento.margin)
+                    .frame(maxHeight: height)
+                    .modifier(GraphicSwap(page: page, width: width, index: 1))
                 BriefScoreCard(week: model.week, drawn: drawn)
                     .padding(.horizontal, Bento.margin)
                     .frame(maxHeight: height)
-                    .modifier(GraphicSwap(page: page, width: width, role: .chart))
+                    .modifier(GraphicSwap(page: page, width: width, index: 2))
             }
         }
     }
 
     /// Demo: each tap on the trophy turns it to the next tier (and back to the one earned after diamond).
     private func tryNextTier() {
-        guard DailyBriefGate.tierPreview, shown, page < 2 else { return }
+        guard DailyBriefGate.tierPreview, shown, page == 0 else { return }
         Haptics.selection()
         let next = AwardTier(rawValue: (tier.rawValue + 1) % AwardTier.allCases.count) ?? .none
         withAnimation(Motion.small) { previewTier = next == model?.tier ? nil : next }
@@ -409,23 +421,26 @@ private struct BriefLift: ViewModifier {
     }
 }
 
-/// The trophy (pages 1 and 2) and the score's parts (page 3) trading places, following the finger: the trophy
-/// sinks back and fades as the last page comes in, and the card rises into its place.
+/// Each page's graphic (the trophy, what ran short, the score's parts) trading places with the next, following the
+/// finger: the trophy sinks back and fades, a card rises in from below and lifts away as the next one comes.
 private struct GraphicSwap: ViewModifier {
-    enum Role { case trophy, chart }
     let page: Int
     let width: CGFloat
-    let role: Role
+    /// The page this graphic belongs to.
+    let index: Int
+    /// The trophy shrinks back as it goes; the cards slide.
+    var sinks = false
 
     func body(content: Content) -> some View {
         // Where the pager is, in pages (1.5 = halfway from the second to the third).
         let at = CGFloat(page) - BriefMotion.shared.pagerDrag / max(width, 1)
-        let chart = min(1, max(0, at - 1))
-        let t = role == .chart ? chart : 1 - chart
+        let t = max(0, 1 - abs(at - CGFloat(index)))
+        // Coming in from below; going out upwards.
+        let away: CGFloat = at > CGFloat(index) ? -16 : 24
         content
             .opacity(Double(t))
-            .scaleEffect(role == .chart ? 0.94 + 0.06 * t : 0.82 + 0.18 * t)
-            .offset(y: role == .chart ? 24 * (1 - t) : -12 * (1 - t))
+            .scaleEffect(sinks ? 0.82 + 0.18 * t : 0.94 + 0.06 * t)
+            .offset(y: sinks ? -12 * (1 - t) : away * (1 - t))
             .allowsHitTesting(t > 0.5)
             .accessibilityHidden(t < 0.5)
     }
@@ -543,5 +558,120 @@ private struct BriefRise: ViewModifier {
             .offset(y: shown || reduceMotion ? 0 : 18)
             .blur(radius: shown || reduceMotion ? 0 : 8)
             .animation(Motion.page.delay(shown ? Double(order) * 0.07 : 0), value: shown)
+    }
+}
+
+// MARK: - Slide to continue
+
+/// A track with a handle at its left end: drag the handle to the right end and the brief goes on, with a haptic.
+/// Let go short of the end and it springs back. The handle follows the finger exactly (no animation while dragging),
+/// grows from the left as it goes, and its release continues at the finger's speed. After each turn (`turn` changes)
+/// it springs home for the next page. VoiceOver: a button that continues.
+struct SlideToContinue: View {
+    let title: String
+    let turn: Int
+    let onComplete: () -> Void
+
+    @State private var drag: CGFloat = 0
+    @State private var done = false
+    /// Off from the moment a drag completes until that finger lifts: one drag turns one page, even if the finger
+    /// stays at the end while the next page arrives.
+    @State private var spent = false
+    @GestureState private var held = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let height: CGFloat = 56
+    private let inset: CGFloat = 5
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let handle = Self.height - inset * 2                  // the handle at rest: a circle
+            let travel = max(1, w - inset * 2 - handle)
+            let x = min(max(drag, 0), travel)
+            let progress = x / travel
+            ZStack(alignment: .leading) {
+                // The track: dark glass, with the hint fading as the handle covers it.
+                Capsule().fill(Color.black.opacity(0.28))
+                    .glass(.clear, in: Capsule())
+                Text(title)
+                    .font(.ui(size: 15, weight: .semibold))
+                    .foregroundColor(Mono.text.opacity(0.7 * (1 - progress)))
+                    .frame(maxWidth: .infinity)
+                    .padding(.leading, handle * 0.8)
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.2), value: title)
+                    // Only past the handle's front, so it never shows smeared through the glass.
+                    .mask(alignment: .trailing) {
+                        Rectangle().frame(width: max(0, w - inset - handle - x))
+                    }
+                    .accessibilityHidden(true)
+                // The handle: lighter glass that stretches from the left as it's dragged, the arrow at its front.
+                Capsule()
+                    .fill(Color.white.opacity(0.32 + 0.1 * progress))
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.8))
+                    .glass(.clear, in: Capsule())
+                    .frame(width: handle + x, height: handle)
+                    .overlay(alignment: .trailing) {
+                        Image(systemName: "arrow.right")
+                            .font(.ui(size: 19, weight: .semibold))
+                            .foregroundColor(Mono.text)
+                            .frame(width: handle, height: handle)
+                    }
+                    .scaleEffect(held ? 0.98 : 1, anchor: .leading)
+                    .padding(.leading, inset)
+            }
+            .contentShape(Capsule())
+            .gesture(slide(travel: travel))
+        }
+        .frame(height: Self.height)
+        .animation(Motion.press, value: held)
+        .onChange(of: turn) { _, _ in
+            // The page has turned: the handle slides home for the next one.
+            withAnimation(.interpolatingSpring(mass: 1, stiffness: 220, damping: 28)) { drag = 0 }
+            done = false
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { complete() }
+    }
+
+    private func slide(travel: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($held) { _, state, _ in state = true }
+            .onChanged { value in
+                guard !done, !spent else { return }
+                drag = value.translation.width
+                if drag >= travel { spent = true; complete(snap: travel) }
+            }
+            .onEnded { value in
+                defer { spent = false }
+                guard !done, !spent else { return }
+                // A quick flick to the right counts as reaching the end.
+                let projected = value.translation.width + value.velocity.width * 0.12
+                if projected >= travel * 0.92 {
+                    spent = true
+                    complete(snap: travel)
+                } else {
+                    let v = max(-8, min(8, -value.velocity.width / max(travel, 1)))
+                    withAnimation(.interpolatingSpring(mass: 1, stiffness: 260, damping: 26, initialVelocity: v)) {
+                        drag = 0
+                    }
+                }
+            }
+    }
+
+    private func complete(snap travel: CGFloat? = nil) {
+        guard !done else { return }
+        done = true
+        if let travel {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .interpolatingSpring(mass: 1, stiffness: 320, damping: 30)) {
+                drag = travel
+            }
+        }
+        if Haptics.isEnabled { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        // A moment at the end, so the handle is seen to arrive, then the brief goes on.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { onComplete() }
     }
 }

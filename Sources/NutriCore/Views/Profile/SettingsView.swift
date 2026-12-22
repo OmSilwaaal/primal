@@ -40,7 +40,6 @@ struct SettingsView: View {
     @AppStorage(PlateSize.storageKey) private var plateCm = 0.0
     @State private var showForgetConfirm = false
     @State private var showUnits = false
-    @State private var tool: SecondaryScreen?
     @AppStorage(Units.storageKey) private var unitSystem = Units.automatic.rawValue
 
     /// How far off photo weights have been against the person's scale, once they've weighed some.
@@ -245,18 +244,6 @@ struct SettingsView: View {
                     } message: {
                         Text("Home's tiles go back to their original order.")
                     }
-
-                    // Pages that aren't tabs. The raw food tools are for adults who aren't pregnant or postpartum.
-                    SettingsSection(title: "Tools") {
-                        SettingsRow(icon: "sun.max", title: "Sun", subtitle: "Sun position, time outside and vitamin D",
-                                    showsChevron: true) { tool = .sun }
-                        if !FoodSafety.isCareful {
-                            SettingsDivider()
-                            SettingsRow(icon: "snowflake", title: "Raw food tools", subtitle: "Batches, freezer times and recall checks",
-                                        showsChevron: true) { tool = .raw }
-                        }
-                    }
-                    .navigationDestination(item: $tool) { $0.destination }
 
                     // App icons are hidden for now (AppIconPicker stays in the code).
 

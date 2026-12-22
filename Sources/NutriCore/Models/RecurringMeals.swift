@@ -87,26 +87,55 @@ enum RecurringMeals {
         UserDefaults.standard.set(try? JSONEncoder().encode(meals), forKey: storageKey)
     }
 
-    private static func dayKey(_ date: Date) -> String { date.formatted(.iso8601.year().month().day()) }
+    /// Saves one meal, new or edited. It starts from its next time: adding breakfast at noon doesn't log a second
+    /// one today, and changing the days never reaches back into days gone by.
+    static func upsert(_ meal: RecurringMeal, now: Date = .now) {
+        var meals = load(), meal = meal
+        let old = meals.first { $0.id == meal.id }
+        meal.lastLogged = settled(meal, now: now)
+        if old?.lastLogged == DayKey.string(now) { meal.lastLogged = old?.lastLogged }
+        if let i = meals.firstIndex(where: { $0.id == meal.id }) { meals[i] = meal } else { meals.append(meal) }
+        save(meals)
+    }
 
-    /// Logs every meal that's due today and whose time has passed, once a day. Run when Home opens and whenever
-    /// the app comes back. Returns what was logged.
+    static func remove(_ id: UUID) { save(load().filter { $0.id != id }) }
+
+    /// The last day there's nothing left to log for: today once its time has passed, else yesterday.
+    private static func settled(_ meal: RecurringMeal, now: Date) -> String {
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now
+        return DayKey.string(meal.time(on: now) <= now ? now : yesterday)
+    }
+
+    /// Days the app wasn't opened are caught up, this many back at most.
+    static let catchUpDays = 14
+
+    /// Logs every meal whose time has passed since it was last logged: today's, and any on days the app wasn't
+    /// opened. Once a day each. Run when Home opens and whenever the app comes back. Returns what was logged.
     @discardableResult
     static func logDue(in context: ModelContext, now: Date = .now) -> [RecurringMeal] {
         var meals = load()
-        let today = dayKey(now)
+        let cal = Calendar.current, today = DayKey.string(now), before = meals
         var logged: [RecurringMeal] = []
         for i in meals.indices {
             let meal = meals[i]
-            guard meal.isOn, meal.lastLogged != today, meal.isDue(on: now), meal.time(on: now) <= now else { continue }
-            let entry = MealEntry(from: meal.food, servingSize: meal.grams)
-            entry.unit = meal.unit
-            entry.date = meal.time(on: now)
-            MealLogger.log(entry, in: context)
-            meals[i].lastLogged = today
-            logged.append(meal)
+            guard meal.isOn else { continue }
+            // No later than today: older versions could write tomorrow's date in the evening.
+            let last = meal.lastLogged.map { min($0, today) }
+            var count = 0
+            for back in stride(from: last == nil ? 0 : catchUpDays, through: 0, by: -1) {
+                guard let day = cal.date(byAdding: .day, value: -back, to: now) else { continue }
+                let key = DayKey.string(day), time = meal.time(on: day)
+                guard key > (last ?? ""), meal.isDue(on: day), time <= now else { continue }
+                let entry = MealEntry(from: meal.food, servingSize: meal.grams)
+                entry.unit = meal.unit
+                entry.date = time
+                MealLogger.log(entry, in: context)
+                count += 1
+            }
+            meals[i].lastLogged = max(last ?? "", settled(meal, now: now))
+            if count > 0 { logged.append(meal) }
         }
-        if !logged.isEmpty { save(meals) }
+        if meals != before { save(meals) }
         return logged
     }
 }

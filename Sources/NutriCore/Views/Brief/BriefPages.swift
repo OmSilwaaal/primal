@@ -82,7 +82,7 @@ struct BriefModel {
         if let worst = week.missed.first {
             let fix = FoodFinder.fixes(for: worst.id, goal: worst.goal, in: meals, limit: 1).first
             var body = fix.map { "\($0.name), which you already eat, covers \(Int(($0.share * 100).rounded()))% in one portion." }
-                ?? NutrientExtras.quickSources[worst.id].map { "Try \($0)." }
+                ?? NutrientExtras.quick(worst.id).map { "Try \($0)." }
                 ?? "It averaged \(Int((worst.average * 100).rounded()))% of your target."
             let others = week.missed.dropFirst().prefix(2).map { NutrientWeek.inSentence($0.name) }
             if !others.isEmpty {
@@ -324,6 +324,7 @@ enum HealthFacts {
 
     /// `count` different facts, in random order.
     static func draw(_ count: Int) -> [String] {
-        Array(all.shuffled().prefix(count))
+        let safe = FoodSafety.isCareful ? all.filter { !$0.hasPrefix("Liver") && !$0.hasPrefix("Oysters") } : all
+        return Array(safe.shuffled().prefix(count))
     }
 }

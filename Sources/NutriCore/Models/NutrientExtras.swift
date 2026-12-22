@@ -62,6 +62,47 @@ enum NutrientExtras {
         "iod": "fish, dairy, eggs or iodised salt",
     ]
 
+    /// `quickSources` and `tips` for this person: without raw foods, liver or shellfish when they need care.
+    static func quick(_ id: String) -> String? { FoodSafety.isCareful ? carefulSources[id] ?? quickSources[id] : quickSources[id] }
+    static func tip(_ id: String) -> String? { FoodSafety.isCareful ? carefulTips[id] ?? tips[id] : tips[id] }
+
+    private static let carefulSources: [String: String] = [
+        "o3": "cooked salmon, sardines or trout",
+        "va": "cooked eggs, butter, cheese or pasteurised milk",
+        "vc": "oranges, berries, peppers or broccoli",
+        "vd": "cooked salmon, sardines or eggs",
+        "ve": "cooked eggs, trout or butter",
+        "vk": "hard aged cheese, cooked eggs or butter",
+        "b1": "well-cooked pork or salmon",
+        "b2": "cooked eggs, pasteurised milk or yogurt",
+        "b3": "chicken, beef or salmon, cooked through",
+        "b6": "cooked salmon, chicken or eggs",
+        "fol": "cooked eggs, beans, leafy greens or fortified grains",
+        "b12": "sardines, cooked beef, eggs or yogurt",
+        "chol": "well-cooked eggs, beef or salmon",
+        "fe": "well-cooked beef, lamb or poultry",
+        "mg": "cooked salmon, yogurt or beans",
+        "k": "cooked salmon, chicken, pasteurised milk or yogurt",
+        "zn": "well-cooked beef, lamb or cheese",
+        "se": "sardines, chicken or cooked eggs",
+        "cu": "well-cooked beef, salmon or beans",
+        "mn": "whole grains, beans or nuts",
+    ]
+    private static let carefulTips: [String: String] = [
+        "o3": "Two portions of cooked, low-mercury oily fish a week (salmon, sardines, trout) cover EPA and DHA.",
+        "va": "Too much preformed vitamin A can harm a developing baby, so skip liver and cod liver oil in pregnancy.",
+        "vc": "Fresh fruit and vegetables carry the most of it.",
+        "k2": "Found in hard aged cheese, cooked egg yolks and butter. Absorbed best with some fat.",
+        "b1": "Heat and alcohol break thiamin down. Well-cooked pork is one of the richest everyday sources.",
+        "b6": "Spread across many foods: cooked fish, poultry, beef and eggs all add to it.",
+        "fol": "In pregnancy, folic acid from a prenatal vitamin matters as well as food. Ask your doctor or midwife.",
+        "fe": "Iron from well-cooked red meat absorbs best. Tea, coffee and calcium at the same meal reduce it.",
+        "zn": "Zinc from cooked meat absorbs far better than from other foods.",
+        "se": "Cooked fish and eggs are rich in it. A varied diet covers most needs.",
+        "cu": "Cooked beef, fish and beans all add to it.",
+        "mn": "Whole grains, beans and nuts are good sources.",
+    ]
+
     /// The adult upper limit for total intake (food and supplements), in the tracker's unit. Left out where the
     /// limit is for supplements or synthetic forms only (vitamins A, E, niacin, folic acid, magnesium), because a
     /// food total can't be judged against those.

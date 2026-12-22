@@ -10,9 +10,19 @@
 // https://<project>.supabase.co/functions/v1/app-store-notifications, Version 2.
 
 import { admin } from "../_shared/supabase.ts";
-import { revocationFrom } from "../_shared/apple_entitlement.ts";
+import { revocationFrom, verifiesProduction } from "../_shared/apple_entitlement.ts";
 
 const MAX_BODY_BYTES = 64_000;
+
+/** What the payload says about itself, unverified: only decides whether to ask Apple to retry. */
+function claimsProduction(jws: string): boolean {
+  try {
+    const part = jws.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(part))?.data?.environment === "Production";
+  } catch {
+    return false;
+  }
+}
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("POST only", { status: 405 });
@@ -40,6 +50,11 @@ Deno.serve(async (req) => {
       return new Response("Try again", { status: 500 });
     }
     console.log("app-store-notifications", revocation.type, "revoked");
+  }
+  // Without APPLE_APP_ID a real refund can't be verified. Ask Apple to send it again later rather than lose it.
+  if (!revocation && !verifiesProduction && claimsProduction(signedPayload)) {
+    console.error("app-store-notifications: APPLE_APP_ID isn't set");
+    return new Response("Not set up", { status: 503 });
   }
   // Every other notification (renewals, expiries, test pings) and anything unverifiable: acknowledged, ignored.
   return new Response("ok", { status: 200 });

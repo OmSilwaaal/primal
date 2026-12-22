@@ -108,8 +108,9 @@ struct AddFoodBar: View {
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(Mono.text))
                     Text("Add food").font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text)
+                        .lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
                     Text("Search or scan").font(.ui(size: 14)).foregroundColor(Mono.label)
-                        .lineLimit(1).minimumScaleFactor(0.85)
+                        .lineLimit(1).minimumScaleFactor(0.5)
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 10)

@@ -1,8 +1,8 @@
 # Terms of Service
 
-Effective date: October 20, 2026
+Effective date: December 22, 2026
 
-These Terms of Service ("Terms") are an agreement between you and Vitalis LLC, a [STATE] limited liability company ("we", "us"), for your use of the Vitalis app (the "App"). Before you can use the App you must tap "I agree", which confirms that you accept these Terms, our Privacy Policy and our Health & Safety Policy (together, the "Policies"); the Health & Safety Policy and Privacy Policy are incorporated into these Terms by reference. Continuing to use the App also means you accept them. If you do not agree, do not use the App.
+These Terms of Service ("Terms") are an agreement between you and Vitalis LLC, a [STATE] limited liability company ("we", "us"), for your use of the Avalon app (the "App"). Before you can use the App you must tap "I agree", which confirms that you accept these Terms, our Privacy Policy and our Health & Safety Policy (together, the "Policies"); the Health & Safety Policy and Privacy Policy are incorporated into these Terms by reference. Continuing to use the App also means you accept them. If you do not agree, do not use the App.
 
 ## Eligibility
 
@@ -20,11 +20,11 @@ The App includes features for tracking raw and minimally processed foods, such a
 
 ## Subscriptions and payments
 
-Some features require a paid subscription ("Vitalis Pro"), sold through Apple's App Store. Prices are shown in the App before purchase.
+Some features require a paid subscription ("Avalon Pro"), sold through Apple's App Store. Prices are shown in the App before purchase.
 
 - **Billing:** payment is charged to your Apple ID when you confirm the purchase. Purchases are also subject to Apple's Media Services Terms and Conditions.
 - **Automatic renewal:** your subscription renews automatically at the end of each period at the then-current price unless you cancel at least 24 hours before the period ends. Your Apple ID is charged for renewal within 24 hours before the end of the current period.
-- **Cancelling:** you can cancel at any time in your Apple ID settings (Settings → your name → Subscriptions), or from Settings → Manage subscription in the App. Cancellation takes effect at the end of the current billing period, and you keep access until then. Deleting your Vitalis account does not cancel the subscription.
+- **Cancelling:** you can cancel at any time in your Apple ID settings (Settings → your name → Subscriptions), or from Settings → Manage subscription in the App. Cancellation takes effect at the end of the current billing period, and you keep access until then. Deleting your Avalon account does not cancel the subscription.
 - **Refunds:** refunds are handled by Apple under its policies. You can request one at reportaproblem.apple.com. We cannot issue refunds for App Store purchases ourselves.
 - **Price changes:** Apple will notify you before a price increase takes effect and, where required, ask for your consent.
 - **Taxes:** Apple collects and remits applicable sales taxes and VAT.

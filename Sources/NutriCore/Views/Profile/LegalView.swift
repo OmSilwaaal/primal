@@ -140,7 +140,8 @@ struct LegalLinks: View {
 /// `currentVersion` whenever any of them changes materially: everyone is asked to agree again.
 enum LegalAcceptance {
     /// 2: AI moved to Anthropic's Claude (through our server) and usage limits were added to the Privacy Policy.
-    static let currentVersion = 2
+    /// 3: the app is called Avalon; voice input, trophies and account privacy defaults are described.
+    static let currentVersion = 3
     private static let versionKey = "legalAcceptedVersion"
     private static let dateKey = "legalAcceptedAt"
 

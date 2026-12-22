@@ -14,6 +14,8 @@ struct PhotoMealSheet: View {
     @State private var included: [Bool]
     /// The grams below are off a kitchen scale: PortionLearning counts them as the truth.
     @State private var weighed = false
+    /// A tap outside asks first: the scan is already counted, and can't be brought back.
+    @State private var confirmsDiscard = false
 
     init(meal: PhotoMeal.Result, onLog: @escaping ([MealEntry]) -> Void, onCancel: @escaping () -> Void) {
         self.meal = meal
@@ -56,10 +58,16 @@ struct PhotoMealSheet: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.35).ignoresSafeArea()
-                .onTapGesture(perform: onCancel)
+                .onTapGesture { confirmsDiscard = true }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Dismiss")
             card.padding(10)
+        }
+        .confirmationDialog("Discard this scan?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
+            Button("Discard", role: .destructive, action: onCancel)
+            Button("Keep", role: .cancel) {}
+        } message: {
+            Text("These foods haven't been logged yet.")
         }
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .zIndex(40)
@@ -267,6 +275,8 @@ struct PhotoMealSheet: View {
         meal.parts.indices.filter { included[$0] }.map { i in
             let entry = MealEntry(from: meal.parts[i].food, servingSize: grams[i])
             entry.unit = units[i]
+            // No USDA record behind it: say so, rather than pass the AI's own numbers off as USDA's.
+            if meal.parts[i].match == nil { entry.source = "Photo estimate" }
             // The USDA record it matched, so editing it later can offer that food's sizes ("medium", "cup").
             if let match = meal.parts[i].match, match.hasUSDAPortions { entry.fdcId = match.fdcId }
             return entry

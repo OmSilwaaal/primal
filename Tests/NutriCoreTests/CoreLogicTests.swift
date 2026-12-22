@@ -152,9 +152,9 @@ final class CoreLogicTests: XCTestCase {
 
     func testDayGoalRange() {
         XCTAssertEqual(DayGoal(kcal: 0, goal: 2000), .none)
-        XCTAssertEqual(DayGoal(kcal: 1700, goal: 2000), .onTarget)   // 85%
+        XCTAssertEqual(DayGoal(kcal: 1800, goal: 2000), .onTarget)   // 90%
         XCTAssertEqual(DayGoal(kcal: 2200, goal: 2000), .onTarget)   // 110%
-        XCTAssertEqual(DayGoal(kcal: 1690, goal: 2000), .offTarget)
+        XCTAssertEqual(DayGoal(kcal: 1790, goal: 2000), .offTarget)
         XCTAssertEqual(DayGoal(kcal: 2210, goal: 2000), .offTarget)
     }
 

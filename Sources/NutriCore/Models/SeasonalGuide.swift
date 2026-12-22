@@ -36,7 +36,7 @@ enum SeasonalGuide {
     static func picks(for season: Season, meals: [MealEntry], now: Date = .now) -> [SeasonalPick] {
         let cutoff = Calendar.current.date(byAdding: .day, value: -window, to: Calendar.current.startOfDay(for: now)) ?? now
         let recent = meals.filter { $0.date >= cutoff }.map { (name: $0.foodName.lowercased(), words: words(in: $0.foodName)) }
-        return foods(for: season.kind).map { food in
+        return foods(for: season.kind, careful: FoodSafety.isCareful).map { food in
             let eaten = recent.contains { meal in
                 food.words.contains { $0.contains(" ") ? meal.name.contains($0) : meal.words.contains($0) }
             }
@@ -50,6 +50,13 @@ enum SeasonalGuide {
 
     private static func food(_ id: String, _ name: String, _ why: String, _ nutrients: [String], _ words: [String]) -> SeasonalFood {
         SeasonalFood(id: id, name: name, why: why, nutrients: nutrients, words: Set(words))
+    }
+
+    /// Left out for anyone pregnant, postpartum or under 18 (see `FoodSafety`).
+    private static let notCareful: Set = ["springmilk", "oysters", "organs", "shellfish"]
+
+    static func foods(for kind: Season.Kind, careful: Bool) -> [SeasonalFood] {
+        careful ? foods(for: kind).filter { !notCareful.contains($0.id) } : foods(for: kind)
     }
 
     static func foods(for kind: Season.Kind) -> [SeasonalFood] {

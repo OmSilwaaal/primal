@@ -293,7 +293,7 @@ struct WeekReview {
         if let worst = missed.first {
             let fix = FoodFinder.fixes(for: worst.id, goal: worst.goal, in: history, limit: 1).first
             let detail = fix.map { "\($0.name), which you already eat, covers \(Int(($0.share * 100).rounded()))% in one portion." }
-                ?? "Low on \(worst.daysLow) of \(worst.loggedDays) days. " + (NutrientExtras.quickSources[worst.id].map { "Try \($0)." } ?? "")
+                ?? "Low on \(worst.daysLow) of \(worst.loggedDays) days. " + (NutrientExtras.quick(worst.id).map { "Try \($0)." } ?? "")
             items.append(FocusItem(id: "micro-\(worst.id)", icon: worst.icon, tone: .low,
                                    title: "Get more \(NutrientWeek.inSentence(worst.name))", detail: detail))
         }

@@ -17,7 +17,12 @@ struct WidgetSnapshot: Codable, Equatable {
     var caloriesLeft: Double { max(0, calorieGoal - calories) }
     var progress: Double { calorieGoal > 0 ? min(1, calories / calorieGoal) : 0 }
 
-    /// An empty day, for the widget gallery and before the app has run.
+    /// Before the app has written any numbers: the widget asks to be set up instead of showing made-up ones.
+    static let empty = WidgetSnapshot(day: .now, calories: 0, calorieGoal: 0, waterLitres: 0, waterGoalLitres: 0,
+                                      sunMinutes: 0, sunGoalMinutes: 0)
+    var isEmpty: Bool { calorieGoal <= 0 }
+
+    /// Example numbers, only for the widget gallery.
     static let placeholder = WidgetSnapshot(day: .now, calories: 1190, calorieGoal: 2000, waterLitres: 1.4,
                                             waterGoalLitres: 3.5, sunMinutes: 18, sunGoalMinutes: 30)
 
@@ -33,7 +38,7 @@ struct WidgetSnapshot: Codable, Equatable {
     }
 
     /// Saves the snapshot; returns true if it changed (so the caller knows to reload widget timelines).
-    /// Forgets today's snapshot (account deletion), so the widgets fall back to their placeholder.
+    /// Forgets today's snapshot (account deletion), so the widgets ask to be set up again.
     static func clear() {
         UserDefaults(suiteName: appGroup)?.removeObject(forKey: key)
     }

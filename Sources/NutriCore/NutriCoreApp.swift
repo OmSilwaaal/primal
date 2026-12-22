@@ -4,6 +4,8 @@ import Supabase
 
 @main
 struct NutriCoreApp: App {
+    @StateObject private var store = LocalStore.shared
+
     init() {
         #if DEBUG
         HitchMonitor.startIfRequested()
@@ -40,15 +42,13 @@ struct NutriCoreApp: App {
             root
             #endif
         }
-        .modelContainer(for: [
-            MealEntry.self, UserProfile.self, DailyHydration.self,
-            SourceBatch.self, Supplier.self, BiomarkerReading.self,
-            OutcomeLog.self, SunSession.self, Goal.self,
-        ])
     }
 
     private var root: some View {
         RootView()
+            // Each account has its own database: a different one rebuilds every screen on it.
+            .id(store.file)
+            .modelContainer(store.container)
             .preferredColorScheme(.dark)
             .onOpenURL { url in
                 Task { await AuthManager.shared.handle(url: url) }
@@ -89,8 +89,10 @@ enum UITestLaunch {
 struct RootView: View {
     @StateObject private var authManager = AuthManager.shared
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
+    @AppStorage("accountDismissedPaywall") private var accountDismissedPaywall = false
     @AppStorage(AuthManager.guestDismissedPaywallKey) private var guestDismissedPaywall = false
     @StateObject private var subManager = SubscriptionManager.shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var legalAccepted = LegalAcceptance.isCurrent
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.system.rawValue
 
@@ -107,6 +109,10 @@ struct RootView: View {
         }
             // The language chosen in Settings, for everything (Arabic also lays out right to left).
             .appLanguage(AppLanguage(rawValue: languageCode) ?? .system)
+            // A subscription can lapse, renew or be bought elsewhere while the app is in the background.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await subManager.refreshEntitlement() } }
+            }
             .task(id: authManager.isAuthenticated) {
                 // The subscription belongs to the Apple ID, so check it whether or not anyone is signed in.
                 await subManager.refreshEntitlement()
@@ -146,10 +152,11 @@ struct RootView: View {
             }
         } else if authManager.isAuthenticated {
             if hasCompletedOnboarding {
-                if subManager.isSubscribed {
+                if subManager.isSubscribed || accountDismissedPaywall {
                     ContentView()
                 } else {
-                    PaywallView()
+                    // Free accounts see the plans once, as guests do, and carry on with everything that's free.
+                    PaywallView(onNotNow: { accountDismissedPaywall = true })
                 }
             } else {
                 ProfileSetupView()

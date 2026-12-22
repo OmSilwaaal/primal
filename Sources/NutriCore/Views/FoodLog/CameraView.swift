@@ -30,6 +30,8 @@ struct CameraView: View {
     @State private var showPaywall = false
     /// A barcode photo had no barcode in it.
     @State private var noBarcodeInPhoto = false
+    /// A photo from the library that couldn't be opened.
+    @State private var photoUnreadable = false
 
     private var sheetShown: Bool {
         if selectedMode == "Barcode" { if case .found = barcodeService.state { return true }; return false }
@@ -47,7 +49,7 @@ struct CameraView: View {
                         MagnificationGesture()
                             .onChanged { cameraManager.setZoom(factor: currentZoomFactor * $0) }
                             .onEnded { value in
-                                currentZoomFactor = max(1.0, currentZoomFactor * value)
+                                currentZoomFactor = min(cameraManager.maxZoom, max(1.0, currentZoomFactor * value))
                                 cameraManager.setZoom(factor: currentZoomFactor)
                             }
                     )
@@ -75,7 +77,7 @@ struct CameraView: View {
                     .accessibilityHidden(true)
                 RuneFlash(trigger: lockFlash)
                     .offset(y: -25)
-            } else {
+            } else if cameraManager.isDenied {
                 permissionPrompt
             }
 
@@ -129,7 +131,21 @@ struct CameraView: View {
             }
             #endif
         }
-        .onDisappear { cameraManager.stopSession() }
+        .onDisappear {
+            cameraManager.stopSession()
+            // A photo still being read, frozen in the viewfinder: let go of both.
+            if aiService.isAnalyzing { resetAI() }
+        }
+        .onChange(of: pickedPhoto) { _, item in
+            guard let item else { return }
+            Task {
+                let data = try? await item.loadTransferable(type: Data.self)
+                pickedPhoto = nil
+                guard let data else { photoUnreadable = true; return }
+                cameraManager.capturedDepth = nil   // an older photo: no depth reading of its own
+                cameraManager.capturedPhotoData = data
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { cameraManager.checkPermissions() }
         }
@@ -141,7 +157,7 @@ struct CameraView: View {
             guard let data else { return }
             if selectedMode == "Image" {
                 let depth = cameraManager.capturedDepth
-                Task { await aiService.analyzeImage(data, depth: depth) }
+                aiService.scan(data, depth: depth)
             } else {
                 // A photo of a barcode: read it on the phone, then look it up as if it had been scanned live.
                 Task {
@@ -206,6 +222,8 @@ struct CameraView: View {
         VStack(spacing: 14) {
             if cameraManager.captureFailed {
                 ErrorCard(text: "Couldn't take the photo", actionTitle: "Try again") { cameraManager.captureFailed = false }
+            } else if photoUnreadable {
+                ErrorCard(text: "Couldn't open that photo. Try another one.", actionTitle: "OK") { photoUnreadable = false }
             } else if selectedMode == "Barcode" {
                 switch barcodeService.state {
                 case .idle where noBarcodeInPhoto:
@@ -214,6 +232,8 @@ struct CameraView: View {
                     }
                 case .idle where cameraManager.capturedPhotoData != nil:
                     StatusPill(text: "Reading barcode…")
+                case .idle where !cameraManager.isAuthorized:
+                    if cameraManager.isDenied { libraryButton }
                 case .idle:
                     Text("Take a photo of the barcode").font(.ui(size: 13, weight: .medium)).foregroundColor(Mono.label)
                     shutter
@@ -246,11 +266,24 @@ struct CameraView: View {
                 // DEMO: server limit raised (AI_SCAN_FREE_PER_DAY=1000), so the "of 4" line is hidden. Remove `demoUnlimitedScans` to restore.
                 if !SubscriptionManager.shared.isSubscribed && !Self.demoUnlimitedScans {
                     // Free accounts: 4 photo scans a day, counted on the server. Barcode scans are unlimited.
-                    Text(aiService.scansLeftToday.map { "\($0) of 4 free photo scans left today" } ?? "4 free photo scans a day")
+                    Text(aiService.scansLeftToday.map { "\($0) of \(AIService.freeScansPerDay) free photo scans left today" }
+                         ?? "\(AIService.freeScansPerDay) free photo scans a day")
                         .font(.ui(size: 12)).foregroundColor(Mono.label)
                 }
                 shutter
+            } else if cameraManager.isDenied {
+                libraryButton
             }
+        }
+    }
+
+    /// Without the camera, a photo already on the phone still works.
+    private var libraryButton: some View {
+        PhotosPicker(selection: $pickedPhoto, matching: .images, photoLibrary: .shared()) {
+            Label("Choose a photo", systemImage: "photo.on.rectangle")
+                .font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
+                .padding(.horizontal, 22).frame(height: 52)
+                .glass(.clear, in: Capsule())
         }
     }
 
@@ -272,18 +305,6 @@ struct CameraView: View {
             Color.clear.frame(width: 52, height: 52)
         }
         .padding(.horizontal, 36)
-        .onChange(of: pickedPhoto) { _, item in
-            guard let item else { return }
-            Task {
-                let data = try? await item.loadTransferable(type: Data.self)
-                pickedPhoto = nil
-                if let data {
-                    cameraManager.capturedDepth = nil   // an older photo: no depth reading of its own
-                    cameraManager.capturedPhotoData = data
-                }
-                else { aiService.errorMessage = "Couldn't open that photo. Try another one." }
-            }
-        }
     }
 
     /// Takes the picture: of the meal, or of a barcode, so you needn't hold the phone over it until it reads.
@@ -344,7 +365,7 @@ struct CameraView: View {
 
     private func resetAI() {
         cameraManager.capturedPhotoData = nil
-        aiService.clearResult()
+        aiService.cancel()
     }
 }
 

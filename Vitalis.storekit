@@ -14,7 +14,7 @@
     {
       "id" : "9D3B7A21",
       "localizations" : [ ],
-      "name" : "Vitalis Pro",
+      "name" : "Avalon Pro",
       "subscriptions" : [
         {
           "adHocOffers" : [ ],
@@ -26,14 +26,14 @@
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "Every Vitalis feature, billed monthly.",
-              "displayName" : "Vitalis Pro Monthly",
+              "description" : "Every Avalon feature, billed monthly.",
+              "displayName" : "Avalon Pro Monthly",
               "locale" : "en_US"
             }
           ],
           "productID" : "com.omsilwal.NutriCorePrimal.pro.monthly",
           "recurringSubscriptionPeriod" : "P1M",
-          "referenceName" : "Vitalis Pro Monthly",
+          "referenceName" : "Avalon Pro Monthly",
           "subscriptionGroupID" : "9D3B7A21",
           "type" : "RecurringSubscription",
           "winbackOffers" : [ ]
@@ -48,14 +48,14 @@
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "Every Vitalis feature, billed yearly.",
-              "displayName" : "Vitalis Pro Annual",
+              "description" : "Every Avalon feature, billed yearly.",
+              "displayName" : "Avalon Pro Annual",
               "locale" : "en_US"
             }
           ],
           "productID" : "com.omsilwal.NutriCorePrimal.pro.annual",
           "recurringSubscriptionPeriod" : "P1Y",
-          "referenceName" : "Vitalis Pro Annual",
+          "referenceName" : "Avalon Pro Annual",
           "subscriptionGroupID" : "9D3B7A21",
           "type" : "RecurringSubscription",
           "winbackOffers" : [ ]

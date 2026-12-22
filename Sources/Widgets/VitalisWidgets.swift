@@ -17,11 +17,11 @@ struct TodayProvider: TimelineProvider {
     func placeholder(in context: Context) -> TodayEntry { TodayEntry(date: .now, snapshot: .placeholder) }
 
     func getSnapshot(in context: Context, completion: @escaping (TodayEntry) -> Void) {
-        completion(TodayEntry(date: .now, snapshot: context.isPreview ? .placeholder : (WidgetSnapshot.load() ?? .placeholder)))
+        completion(TodayEntry(date: .now, snapshot: context.isPreview ? .placeholder : (WidgetSnapshot.load() ?? .empty)))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TodayEntry>) -> Void) {
-        let entry = TodayEntry(date: .now, snapshot: WidgetSnapshot.load() ?? .placeholder)
+        let entry = TodayEntry(date: .now, snapshot: WidgetSnapshot.load() ?? .empty)
         // The app reloads timelines when numbers change; also refresh just after midnight to start the new day.
         let midnight = Calendar.current.startOfDay(for: .now.addingTimeInterval(86_400)).addingTimeInterval(60)
         completion(Timeline(entries: [entry], policy: .after(midnight)))
@@ -43,19 +43,29 @@ struct TodayWidgetView: View {
             }
             .gaugeStyle(.accessoryCircularCapacity)
             .widgetAccentable()
-            .accessibilityLabel("\(Int(s.caloriesLeft)) kilocalories left")
+            .accessibilityLabel(s.isEmpty ? "Open Avalon to start" : "\(Int(s.caloriesLeft)) kilocalories left")
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     AlgizMark().fill(.primary).frame(width: 10, height: 13)
-                    Text("\(Int(s.caloriesLeft).formatted()) kcal left").font(.headline).widgetAccentable()
+                    Text(s.isEmpty ? "Avalon" : "\(Int(s.caloriesLeft).formatted()) kcal left").font(.headline).widgetAccentable()
                 }
-                Text("\(String(format: "%.1f", s.waterLitres)) L water · \(Int(s.sunMinutes)) min sun").font(.caption)
+                Text(s.isEmpty ? "Open the app to start" : "\(String(format: "%.1f", s.waterLitres)) L water · \(Int(s.sunMinutes)) min sun").font(.caption)
                 Gauge(value: s.progress) { EmptyView() }.gaugeStyle(.accessoryLinearCapacity)
             }
         default:
-            small
+            if s.isEmpty { start } else { small }
         }
+    }
+
+    private var start: some View {
+        VStack(spacing: 10) {
+            AlgizMark().fill(paper).frame(width: 26, height: 34)
+            Text("Open Avalon to see today").font(.system(size: 12, weight: .semibold)).foregroundColor(paper)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .containerBackground(for: .widget) { ink }
     }
 
     private var small: some View {

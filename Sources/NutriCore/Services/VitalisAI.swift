@@ -44,6 +44,8 @@ enum VitalisAI {
         var action = "scan"; let image: String; var depth: DepthMeasure.Info? = nil; var stream: Bool? = nil
         var plateCm: Double? = PlateSize.current
         let entitlement: String?
+        /// Only during a billing grace period; omitted from the request when nil.
+        var renewal: String? = nil
     }
 
     /// One line of a streamed scan: the meal's name, one food, the finished reply, or what went wrong.
@@ -61,13 +63,13 @@ enum VitalisAI {
         let text: String
     }
 
-    /// Whether Ask sends the conversation so far. The `ai` function accepts it from its December 2026 update on;
-    /// an older deployment refuses requests with fields it doesn't know, so this stays off until that's deployed
-    /// (supabase/SECURITY_DEPLOY.md, step 3). Off, each question is answered on its own, still with the meal log.
-    static let sendsConversation = false
+    /// Whether Ask sends the conversation so far, so a follow-up question makes sense. The `ai` function accepts it
+    /// from its December 2026 update on.
+    static let sendsConversation = true
 
     private struct AskBody: Encodable {
         let action = "ask"; let question: String; let log: [LoggedFood]; let entitlement: String?
+        let renewal: String?
         /// Omitted from the request when nil.
         let history: [Turn]?
     }
@@ -81,7 +83,8 @@ enum VitalisAI {
 
     /// With the subscription proof already in hand (fetched while the photo was being shrunk).
     static func scan(jpeg: Data, depth: DepthMeasure.Info? = nil, entitlement: String?) async throws -> ScanResult {
-        try await call(ScanBody(image: jpeg.base64EncodedString(), depth: depth, entitlement: entitlement))
+        try await call(ScanBody(image: jpeg.base64EncodedString(), depth: depth, entitlement: entitlement,
+                                renewal: await SubscriptionManager.shared.graceRenewalJWS))
     }
 
     /// The `ai` function's address, and one connection kept open to it: `warmUp` opens it (and wakes the function)
@@ -125,7 +128,8 @@ enum VitalisAI {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
         request.httpBody = try JSONEncoder().encode(
-            ScanBody(image: jpeg.base64EncodedString(), depth: depth, stream: true, entitlement: entitlement))
+            ScanBody(image: jpeg.base64EncodedString(), depth: depth, stream: true, entitlement: entitlement,
+                     renewal: await SubscriptionManager.shared.graceRenewalJWS))
 
         let offline = Failure(code: "error", message: "Couldn't reach Avalon. Check your connection and try again.")
         let bytes: URLSession.AsyncBytes, response: URLResponse
@@ -163,6 +167,7 @@ enum VitalisAI {
         let turns = sendsConversation && !history.isEmpty
             ? Array(history.suffix(6)).map { Turn(role: $0.role, text: String($0.text.prefix(1000))) } : nil
         let body = AskBody(question: trimmed, log: logged(meals), entitlement: await SubscriptionManager.shared.entitlementJWS(),
+                           renewal: await SubscriptionManager.shared.graceRenewalJWS,
                            history: turns)
         return try await call(body)
     }

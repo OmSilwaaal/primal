@@ -39,6 +39,9 @@ struct SettingsView: View {
     @State private var deleteError: String?
     @AppStorage(PlateSize.storageKey) private var plateCm = 0.0
     @State private var showForgetConfirm = false
+    @State private var showUnits = false
+    @State private var tool: SecondaryScreen?
+    @AppStorage(Units.storageKey) private var unitSystem = Units.automatic.rawValue
 
     /// How far off photo weights have been against the person's scale, once they've weighed some.
     private var scanFooter: String {
@@ -83,6 +86,7 @@ struct SettingsView: View {
                             .buttonStyle(SmoothButtonStyle())
                             SettingsDivider()
                         }
+                        if !auth.isGuest {
                         SettingsRow(icon: "envelope", title: "Email", subtitle: auth.currentEmail ?? "Not signed in") {
                             newEmail = auth.currentEmail ?? ""
                             showEmailAlert = true
@@ -92,6 +96,7 @@ struct SettingsView: View {
                                 .padding(.bottom, 12)
                         }
                         SettingsDivider()
+                        }
                         // Opens setup right here (signed in or guest) and updates the same profile.
                         SettingsRow(icon: "arrow.counterclockwise", title: "Redo setup", subtitle: "Run the profile setup again",
                                     showsChevron: true) {
@@ -209,6 +214,9 @@ struct SettingsView: View {
                             showRecurring = true
                         }
                         SettingsDivider()
+                        SettingsRow(icon: "ruler", title: "Units", subtitle: Units(rawValue: unitSystem)?.title ?? Units.automatic.title,
+                                    showsChevron: true) { showUnits = true }
+                        SettingsDivider()
                         SettingsRow(icon: "globe", title: "Language",
                                     subtitle: (AppLanguage(rawValue: languageCode) ?? .system).nativeName, showsChevron: true) {
                             showLanguage = true
@@ -222,6 +230,11 @@ struct SettingsView: View {
                         }
                     }
                     .onAppear { layoutCustomised = HomeLayout.isCustomised }
+                    .confirmationDialog("Units", isPresented: $showUnits, titleVisibility: .visible) {
+                        ForEach(Units.allCases) { choice in Button(choice.title) { unitSystem = choice.rawValue } }
+                    } message: {
+                        Text("For weight, height and distance. Food stays in grams.")
+                    }
                     .confirmationDialog("Reset Home layout?", isPresented: $showResetLayout, titleVisibility: .visible) {
                         Button("Reset layout", role: .destructive) {
                             Haptics.success()
@@ -233,6 +246,18 @@ struct SettingsView: View {
                         Text("Home's tiles go back to their original order.")
                     }
 
+                    // Pages that aren't tabs. The raw food tools are for adults who aren't pregnant or postpartum.
+                    SettingsSection(title: "Tools") {
+                        SettingsRow(icon: "sun.max", title: "Sun", subtitle: "Sun position, time outside and vitamin D",
+                                    showsChevron: true) { tool = .sun }
+                        if !FoodSafety.isCareful {
+                            SettingsDivider()
+                            SettingsRow(icon: "snowflake", title: "Raw food tools", subtitle: "Batches, freezer times and recall checks",
+                                        showsChevron: true) { tool = .raw }
+                        }
+                    }
+                    .navigationDestination(item: $tool) { $0.destination }
+
                     // App icons are hidden for now (AppIconPicker stays in the code).
 
                     // ── More: the legal pages, then the one destructive action, last ──
@@ -242,7 +267,8 @@ struct SettingsView: View {
                             showLegal = true
                         }
                         SettingsDivider()
-                        SettingsRow(icon: "trash", title: "Delete account", subtitle: "Permanently erase your account and data",
+                        SettingsRow(icon: "trash", title: auth.isGuest ? "Erase my data" : "Delete account",
+                                    subtitle: auth.isGuest ? "Permanently erase everything on this iPhone" : "Permanently erase your account and data",
                                     destructive: true, enabled: !isDeleting) {
                             showDeleteConfirm = true
                         }
@@ -297,12 +323,15 @@ struct SettingsView: View {
         }
         .confirmationDialog("Sign out of Avalon?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await auth.signOut() } }
-        }
-        .alert("Delete your account?", isPresented: $showDeleteConfirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete forever", role: .destructive) { Task { await deleteAccount() } }
         } message: {
-            Text("This permanently erases your profile, friends and shared meals. It can't be undone. An App Store subscription isn't cancelled by this; cancel it in your Apple ID settings.")
+            Text("Your meals stay on this iPhone, hidden until you sign back in.")
+        }
+        .alert(auth.isGuest ? "Erase your data?" : "Delete your account?", isPresented: $showDeleteConfirm) {
+            Button("Cancel", role: .cancel) {}
+            Button(auth.isGuest ? "Erase" : "Delete forever", role: .destructive) { Task { await deleteAccount() } }
+        } message: {
+            Text(auth.isGuest ? "This permanently erases your meals, goals and settings from this iPhone. It can't be undone."
+                 : "This permanently erases your profile, friends, shared meals and everything logged on this iPhone. It can't be undone. An App Store subscription isn't cancelled by this; cancel it in your Apple ID settings.")
         }
     }
 
@@ -393,19 +422,6 @@ struct SettingsView: View {
             deleteError = error
             return
         }
-        // Wipe on-device data too: every model, and the widgets' copy of today.
-        try? modelContext.delete(model: MealEntry.self)
-        try? modelContext.delete(model: DailyHydration.self)
-        try? modelContext.delete(model: UserProfile.self)
-        try? modelContext.delete(model: Goal.self)
-        try? modelContext.delete(model: SunSession.self)
-        try? modelContext.delete(model: BiomarkerReading.self)
-        try? modelContext.delete(model: SourceBatch.self)
-        try? modelContext.delete(model: Supplier.self)
-        try? modelContext.delete(model: OutcomeLog.self)
-        try? modelContext.save()
-        WidgetSnapshot.clear()
-        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 
@@ -578,7 +594,7 @@ struct LegalHubView: View {
 // MARK: - Payment
 
 /// The payment page, opened from Settings › Subscription: the Vitalis card centred on the app's backdrop, with
-/// its valid-through date. Without Pro: choose a plan and how to pay — the card shows the chosen method's mark — and
+/// its valid-through date. Without Pro: choose a plan, and
 /// subscribe through the App Store. With Pro: the card reads Active and the button manages the subscription.
 /// The back button sits bottom left in Liquid Glass.
 struct PaymentView: View {
@@ -586,10 +602,8 @@ struct PaymentView: View {
     @StateObject private var social = SocialService.shared
     @Environment(\.dismiss) private var dismiss
     @State private var plan: SubscriptionManager.Plan = .annual
-    @AppStorage("preferredPaymentMethod") private var methodRaw = PaymentMethod.applePay.rawValue
     @State private var showManage = false
 
-    private var method: PaymentMethod { PaymentMethod(rawValue: methodRaw) ?? .applePay }
 
     /// With Pro, when the current period ends; without, when the selected plan would run until if started today.
     private var expires: Date? {
@@ -615,7 +629,7 @@ struct PaymentView: View {
                     .padding(.top, 8)
                 Spacer(minLength: 0)
                 VitalisCard(name: social.myProfile?.name ?? "Avalon Member", isPro: subManager.isSubscribed,
-                            method: method, expires: expires)
+                            expires: expires)
                     .padding(.horizontal, 6)
                     // Its own size, always: nothing below (the note's line count changes with the method) may shrink it.
                     .fixedSize(horizontal: false, vertical: true)
@@ -631,7 +645,10 @@ struct PaymentView: View {
         .hidesTabBar(true)
         .manageSubscriptionsSheet(isPresented: $showManage)
         .onChange(of: showManage) { _, shown in if !shown { Task { await subManager.refreshEntitlement() } } }
-        .task { if subManager.products.isEmpty { await subManager.loadProducts() } }
+        .task {
+            subManager.errorMessage = nil
+            if subManager.products.isEmpty { await subManager.loadProducts() }
+        }
     }
 
     // MARK: Checkout
@@ -672,32 +689,6 @@ struct PaymentView: View {
                 .glass(.clear, in: Capsule())
             }
 
-            // How to pay.
-            Text("Pay with").font(.mono(11, .semibold)).tracking(0.88).textCase(.uppercase).foregroundColor(.white.opacity(0.85))
-                .padding(.leading, 4)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(PaymentMethod.allCases) { m in
-                        let on = m == method
-                        Button {
-                            Haptics.selection()
-                            withAnimation(Motion.small) { methodRaw = m.rawValue }
-                        } label: {
-                            Label(m.short, systemImage: m.icon).font(.ui(size: 14, weight: .semibold))
-                                .foregroundColor(on ? Mono.onWhite : .white)
-                                .padding(.horizontal, 16).frame(minHeight: 44)
-                                .background { if on { Capsule().fill(Color.white) } }
-                                .glass(.clear, in: Capsule(), interactive: !on)
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(m.title)
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-                .padding(.horizontal, 2)
-            }
-
             if subManager.isSubscribed {
                 // Demo: no App Store subscription exists, so there's nothing to manage.
                 if !subManager.isDemoOnlyPro {
@@ -706,18 +697,27 @@ struct PaymentView: View {
                 }
             } else {
             Button {
-                Task { await subManager.subscribe(to: plan) }
+                Task {
+                    if subManager.products.isEmpty { await subManager.loadProducts() }
+                    else { await subManager.subscribe(to: plan) }
+                }
             } label: {
                 ZStack {
                     if subManager.isWorking { ProgressView().tint(Mono.onWhite) }
                     else {
                         let price = subManager.priceLabel(for: plan)
-                        Text(price.isEmpty ? "Continue with \(method.short)" : "Subscribe · \(price)")
+                        Text(subManager.productsFailed ? "Try again" : price.isEmpty ? "Loading prices…" : "Subscribe · \(price)")
                     }
                 }
             }
             .buttonStyle(.bentoPrimary)
-            .disabled(subManager.isWorking || subManager.products.isEmpty)
+            .disabled(subManager.isWorking || (subManager.products.isEmpty && !subManager.productsFailed))
+            .opacity(subManager.products.isEmpty && !subManager.productsFailed ? 0.5 : 1)
+            }
+
+            if subManager.productsFailed && !subManager.isSubscribed {
+                Text("Couldn't load prices from the App Store. Check your connection and try again.")
+                    .font(.ui(size: 12)).foregroundColor(.ncEmber)
             }
 
             if let error = subManager.errorMessage {
@@ -726,8 +726,8 @@ struct PaymentView: View {
             Text(subManager.isDemoOnlyPro
                  ? "Demo mode: Avalon Pro is switched on in the app for testing. No App Store subscription is active."
                  : subManager.isSubscribed
-                 ? "Renews through your Apple Account with \(method.title). Change the method or cancel in Manage subscription."
-                 : "Charged to your Apple Account with \(method.title) when you confirm in Apple's payment sheet; you can change the method there. Renews automatically unless cancelled 24 hours before the period ends.")
+                 ? "Renews through your Apple Account. Change how you pay or cancel in Manage subscription."
+                 : "Charged to your Apple Account when you confirm in Apple's payment sheet, with the payment method set up there. Renews automatically unless cancelled 24 hours before the period ends.")
                 .font(.ui(size: 11)).foregroundColor(.white.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
             if !subManager.isSubscribed {

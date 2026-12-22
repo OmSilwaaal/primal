@@ -21,6 +21,8 @@ final class RecallService: ObservableObject {
     @Published var recentFSIS: [RecallHit] = []
     @Published var fsisAvailable = true
     @Published var lastChecked: Date?
+    /// Part of the last check couldn't reach its source.
+    @Published var lastCheckFailed = false
 
     private var fsisRaw: [[String: Any]] = []
 
@@ -43,37 +45,45 @@ final class RecallService: ObservableObject {
         }
     }
 
-    /// Checks every batch that has a lot number. Sets `recallFlag` on matches and clears it otherwise.
+    /// Checks every batch that has a lot number. Sets `recallFlag` on matches, and clears it when both
+    /// sources were reached and neither has it.
     func check(batches: [SourceBatch], context: ModelContext) async {
         isChecking = true
-        defer { isChecking = false; lastChecked = Date() }
+        var incomplete = false
+        defer { isChecking = false; lastCheckFailed = incomplete; lastChecked = Date() }
         if fsisRaw.isEmpty { await refreshFSIS() }
         for b in batches {
             let lot = b.lotNumber.trimmingCharacters(in: .whitespaces)
             guard lot.count >= 3 else { b.recallFlag = ""; continue }
-            let hits = await matches(lot: lot)
-            b.recallFlag = hits.first.map { "\($0.source): \($0.title)" } ?? ""
+            let (hits, complete) = await matches(lot: lot)
+            if let hit = hits.first { b.recallFlag = "\(hit.source): \(hit.title)" }
+            // Only a check that reached both sources may clear an earlier match.
+            else if complete { b.recallFlag = "" }
+            if !complete { incomplete = true }
         }
         try? context.save()
     }
 
-    func matches(lot: String) async -> [RecallHit] {
+    func matches(lot: String) async -> (hits: [RecallHit], complete: Bool) {
         var hits: [RecallHit] = []
         let needle = lot.lowercased()
         for entry in fsisRaw where Self.flatten(entry).lowercased().contains(needle) {
             hits.append(Self.hit(fromFSIS: entry))
         }
-        hits.append(contentsOf: await openFDA(lot: lot))
-        return hits
+        let fda = await openFDA(lot: lot)
+        return (hits + (fda ?? []), fda != nil && !fsisRaw.isEmpty)
     }
 
-    private func openFDA(lot: String) async -> [RecallHit] {
+    /// Nil when openFDA couldn't be reached. It answers 404 for "nothing found".
+    private func openFDA(lot: String) async -> [RecallHit]? {
         var c = URLComponents(string: "https://api.fda.gov/food/enforcement.json")!
-        c.queryItems = [URLQueryItem(name: "search", value: "code_info:\"\(lot)\""), URLQueryItem(name: "limit", value: "5")]
-        guard let url = c.url, let (data, resp) = try? await URLSession.shared.data(from: url),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
+        c.queryItems = [URLQueryItem(name: "search", value: "code_info:\"\(lot.replacingOccurrences(of: "\"", with: ""))\""), URLQueryItem(name: "limit", value: "5")]
+        guard let url = c.url, let (data, resp) = try? await URLSession.shared.data(from: url) else { return nil }
+        let status = (resp as? HTTPURLResponse)?.statusCode
+        if status == 404 { return [] }
+        guard status == 200,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let results = root["results"] as? [[String: Any]] else { return [] }
+              let results = root["results"] as? [[String: Any]] else { return nil }
         return results.map {
             RecallHit(source: "openFDA",
                       title: ($0["product_description"] as? String).map { String($0.prefix(90)) } ?? "FDA enforcement report",

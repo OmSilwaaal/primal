@@ -21,10 +21,11 @@ struct MicronutrientsView: View {
         _meals = Query(filter: #Predicate<MealEntry> { $0.date >= start })
     }
 
-    private var goals: NutrientGoals { profiles.first.map(NutrientGoals.from) ?? .default }
+    private var goals: NutrientGoals { .today(for: profiles.first, activeEnergy: health.todayActiveEnergy) }
+    @ObservedObject private var health = HealthKitManager.shared
 
     var body: some View {
-        let values = memo.values(meals: meals, goals: goals)
+        let values = memo.values(meals: meals, goals: goals, weekGoals: profiles.first.map(NutrientGoals.from) ?? .default)
         DataScreen(summaries: values.summaries, meals: values.today, week: values.week, history: meals,
                    age: profiles.first?.age ?? 30, centred: $centred, open: $open)
             .hidesTabBar(open != nil)
@@ -43,7 +44,7 @@ struct MicronutrientsView: View {
     private var key: (count: Int, version: Int, day: Date, calories: Double)?
     private var cached: Values?
 
-    func values(meals: [MealEntry], goals: NutrientGoals) -> Values {
+    func values(meals: [MealEntry], goals: NutrientGoals, weekGoals: NutrientGoals) -> Values {
         MealLogVersion.start()
         let day = Calendar.current.startOfDay(for: .now)
         if let key, let cached, key.count == meals.count, key.version == MealLogVersion.value, key.day == day,
@@ -57,7 +58,7 @@ struct MicronutrientsView: View {
                             summaries: DataGroupSummary.make(from: buildNutrientList(from: today, goals: goals),
                                                              season: season.name,
                                                              seasonal: SeasonalGuide.picks(for: season, meals: meals)),
-                            week: WeekReview.lastSevenDays(meals: meals, goals: goals))
+                            week: WeekReview.lastSevenDays(meals: meals, goals: weekGoals))
         key = (meals.count, MealLogVersion.value, day, goals.calories)
         cached = values
         return values
@@ -396,6 +397,7 @@ struct DataWheel: View {
 
     @State private var physics = WheelPhysics()
     @State private var dragStart: Double?
+    @GestureState private var dragActive = false
     @State private var lastDragEnd = Date.distantPast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -411,6 +413,7 @@ struct DataWheel: View {
         }
         .contentShape(Rectangle())
         .simultaneousGesture(drag)
+        .onChange(of: dragActive) { _, on in if !on { DispatchQueue.main.async { dragCancelled() } } }
         .onAppear {
             if let k = centred, let i = summaries.firstIndex(where: { $0.kind == k }) { physics.jump(to: Double(i)) }
             let scenes = summaries.map(\.kind.scene)
@@ -442,8 +445,17 @@ struct DataWheel: View {
         }
     }
 
+    /// The touch was taken away (a call, a system gesture) without ending: settle on the nearest card.
+    private func dragCancelled() {
+        guard dragStart != nil else { return }
+        dragStart = nil
+        lastDragEnd = .now
+        physics.release(to: physics.position.rounded(), velocity: 0, instant: reduceMotion)
+    }
+
     private var drag: some Gesture {
         DragGesture(minimumDistance: 6)
+            .updating($dragActive) { _, active, _ in active = true }
             .onChanged { value in
                 // Grabbing mid-glide starts from where the cards are now, not from where they were heading.
                 let start = dragStart ?? physics.grab()

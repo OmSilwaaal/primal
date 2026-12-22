@@ -326,6 +326,7 @@ struct NutrientGuideSheet: View {
             Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
             section("What it does", facts.role)
             section("Found in", facts.sources)
+            if FoodSafety.isCareful { section("For you", FoodSafety.note) }
             section("Your daily target", n.goal > 0
                     ? "\(NutrientRow.dec(n.goal)) \(n.unit). Today: \(NutrientRow.dec(n.current)) \(n.unit) (\(Int((n.share * 100).rounded()))%)."
                     : "No target set.")

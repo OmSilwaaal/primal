@@ -27,11 +27,15 @@ final class SubscriptionManager: ObservableObject {
     @Published private(set) var isWorking = false
     @Published private(set) var products: [Plan: Product] = [:]
     @Published var errorMessage: String?
+    /// The App Store didn't give us the plans (offline, or not available): the paywall offers to try again.
+    @Published private(set) var productsFailed = false
+    /// Apple's signed renewal record, only while a failed renewal is in its billing grace period.
+    private(set) var graceRenewalJWS: String?
 
     private static let cacheKey = "isSubscribed"
     private var updatesTask: Task<Void, Never>?
 
-    /// DEMO ONLY: the app treats this device as Vitalis Pro at all times, so Ask on Home can be tried without buying.
+    /// DEMO ONLY: the app treats this device as Avalon Pro at all times, so Ask on Home can be tried without buying.
     /// The server still checks Apple's record, so Ask only answers while `AI_ASK_FREE_PER_DAY` is raised on the
     /// server (see supabase/functions/_shared/ai_rules.ts). Off under tests so they see the real state.
     /// Set false (or delete) before release, together with `CameraView.demoUnlimitedScans`.
@@ -68,12 +72,21 @@ final class SubscriptionManager: ObservableObject {
     // MARK: - Products
 
     func loadProducts() async {
+        productsFailed = false
+        // The App Store sometimes never answers: after a while say so, and offer to try again.
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(12))
+            productsFailed = products.isEmpty
+        }
+        defer { timeout.cancel() }
         do {
             let loaded = try await Product.products(for: Plan.allCases.map(\.productID))
             var byPlan: [Plan: Product] = [:]
             for plan in Plan.allCases { byPlan[plan] = loaded.first { $0.id == plan.productID } }
             products = byPlan
+            productsFailed = byPlan.isEmpty
         } catch {
+            productsFailed = products.isEmpty
             print("Loading products failed: \(error)")
         }
     }
@@ -106,17 +119,33 @@ final class SubscriptionManager: ObservableObject {
         let ids = Set(Plan.allCases.map(\.productID))
         var entitled = false
         var latest: Date?
+        var renewal: String?
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result,
                   ids.contains(transaction.productID),
-                  transaction.revocationDate == nil,
-                  transaction.expirationDate.map({ $0 > Date() }) ?? true else { continue }
+                  transaction.revocationDate == nil else { continue }
+            var end = transaction.expirationDate
+            if let expired = end, expired <= Date() {
+                // Past its date: only a billing grace period (Apple retrying the card) keeps Pro on.
+                guard let grace = await Self.gracePeriod(of: transaction) else { continue }
+                end = grace.until
+                renewal = grace.jws
+            }
             entitled = true
-            if let end = transaction.expirationDate { latest = max(latest ?? end, end) }
+            if let end { latest = max(latest ?? end, end) }
         }
+        graceRenewalJWS = renewal
         expirationDate = latest
         setSubscribed(entitled)
         return entitled
+    }
+
+    /// The grace period a lapsed subscription is in, if it's in one.
+    private static func gracePeriod(of transaction: Transaction) async -> (until: Date, jws: String)? {
+        guard let status = await transaction.subscriptionStatus, status.state == .inGracePeriod,
+              case .verified(let info) = status.renewalInfo, let until = info.gracePeriodExpirationDate, until > Date()
+        else { return nil }
+        return (until, status.renewalInfo.jwsRepresentation)
     }
 
     /// The App Store's signed record of the current Pro subscription (JWS), for the server to verify with Apple —
@@ -128,7 +157,7 @@ final class SubscriptionManager: ObservableObject {
             guard case .verified(let transaction) = result, ids.contains(transaction.productID),
                   transaction.revocationDate == nil else { continue }
             let expires = transaction.expirationDate ?? .distantFuture
-            guard expires > Date() else { continue }
+            if expires <= Date(), await Self.gracePeriod(of: transaction) == nil { continue }
             if latest == nil || expires > latest!.expires { latest = (result.jwsRepresentation, expires) }
         }
         return latest?.jws
@@ -144,7 +173,7 @@ final class SubscriptionManager: ObservableObject {
         errorMessage = nil
         guard let product = products[plan] else {
             await loadProducts()
-            errorMessage = "Couldn't reach the App Store. Check your connection and try again."
+            if products[plan] == nil { errorMessage = "Couldn't reach the App Store. Check your connection and try again." }
             return
         }
         isWorking = true
@@ -177,7 +206,17 @@ final class SubscriptionManager: ObservableObject {
         isWorking = true
         errorMessage = nil
         defer { isWorking = false }
-        try? await AppStore.sync()
+        do {
+            try await AppStore.sync()
+        } catch StoreKitError.userCancelled {
+            return
+        } catch {
+            // Still worth checking what this phone already knows.
+            if !(await refreshEntitlement()) {
+                errorMessage = "Couldn't reach the App Store. Check your connection and try again."
+            }
+            return
+        }
         if !(await refreshEntitlement()) {
             errorMessage = "No active Avalon Pro subscription found for this Apple ID."
         }

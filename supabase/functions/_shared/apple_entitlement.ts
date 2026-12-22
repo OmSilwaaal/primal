@@ -1,4 +1,4 @@
-// Confirms a Vitalis Pro subscription from the App Store's own signed record, never from what the app claims.
+// Confirms an Avalon Pro subscription from the App Store's own signed record, never from what the app claims.
 //
 // The app sends Transaction.jwsRepresentation for its current entitlement. Apple signs it (ES256) with a
 // certificate chain ending at Apple Root CA - G3, pinned below; Apple's official library checks the signature,
@@ -28,19 +28,29 @@ const verifiers: SignedDataVerifier[] = [
 export type Entitlement = { productId: string; originalTransactionId: string; expiresAt: Date; environment: string };
 
 /** The verified Pro entitlement in this JWS for this user, or null. Never throws. */
-export async function verifyPro(jws: string | undefined, userId: string, now = new Date()): Promise<Entitlement | null> {
+export async function verifyPro(jws: string | undefined, renewalJws?: string, now = new Date()): Promise<Entitlement | null> {
   if (!jws || jws.split(".").length !== 3) return null;
   for (const verifier of verifiers) {
     try {
       const t = await verifier.verifyAndDecodeTransaction(jws);
       if (!t.productId || !PRO_PRODUCTS.has(t.productId)) return null;
       if (t.revocationDate) return null;
-      if (!t.expiresDate || t.expiresDate <= now.getTime()) return null;
-      if (t.appAccountToken && t.appAccountToken.toLowerCase() !== userId.toLowerCase()) return null;
+      if (!t.expiresDate) return null;
+      let expires = t.expiresDate;
+      if (expires <= now.getTime() && renewalJws) {
+        // A renewal payment failed: Apple keeps access open for the grace period while it retries the card.
+        const r = await verifier.verifyAndDecodeRenewalInfo(renewalJws);
+        if (r.originalTransactionId === t.originalTransactionId && r.gracePeriodExpiresDate) {
+          expires = Math.max(expires, r.gracePeriodExpiresDate);
+        }
+      }
+      if (expires <= now.getTime()) return null;
+      // Which account it unlocks is ai_claim_entitlement's decision (one at a time), not appAccountToken's: that
+      // stays the account it was bought on, which may be a guest's or a deleted one.
       return {
         productId: t.productId,
         originalTransactionId: t.originalTransactionId ?? "",
-        expiresAt: new Date(t.expiresDate),
+        expiresAt: new Date(expires),
         environment: String(t.environment ?? ""),
       };
     } catch {
@@ -75,3 +85,6 @@ export async function revocationFrom(signedPayload: string | undefined): Promise
   }
   return null;
 }
+
+/** True when this server can check App Store (not only sandbox) records. */
+export const verifiesProduction = appAppleId !== undefined;

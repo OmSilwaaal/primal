@@ -4,6 +4,7 @@ struct AddFriendView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var social = SocialService.shared
     @State private var query = ""
+    @State private var problem: String?
     @State private var results: [BasicProfile] = []
     @State private var isSearching = false
     @FocusState private var focused: Bool
@@ -41,9 +42,16 @@ struct AddFriendView: View {
                                 NavigationLink(value: profile) { SearchRow(profile: profile) }
                                     .buttonStyle(SmoothButtonStyle())
                             }
-                            if results.isEmpty && query.trimmingCharacters(in: .whitespaces).count >= 2 && !isSearching {
-                                EmptyState(icon: "person.fill.questionmark", title: "No one found",
-                                           message: "Check the spelling or ask your friend for their username.", compact: true)
+                            if results.isEmpty && query.trimmingCharacters(in: .whitespaces).count >= 3 && !isSearching {
+                                if let problem {
+                                    EmptyState(icon: "exclamationmark.circle", title: "Search didn't work", message: problem, compact: true)
+                                } else {
+                                    EmptyState(icon: "person.fill.questionmark", title: "No one found",
+                                               message: "Check the spelling or ask your friend for their username.", compact: true)
+                                }
+                            } else if (1...2).contains(query.trimmingCharacters(in: .whitespaces).count) {
+                                Text("Type at least 3 characters").font(.ui(size: 14)).foregroundColor(Mono.label)
+                                    .padding(.top, 24)
                             }
                         }
                         .padding(.horizontal, Bento.margin)
@@ -59,13 +67,16 @@ struct AddFriendView: View {
         // Re-runs (and cancels the previous run) on every keystroke; the sleep is the debounce.
         .task(id: query) {
             isSearching = false
-            guard query.trimmingCharacters(in: .whitespaces).count >= 2 else { results = []; return }
+            guard query.trimmingCharacters(in: .whitespaces).count >= 3 else { results = []; problem = nil; return }
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else { return }
             isSearching = true
             let found = await social.search(query)
             guard !Task.isCancelled else { return }
-            results = found
+            switch found {
+            case .success(let people): results = people; problem = nil
+            case .failure(let failure): results = []; problem = failure.message
+            }
             isSearching = false
         }
     }

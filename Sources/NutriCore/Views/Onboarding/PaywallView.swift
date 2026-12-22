@@ -36,7 +36,7 @@ struct PaywallView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Included").font(.bentoLabel).foregroundColor(Mono.label).padding(.bottom, 4)
                         // Only what Pro actually adds (App Review rejects listing features that aren't there).
-                        feature("camera.viewfinder", "AI photo scanning", "30 plate photos a day, matched to USDA (free: 4)", first: true)
+                        feature("camera.viewfinder", "AI photo scanning", "30 plate photos a day, matched to USDA (free: \(AIService.freeScansPerDay))", first: true)
                         feature("sparkles", "Ask Avalon", "Questions about food and your log, answered by AI")
                         feature("checkmark.seal", "Everything else stays free", "Logging, barcodes, Data, goals and Apple Health")
                     }
@@ -47,6 +47,7 @@ struct PaywallView: View {
                         ForEach(SubscriptionManager.Plan.allCases.reversed()) { plan in
                             PlanRow(plan: plan,
                                     price: subManager.priceLabel(for: plan),
+                                    failed: subManager.productsFailed,
                                     detail: subManager.detail(for: plan),
                                     savings: plan == .annual ? subManager.annualSavingsPercent : nil,
                                     isSelected: selectedPlan == plan) {
@@ -75,17 +76,26 @@ struct PaywallView: View {
 
                     VStack(spacing: 14) {
                         Button {
-                            Task { await subManager.subscribe(to: selectedPlan) }
+                            Task {
+                                if subManager.products.isEmpty { await subManager.loadProducts() }
+                                else { await subManager.subscribe(to: selectedPlan) }
+                            }
                         } label: {
                             ZStack {
                                 let price = subManager.priceLabel(for: selectedPlan)
                                 if subManager.isWorking { ProgressView().tint(Mono.onWhite) }
-                                else { Text(price.isEmpty ? "Continue" : "Continue · \(price)") }
+                                else if subManager.productsFailed { Text("Try again") }
+                                else { Text(price.isEmpty ? "Loading prices…" : "Continue · \(price)") }
                             }
                         }
                         .buttonStyle(.bentoPrimary)
-                        .disabled(subManager.isWorking || subManager.products.isEmpty)
+                        .disabled(subManager.isWorking || (subManager.products.isEmpty && !subManager.productsFailed))
+                        .opacity(subManager.products.isEmpty && !subManager.productsFailed ? 0.5 : 1)
 
+                        if subManager.productsFailed {
+                            Text("Couldn't load prices from the App Store. Check your connection and try again.")
+                                .font(.ui(size: 13)).foregroundColor(.ncEmber).multilineTextAlignment(.center)
+                        }
                         if let error = subManager.errorMessage {
                             Text(error).font(.ui(size: 13)).foregroundColor(.ncEmber).multilineTextAlignment(.center)
                         }
@@ -135,7 +145,12 @@ struct PaywallView: View {
                 }
             }
         }
-        .task { if subManager.products.isEmpty { await subManager.loadProducts() } }
+        .task {
+            subManager.errorMessage = nil
+            if subManager.products.isEmpty { await subManager.loadProducts() }
+        }
+        // Bought (or restored) from inside the app: nothing left to do here.
+        .onChange(of: subManager.isSubscribed) { _, on in if on { onNotNow?() } }
     }
 
     private func feature(_ icon: String, _ title: String, _ detail: String, first: Bool = false) -> some View {
@@ -163,6 +178,7 @@ struct PaywallView: View {
 private struct PlanRow: View {
     let plan: SubscriptionManager.Plan
     let price: String
+    let failed: Bool
     let detail: String
     let savings: Int?
     let isSelected: Bool
@@ -188,7 +204,10 @@ private struct PlanRow: View {
                     Text(detail).font(.ui(size: 12)).foregroundColor(Mono.label)
                 }
                 Spacer(minLength: 8)
-                if price.isEmpty {
+                if price.isEmpty && failed {
+                    Text("—").font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.label)
+                        .accessibilityLabel("Price unavailable")
+                } else if price.isEmpty {
                     ProgressView().tint(Mono.text)
                 } else {
                     Text(price).font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text).fixedSize()
@@ -235,7 +254,7 @@ final class CardTilt: ObservableObject {
         }
         guard link == nil else { return }
         let link = CADisplayLink(target: CardTiltProxy(self), selector: #selector(CardTiltProxy.tick))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -311,81 +330,16 @@ private struct PhoneTilt: ViewModifier {
     }
 }
 
-/// How a member pays. All of them go through the App Store (Apple's payment sheet confirms the purchase), so the
-/// choice here is shown on the card and named on the button; the charge goes to whatever the Apple Account uses.
-enum PaymentMethod: String, CaseIterable, Identifiable {
-    case applePay, card, paypal, balance
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .applePay: "Apple Pay"
-        case .card: "Credit or debit card"
-        case .paypal: "PayPal"
-        case .balance: "Apple Account balance"
-        }
-    }
-    var short: String {
-        switch self {
-        case .applePay: "Apple Pay"
-        case .card: "Card"
-        case .paypal: "PayPal"
-        case .balance: "Balance"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .applePay: "apple.logo"
-        case .card: "creditcard"
-        case .paypal: "p.circle"
-        case .balance: "giftcard"
-        }
-    }
-}
-
-/// The mark printed bottom right on the card for the chosen payment method.
-private struct PaymentMark: View {
-    let method: PaymentMethod
-
-    var body: some View {
-        Group {
-            switch method {
-            case .applePay:
-                HStack(spacing: 2) {
-                    Image(systemName: "apple.logo").font(.system(size: 17, weight: .semibold))
-                    Text("Pay").font(.system(size: 19, weight: .semibold))
-                }
-            case .card:
-                // A VISA-style wordmark (set in type; Visa's own artwork isn't bundled).
-                Text("VISA").font(.system(size: 22, weight: .black)).italic().tracking(-0.5)
-            case .paypal:
-                Text("PayPal").font(.system(size: 19, weight: .heavy)).italic()
-            case .balance:
-                HStack(spacing: 6) {
-                    Image(systemName: "giftcard.fill").font(.system(size: 16, weight: .semibold))
-                    Text("BALANCE").font(.mono(11, .semibold)).tracking(0.8)
-                }
-            }
-        }
-        .foregroundStyle(LinearGradient(colors: [.white, .white.opacity(0.75)], startPoint: .top, endPoint: .bottom))
-        .shadow(color: .black.opacity(0.25), radius: 0.6, y: 0.6)
-        // One fixed slot for every mark, so switching methods never changes the card's layout.
-        .frame(width: 130, height: 24, alignment: .trailing)
-        .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.85)), removal: .opacity))
-        .id(method)
-    }
-}
-
 /// The Vitalis card, after the Apple Card: a clean, clear frosted-glass slab with a debossed rune top left, a metal
-/// chip, the member's name in quiet grey-white and the payment mark bottom right. It turns in 3D with the phone, or
+/// chip and the member's name in quiet grey-white. It turns in 3D with the phone, or
 /// with a finger or the pointer dragged across it, light refracting through it. Still under Reduce Motion.
 struct VitalisCard: View {
     let name: String
     let isPro: Bool
-    var method: PaymentMethod? = nil
     /// Printed as VALID THRU MM/YY: when the membership runs until.
     var expires: Date? = nil
     @StateObject private var tilt = CardTilt()
+    @Environment(\.pageVisible) private var pageVisible
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -459,11 +413,11 @@ struct VitalisCard: View {
         .shadow(color: .black.opacity(0.3), radius: 18, x: -roll * 10, y: 14 + pitch * 6)
         .rotation3DEffect(.degrees(pitch * -16), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
         .rotation3DEffect(.degrees(roll * 20), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
-        .animation(Motion.small, value: method)
-        .onAppear { tilt.start() }
+        .onAppear { if pageVisible { tilt.start() } }
         .onDisappear { tilt.stop() }
+        .onChange(of: pageVisible) { _, visible in visible ? tilt.start() : tilt.stop() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Avalon \(isPro ? "Pro member card" : "card"), \(name)\(method.map { ", paying with \($0.title)" } ?? "")\(expires.map { ", valid through \($0.formatted(.dateTime.month(.wide).year()))" } ?? "")")
+        .accessibilityLabel("Avalon \(isPro ? "Pro member card" : "card"), \(name)\(expires.map { ", valid through \($0.formatted(.dateTime.month(.wide).year()))" } ?? "")")
     }
 
     private func content(size: CGSize) -> some View {
@@ -502,10 +456,9 @@ struct VitalisCard: View {
                     .shadow(color: .black.opacity(0.3), radius: 0.8, y: 0.6)
                     .lineLimit(1).minimumScaleFactor(0.7)
                 HStack(alignment: .lastTextBaseline) {
-                    Text(isPro ? "VITALIS PRO · ACTIVE" : "VITALIS PRO").font(.mono(10, .semibold)).tracking(1.4)
+                    Text(isPro ? "AVALON PRO · ACTIVE" : "AVALON PRO").font(.mono(10, .semibold)).tracking(1.4)
                         .foregroundColor(.white.opacity(0.75))
                     Spacer()
-                    if let method { PaymentMark(method: method) }
                 }
             }
         }

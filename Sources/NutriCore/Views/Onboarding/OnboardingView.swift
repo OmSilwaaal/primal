@@ -56,7 +56,7 @@ struct OnboardingView: View {
                 // fills the screen exactly, with the wordmark at 27% and the buttons pushed to the bottom.
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
-                        Spacer().frame(height: geo.size.height * 0.27)
+                        Spacer().frame(height: geo.size.height * (emailMode ? 0.15 : 0.27))
                         wordmark
                         Spacer(minLength: 32)
 
@@ -77,7 +77,7 @@ struct OnboardingView: View {
                         }
 
                         footer
-                            .padding(.top, 28)
+                            .padding(.top, emailMode ? 12 : 28)
 
                         VStack(spacing: 2) {
                             Text("By continuing you agree to our")

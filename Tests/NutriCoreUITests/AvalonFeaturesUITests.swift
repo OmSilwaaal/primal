@@ -371,7 +371,7 @@ final class AvalonFeaturesUITests: XCTestCase {
         }
         phase("map-wait")
         app.buttons["Map"].firstMatch.tap()
-        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km'")).firstMatch
+        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km' OR label CONTAINS ' mi'")).firstMatch
         if pin.waitForExistence(timeout: 20) {
             sleep(2)
             phase("map-fly-in")
@@ -451,7 +451,7 @@ final class AvalonFeaturesUITests: XCTestCase {
 
     // MARK: Recurring meals
 
-    func testRecurringMealLogsItself() {
+    func testRecurringMealStartsFromItsNextTime() {
         let app = launch()
         XCTAssertTrue(app.buttons["Add food"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Profile"].firstMatch.tap()
@@ -470,16 +470,12 @@ final class AvalonFeaturesUITests: XCTestCase {
         XCTAssertTrue(element(app, labelBeginsWith: "Every day").waitForExistence(timeout: 5), "the meal isn't listed")
         shot(app, "recurring-list")
 
-        // Due now (it starts at the current time): back on Home it has logged itself, once.
+        // Its time today has already come: it starts tomorrow, so today's meal isn't logged a second time.
+        // (Logging and catching up on later days: AuditFixTests.)
         app.buttons["Back"].firstMatch.tap()
         app.buttons["Back"].firstMatch.tap()
         app.buttons["Home"].firstMatch.tap()
-        XCTAssertTrue(element(app, labelBeginsWith: "Logged — Ribeye").waitForExistence(timeout: 5), "no toast")
-        shot(app, "recurring-logged")
-        app.buttons["Profile"].firstMatch.tap()
-        app.buttons["Home"].firstMatch.tap()
-        sleep(1)
-        XCTAssertFalse(element(app, labelBeginsWith: "Logged — Ribeye").waitForExistence(timeout: 2), "it logged twice")
+        XCTAssertFalse(element(app, labelBeginsWith: "Logged — Ribeye").waitForExistence(timeout: 4), "it logged at once")
 
         // Tidy up: delete it.
         app.buttons["Profile"].firstMatch.tap()
@@ -526,7 +522,7 @@ final class AvalonFeaturesUITests: XCTestCase {
 
     func testMapLabelsAndFlyIn() {
         let app = launch(tab: "map")
-        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km'")).firstMatch
+        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km' OR label CONTAINS ' mi'")).firstMatch
         guard pin.waitForExistence(timeout: 25) else {
             shot(app, "map-no-pins")
             XCTFail("no places found (location or network)")

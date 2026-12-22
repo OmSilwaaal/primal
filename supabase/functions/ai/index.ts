@@ -38,6 +38,7 @@ async function log(userId: string, kind: Kind, plan: Plan, outcome: string, usag
   await admin.from("ai_log").insert({
     user_id: userId, kind, plan, outcome,
     input_tokens: usage?.input_tokens ?? 0, output_tokens: usage?.output_tokens ?? 0,
+    cache_read_tokens: usage?.cache_read_input_tokens ?? 0, cache_write_tokens: usage?.cache_creation_input_tokens ?? 0,
   });
   if (Math.random() < 0.01) await admin.rpc("ai_prune");
 }
@@ -81,7 +82,7 @@ Deno.serve(async (req) => {
 
   // Plan: only Apple's signed record counts, and one subscription belongs to one account.
   let plan: Plan = "free";
-  const pro = await verifyPro(body.entitlement, user.id);
+  const pro = await verifyPro(body.entitlement, body.renewal);
   if (pro) {
     const { data: claimed } = await admin.rpc("ai_claim_entitlement", {
       p_user: user.id, p_original: pro.originalTransactionId, p_product: pro.productId,
@@ -93,7 +94,7 @@ Deno.serve(async (req) => {
   const guest = Boolean(user.is_anonymous);
   if (dailyLimit(kind, plan, guest) === 0) {
     await log(user.id, kind, plan, "pro_required");
-    return fail(403, "pro_required", "Ask is part of Vitalis Pro.");
+    return fail(403, "pro_required", "Ask is part of Avalon Pro.");
   }
 
   // Every limit at once, atomically.
@@ -105,10 +106,12 @@ Deno.serve(async (req) => {
   if (full !== 0) {
     const hit = bs[(full as number) - 1];
     await log(user.id, kind, plan, hit.reason);
-    const message = hit.reason === "busy" ? "AI is busy right now. Try again later."
+    const userLimit = dailyLimit(kind, plan, guest);
+    const message = hit.reason === "network" ? "This network has used a lot of AI today. Try again on another connection, or log by barcode or search."
+      : hit.reason === "busy" ? "AI is busy right now. Try again later."
       : hit.reason === "slow_down" ? "Slow down a little and try again in a minute."
       : kind === "scan" && guest ? "You've used today's guest photo scans. Create a free account for more, or log by barcode or search."
-      : kind === "scan" && plan === "free" ? "You've used today's 4 free photo scans. Get Vitalis Pro for more, or log by barcode or search."
+      : kind === "scan" && plan === "free" ? `You've used today's ${userLimit} free photo scans. Get Avalon Pro for more, or log by barcode or search.`
       : "You've reached today's limit. It resets at midnight UTC.";
     return fail(hit.reason === "busy" ? 503 : 429, hit.reason, message);
   }
@@ -202,9 +205,19 @@ function streamScan(
   noFood: (photoKind: string) => string,
 ): Response {
   const encoder = new TextEncoder();
+  // Set once the app has hung up. The scan still counts then: the model's work is already paid for, and refunding
+  // it would let someone read the foods and disconnect for unlimited free scans.
+  let gone = false;
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const send = (line: unknown) => controller.enqueue(encoder.encode(JSON.stringify(line) + "\n"));
+      const send = (line: unknown) => {
+        if (gone) return;
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(line) + "\n"));
+        } catch {
+          gone = true;
+        }
+      };
       const parser = new ScanStreamParser();
       let shown = 0;
       try {
@@ -241,7 +254,7 @@ function streamScan(
         if (!items.length) send({ error: "no_food", message: noFood(meal.photoKind) });
         else send({ done: { items, ...meal, remaining: await remainingToday, plan } });
       } catch (error) {
-        await admin.rpc("ai_give_back", take);
+        if (!gone) await admin.rpc("ai_give_back", take);
         await log(userId, "scan", plan, "error");
         if (error instanceof Anthropic.RateLimitError) send({ error: "busy", message: "AI is busy right now. Try again shortly." });
         else {
@@ -249,8 +262,11 @@ function streamScan(
           send({ error: "error", message: "That didn't work. Try again." });
         }
       } finally {
-        controller.close();
+        if (!gone) try { controller.close(); } catch { /* already closed */ }
       }
+    },
+    cancel() {
+      gone = true;
     },
   });
   return new Response(body, { status: 200, headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" } });

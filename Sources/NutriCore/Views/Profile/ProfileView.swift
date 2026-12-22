@@ -165,7 +165,7 @@ struct ProfileView: View {
                        alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Friends").font(.ui(size: 17, weight: .semibold)).foregroundColor(.white)
-                    Text(friendsCaption).font(.ui(size: 13)).foregroundColor(.white.opacity(0.65)).lineLimit(1)
+                    Text(friendsCaption).font(.ui(size: 13)).foregroundColor(.white.opacity(0.65)).lineLimit(2)
                 }
                 Spacer(minLength: 8)
                 if !social.incoming.isEmpty {
@@ -307,7 +307,7 @@ struct ProfileView: View {
         VStack(spacing: 6) {
             Image(systemName: icon).font(.ui(size: 19, weight: .medium)).foregroundColor(.white.opacity(0.92))
             Text(title).font(.ui(size: 12, weight: .semibold)).foregroundColor(.white)
-                .lineLimit(1).minimumScaleFactor(0.8)
+                .lineLimit(1).minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(8)
@@ -347,14 +347,14 @@ struct ProfileView: View {
         let bmi = profile.heightCm > 0 ? profile.weightKg / pow(profile.heightCm / 100, 2) : 0
         return VStack(spacing: 10) {
             pair {
-                statCapsule("Weight", NutrientRow.dec(profile.weightKg), "kg", glow: .vitalisLime) { sheet = .weight }
+                statCapsule("Weight", NutrientRow.dec(Units.weight(profile.weightKg)), Units.weightUnit, glow: .vitalisLime) { sheet = .weight }
             } right: {
-                statCapsule("Height", "\(Int(profile.heightCm))", "cm", glow: .ncPrimary) { sheet = .editHeight }
+                statCapsule("Height", "\(Int(Units.height(profile.heightCm).rounded()))", Units.heightUnit, glow: .ncPrimary) { sheet = .editHeight }
             }
             pair {
                 statCapsule("Age", "\(profile.age)", "yrs", glow: .ncPrimary) { sheet = .editAge }
             } right: {
-                statCapsule("Goal", NutrientRow.dec(profile.goalWeightKg), "kg", glow: .ncMoss) { sheet = .editGoal }
+                statCapsule("Goal", NutrientRow.dec(Units.weight(profile.goalWeightKg)), Units.weightUnit, glow: .ncMoss) { sheet = .editGoal }
             }
             // The extra stats sit in a clipped panel whose height opens and closes, so nothing below ever overlaps
             // them mid-animation.
@@ -504,16 +504,18 @@ struct ProfileView: View {
         if let profile {
             switch sheet {
             case .editHeight:
-                StatEditor(title: "Height", unit: "cm", range: 120...220, step: 1, major: 10, value: profile.heightCm) {
-                    profile.heightCm = $0; save("Height saved")
+                StatEditor(title: "Height", unit: Units.heightUnit, range: Units.isImperial ? 48...87 : 120...220, step: 1,
+                           major: Units.isImperial ? 12 : 10, value: Units.height(profile.heightCm).rounded()) {
+                    profile.heightCm = Units.cm(fromShown: $0); save("Height saved")
                 }
             case .editAge:
                 StatEditor(title: "Age", unit: "yrs", range: 13...100, step: 1, major: 5, value: Double(profile.age)) {
                     profile.age = Int($0); save("Age saved")
                 }
             case .editGoal:
-                StatEditor(title: "Goal weight", unit: "kg", range: 30...200, step: 1, major: 10, value: profile.goalWeightKg.rounded()) {
-                    profile.goalWeightKg = $0; save("Goal saved")
+                StatEditor(title: "Goal weight", unit: Units.weightUnit, range: Units.isImperial ? 66...440 : 30...200, step: 1,
+                           major: 10, value: Units.weight(profile.goalWeightKg).rounded()) {
+                    profile.goalWeightKg = Units.kg(fromShown: $0); save("Goal saved")
                 }
             case .weight:
                 WeightTrendSheet(current: profile.weightKg, goal: profile.goalWeightKg,
@@ -537,9 +539,11 @@ struct ProfileView: View {
             case .addFood:
                 SearchView(onClose: { self.sheet = nil })
             case .addWater:
-                WaterSheet(drinksMl: todayWaterMl(), foodMl: FoodWater.millilitres(in: todaysMeals)) { ml in addWater(ml) }
+                WaterSheet(drinksMl: todayWaterMl(), foodMl: FoodWater.millilitres(in: todaysMeals),
+                           onAdd: { ml in addWater(ml) }, onRemove: { ml in removeWater(ml) })
             case .addSun:
-                SunSheet(minutes: todaySunMinutes(), goal: sunGoal) { minutes in addSun(minutes) }
+                SunSheet(minutes: todaySunMinutes(), goal: sunGoal, lastAdded: lastManualSun()?.minutes,
+                         onAdd: { minutes in addSun(minutes) }, onRemoveLast: { removeLastSun() })
             }
         }
     }
@@ -576,6 +580,31 @@ struct ProfileView: View {
         let start = Self.lastSevenDays.first ?? .now
         let sessions = (try? modelContext.fetch(FetchDescriptor<SunSession>(predicate: #Predicate { $0.start >= start }))) ?? []
         return sessions.reduce(0) { $0 + $1.minutes }
+    }
+
+    private func removeWater(_ ml: Double) {
+        let hydration = todayHydration()
+        let ounces = min(ml / WaterSheet.mlPerOunce, hydration.waterOunces)
+        hydration.waterOunces -= ounces
+        try? modelContext.save()
+        HealthKitManager.shared.removeDietaryWater(ounces: ounces)
+        ToastCenter.shared.show("Removed \(Int(ml.rounded())) ml water")
+    }
+
+    /// The newest session added by hand today.
+    private func lastManualSun() -> SunSession? {
+        let start = Calendar.current.startOfDay(for: .now)
+        let found = try? modelContext.fetch(FetchDescriptor<SunSession>(
+            predicate: #Predicate { $0.start >= start && $0.source == "manual" }, sortBy: [SortDescriptor(\.start)]))
+        return found?.last
+    }
+
+    private func removeLastSun() {
+        guard let session = lastManualSun() else { return }
+        let minutes = Int(session.minutes)
+        modelContext.delete(session)
+        try? modelContext.save()
+        ToastCenter.shared.show("Removed \(minutes) min outside")
     }
 
     private func todayHydration() -> DailyHydration {
@@ -788,7 +817,7 @@ private struct GoalsMonthTile: View {
                     .contentTransition(.numericText())
                 Text(onTarget == 1 ? "day on target" : "days on target")
                     .font(.ui(size: 12)).foregroundColor(.white.opacity(0.7))
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .lineLimit(1).minimumScaleFactor(0.5)
             }
             Spacer(minLength: 8)
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(9), spacing: 6), count: 7), alignment: .leading, spacing: 6) {
@@ -1465,17 +1494,21 @@ private struct WeightTrendSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(current: Double, goal: Double, logs: [BiomarkerReading], onLog: @escaping (Double) -> Void) {
-        self.current = current
-        self.goal = goal
-        self.onLog = onLog
+        // Everything in this sheet is in the person's own unit (`kg` below holds pounds for someone using them);
+        // only what's logged goes back to kilos.
+        self.current = Units.weight(current)
+        self.goal = Units.weight(goal)
+        self.onLog = { onLog(Units.kg(fromShown: $0)) }
         // One point per day (the day's last reading), oldest first.
         var byDay: [Date: BiomarkerReading] = [:]
         for r in logs { byDay[Calendar.current.startOfDay(for: r.date)] = r }
-        allLogs = byDay.values.sorted { $0.date < $1.date }.map { Log(id: $0.id, date: $0.date, kg: $0.value) }
+        allLogs = byDay.values.sorted { $0.date < $1.date }.map { Log(id: $0.id, date: $0.date, kg: Units.weight($0.value)) }
         // Start the slider at the latest weigh-in, else the profile's weight.
-        let start = allLogs.last?.kg ?? current
-        _halves = State(initialValue: min(max((start * 2).rounded(), 60), 500))
+        let start = allLogs.last?.kg ?? Units.weight(current)
+        _halves = State(initialValue: min(max((start * 2).rounded(), Double(Self.halfRange.lowerBound)), Double(Self.halfRange.upperBound)))
     }
+
+    private static var halfRange: ClosedRange<Int> { Units.isImperial ? 132...1100 : 60...500 }
 
     private var logs: [Log] {
         guard let days = span.days, let start = Calendar.current.date(byAdding: .day, value: -days, to: .now) else { return allLogs }
@@ -1514,10 +1547,10 @@ private struct WeightTrendSheet: View {
         let pace = change.map { weeks > 0 ? $0 / weeks : 0 }
         let left = goal > 0 ? last - goal : nil
         return HStack(spacing: 10) {
-            stat("Now", String(format: "%.1f", last), "kg")
-            stat("Change", change.map { signed($0) } ?? "—", "kg", color: change.map(changeColor))
-            stat("Per week", pace.map { signed($0) } ?? "—", "kg")
-            stat("To goal", left.map { abs($0) < 0.1 ? "0" : String(format: "%.1f", abs($0)) } ?? "—", "kg")
+            stat("Now", String(format: "%.1f", last), Units.weightUnit)
+            stat("Change", change.map { signed($0) } ?? "—", Units.weightUnit, color: change.map(changeColor))
+            stat("Per week", pace.map { signed($0) } ?? "—", Units.weightUnit)
+            stat("To goal", left.map { abs($0) < 0.1 ? "0" : String(format: "%.1f", abs($0)) } ?? "—", Units.weightUnit)
         }
     }
 
@@ -1575,7 +1608,7 @@ private struct WeightTrendSheet: View {
                     Image(systemName: "chart.xyaxis.line").font(.ui(size: 22)).foregroundColor(.white.opacity(0.8))
                     Text(logs.isEmpty ? "No weights logged in this range yet." : "One weight logged in this range.")
                         .font(.ui(size: 15, weight: .semibold)).foregroundColor(.white)
-                    Text("Log your weight a few times and your trend appears here. Apple Health weights sync in from Biomarkers.")
+                    Text("Log your weight a few times and your trend appears here. Weights from Apple Health show here too.")
                         .font(.ui(size: 13)).foregroundColor(.white.opacity(0.72)).fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 220, alignment: .leading)
@@ -1607,7 +1640,7 @@ private struct WeightTrendSheet: View {
                     .symbolSize(selected == log ? 0 : 18)
                     .foregroundStyle(Color.white.opacity(0.8))
                     .accessibilityLabel(log.date.formatted(date: .abbreviated, time: .omitted))
-                    .accessibilityValue("\(String(format: "%.1f", log.kg)) kilograms")
+                    .accessibilityValue("\(String(format: "%.1f", log.kg)) \(Units.spokenWeight)")
             }
             if goal > 0, yDomain.contains(goal) {
                 RuleMark(y: .value("Goal", goal))
@@ -1678,8 +1711,8 @@ private struct WeightTrendSheet: View {
         return VStack(alignment: .leading, spacing: 2) {
             Text(log.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                 .font(.mono(11, .semibold)).textCase(.uppercase).foregroundColor(.white.opacity(0.75))
-            Text("\(String(format: "%.1f", log.kg)) kg").font(.display(17)).foregroundColor(.white)
-            Text("\(signed(delta)) kg since start").font(.ui(size: 11, weight: .semibold))
+            Text("\(String(format: "%.1f", log.kg)) \(Units.weightUnit)").font(.display(17)).foregroundColor(.white)
+            Text("\(signed(delta)) \(Units.weightUnit) since start").font(.ui(size: 11, weight: .semibold))
                 .foregroundColor(changeColor(delta))
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -1694,14 +1727,14 @@ private struct WeightTrendSheet: View {
             Text("Log today").font(.bentoLabel).foregroundColor(.white.opacity(0.72))
             HStack(alignment: .lastTextBaseline, spacing: 6) {
                 DotMatrixText(text: String(format: "%.1f", halves / 2), pitch: 5)
-                Text("kg").font(.mono(11, .semibold)).tracking(0.88).textCase(.uppercase).foregroundColor(.white.opacity(0.72))
+                Text(Units.weightUnit).font(.mono(11, .semibold)).tracking(0.88).textCase(.uppercase).foregroundColor(.white.opacity(0.72))
             }
             .frame(maxWidth: .infinity)
-            LineRuler(amount: $halves, range: 60...500, step: 1, major: 10, spokenUnit: "half kilograms") {
+            LineRuler(amount: $halves, range: Self.halfRange, step: 1, major: 10, spokenUnit: "half \(Units.spokenWeight)") {
                 "\($0 / 2)"
             }
             .padding(.horizontal, -16)
-            Button("Log \(String(format: "%.1f", halves / 2)) kg") { onLog(halves / 2); dismiss() }
+            Button("Log \(String(format: "%.1f", halves / 2)) \(Units.weightUnit)") { onLog(halves / 2); dismiss() }
                 .buttonStyle(.bentoPrimary)
         }
         .padding(16)
@@ -1776,13 +1809,13 @@ private struct PlanEditor: View {
 
 // MARK: - Day status
 
-/// How a day went against the calorie goal: on target is 85–110% of it (the same band as Home's date wheel).
+/// How a day went against the calorie goal: on target is 90–110% of it (the same band as Home's date wheel).
 enum DayGoal {
     case onTarget, offTarget, none
 
     init(kcal: Double, goal: Double) {
         guard kcal > 0, goal > 0 else { self = .none; return }
-        self = (0.85...1.1).contains(kcal / goal) ? .onTarget : .offTarget
+        self = CalorieTarget.onTarget.contains(kcal / goal) ? .onTarget : .offTarget
     }
 
     var dot: Color {
@@ -2009,6 +2042,17 @@ struct GoalsView: View {
 
     private var calorieGoal: Double { NutrientGoals.from(profile).calories }
 
+    /// The month, setting which way the calendar slides just before it changes (the outgoing month has to know too).
+    private var directed: Binding<Date> {
+        Binding { month } set: { new in
+            let ahead = new > month
+            guard ahead != forward else { withAnimation(Motion.page) { month = new }; return }
+            // One update for the direction, the next for the month.
+            forward = ahead
+            DispatchQueue.main.async { withAnimation(Motion.page) { month = new } }
+        }
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: Bento.gap) {
@@ -2017,11 +2061,11 @@ struct GoalsView: View {
                     .padding(.top, 4)
 
                 VStack(alignment: .leading, spacing: 12) {
-                    MonthSwitcher(month: $month, large: true)
+                    MonthSwitcher(month: directed, large: true)
                     MonthCalendar(month: month, goal: calorieGoal, large: true, goals: goals, selected: $selected)
                         .id(month)
                         .transition(.push(from: forward ? .trailing : .leading))
-                        .monthSwipe($month)
+                        .monthSwipe(directed)
                     HStack(spacing: 14) {
                         legend(Circle().fill(Color.ncMoss), "Calories hit")
                         legend(Circle().fill(Color.vitalisLime), "Goal done")
@@ -2039,7 +2083,6 @@ struct GoalsView: View {
         }
         .glassLightFollowsScroll()
         .background { AppBackdrop().ignoresSafeArea() }
-        .onChange(of: month) { old, new in forward = new > old }
         .sheet(isPresented: $adding) {
             GoalEditor(day: selected) { goal, toCalendar in
                 context.insert(goal)

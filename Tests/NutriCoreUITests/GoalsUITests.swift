@@ -13,7 +13,7 @@ final class GoalsUITests: XCTestCase {
         app.launchArguments = ["-uiTestTabs", "-uiTestTab", "profile"]
         app.launch()
 
-        let tile = app.buttons["Goals this month"].firstMatch
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Goals this month'")).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
         tile.tap()
         XCTAssertTrue(app.staticTexts["Goals"].waitForExistence(timeout: 5))

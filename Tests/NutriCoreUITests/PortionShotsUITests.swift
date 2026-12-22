@@ -26,7 +26,7 @@ final class PortionShotsUITests: XCTestCase {
             let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
             if allow.waitForExistence(timeout: 5) { allow.tap() }
         }
-        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km'")).firstMatch
+        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km' OR label CONTAINS ' mi'")).firstMatch
         if !pin.waitForExistence(timeout: 40) { shot(app, "debug-map"); XCTFail("no pins") }
         sleep(2)
         shot(app, "p1-map-farms")

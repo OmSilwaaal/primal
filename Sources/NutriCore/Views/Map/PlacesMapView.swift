@@ -226,7 +226,7 @@ struct PlacesMapView: View {
         }
         if isSearching { return "SEARCHING \(selectedKind.noun.many.uppercased())…" }
         let n = searchResults.count
-        return "\(n) \((n == 1 ? selectedKind.noun.one : selectedKind.noun.many).uppercased()) WITHIN \(Int(selectedKind.radiusMeters / 1000)) KM"
+        return "\(n) \((n == 1 ? selectedKind.noun.one : selectedKind.noun.many).uppercased()) WITHIN \(Units.distance(metres: selectedKind.radiusMeters).uppercased())"
     }
 
     private var header: some View {
@@ -265,11 +265,10 @@ struct PlacesMapView: View {
         .padding(.bottom, 100) // clears the floating tab bar
     }
 
-    /// "0.8 km" under 10 km, whole kilometres beyond.
+    /// "0.8 km" (or miles) away.
     private func distance(to item: MKMapItem) -> String? {
         guard let here = locationManager.location, let there = item.placemark.location else { return nil }
-        let km = here.distance(from: there) / 1000
-        return km < 10 ? String(format: "%.1f km", km) : "\(Int(km.rounded())) km"
+        return Units.distance(metres: here.distance(from: there))
     }
 
     private func searchPlaces() {

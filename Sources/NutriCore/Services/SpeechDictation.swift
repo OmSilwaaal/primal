@@ -30,6 +30,7 @@ final class SpeechDictation: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: Self.onDeviceOffKey) }
     }
     private var silenceTask: Task<Void, Never>?
+    private var limitTask: Task<Void, Never>?
 
     func toggle() {
         if isListening { stop() } else { Task { await start() } }
@@ -118,6 +119,8 @@ final class SpeechDictation: ObservableObject {
     func stop() {
         silenceTask?.cancel()
         silenceTask = nil
+        limitTask?.cancel()
+        limitTask = nil
         if engine.isRunning {
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)
@@ -146,8 +149,10 @@ final class SpeechDictation: ObservableObject {
             self.stop()
         }
         if first {
-            Task { [weak self] in
+            limitTask?.cancel()
+            limitTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled else { return }
                 if self?.isListening == true { self?.stop() }
             }
         }

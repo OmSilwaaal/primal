@@ -248,8 +248,8 @@ struct SafetyView: View {
                         HStack { if recalls.isChecking { ProgressView().tint(.ncPrimary) }; Text(recalls.isChecking ? "Checking…" : "Check my lots") }
                     }
                     .buttonStyle(.vitalisSecondary)
-                    if !recalls.fsisAvailable && recalls.lastChecked != nil {
-                        Text("USDA FSIS feed unreachable right now; only openFDA was checked.").font(.ui(size: 12)).foregroundColor(.ncOrange)
+                    if recalls.lastCheckFailed {
+                        Text("Some recall data couldn't be reached, so this check is incomplete. Earlier matches are kept. Try again later.").font(.ui(size: 12)).foregroundColor(.ncOrange)
                     }
                 }
             }

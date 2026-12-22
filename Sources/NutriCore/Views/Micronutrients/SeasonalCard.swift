@@ -76,7 +76,15 @@ struct SeasonClock {
 
     /// What to eat now, in a couple of sentences.
     var advice: String {
-        switch season.kind {
+        if FoodSafety.isCareful {
+            return switch season.kind {
+            case .winter: "Warming, filling food: slow-cooked beef, bone broth and well-cooked fish, with cooked eggs for vitamin D."
+            case .spring: "Lighter food as the days lengthen: cooked eggs, spring lamb and salmon, with pasteurised milk and cheese."
+            case .summer: "Eat with the heat: grilled fish and beef, cooked through, with butter. Drink more."
+            case .autumn: "Harvest food: slow-cooked venison, duck and pork, with hard aged cheese as it turns cold."
+            }
+        }
+        return switch season.kind {
         case .winter:
             "Warming, filling food: slow-cooked beef, bone broth and shellfish, with oily fish and egg yolks for vitamin D."
         case .spring:

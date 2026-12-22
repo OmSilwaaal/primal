@@ -75,9 +75,7 @@ struct DashboardView: View {
     private var isToday: Bool { Calendar.current.isDateInToday(selectedDay) }
     /// Active energy from Apple Health is only fetched for today, so past days use the base target.
     private var goals: NutrientGoals {
-        var g = baseGoals
-        if isToday, profiles.first != nil, healthManager.todayActiveEnergy > 0 { g.calories += healthManager.todayActiveEnergy }
-        return g
+        isToday ? .today(for: profiles.first, activeEnergy: healthManager.todayActiveEnergy) : baseGoals
     }
     private var dayMeals: [MealEntry] { memo.meals(on: selectedDay, from: meals) }
     /// A day as a range of times: comparing dates is much cheaper than asking the calendar about each one.
@@ -94,6 +92,9 @@ struct DashboardView: View {
     }
     private var dayHydration: DailyHydration? {
         hydrations.first(where: { Calendar.current.isDate($0.date, inSameDayAs: selectedDay) })
+    }
+    private var lastManualSun: SunSession? {
+        sunSessions.last { $0.source == "manual" && Calendar.current.isDateInToday($0.start) }
     }
     private var todaysMeals: [MealEntry] {
         let range = Self.dayRange(.now)
@@ -190,7 +191,7 @@ struct DashboardView: View {
             #endif
             .sheet(isPresented: $showAsk) { AskChatView(meals: meals) }
             .sheet(isPresented: $showWater) {
-                WaterSheet(drinksMl: drinksMl, foodMl: foodWaterMl) { ml in
+                WaterSheet(drinksMl: drinksMl, foodMl: foodWaterMl, onAdd: { ml in
                     guard let hydration = todaysHydration else { return }
                     let ounces = ml / WaterSheet.mlPerOunce
                     withAnimation(Motion.page) { hydration.waterOunces += ounces }
@@ -199,10 +200,17 @@ struct DashboardView: View {
                     waterRipple += 1
                     Haptics.success()
                     ToastCenter.shared.show("Added \(Int(ml)) ml water", branded: true)
-                }
+                }, onRemove: { ml in
+                    guard let hydration = todaysHydration else { return }
+                    let ounces = min(ml / WaterSheet.mlPerOunce, hydration.waterOunces)
+                    withAnimation(Motion.page) { hydration.waterOunces -= ounces }
+                    try? modelContext.save()
+                    healthManager.removeDietaryWater(ounces: ounces)
+                    ToastCenter.shared.show("Removed \(Int(ml.rounded())) ml water")
+                })
             }
             .sheet(isPresented: $showSun) {
-                SunSheet(minutes: daySunMinutes, goal: sunGoal) { minutes in
+                SunSheet(minutes: daySunMinutes, goal: sunGoal, lastAdded: lastManualSun?.minutes, onAdd: { minutes in
                     let session = SunSession()
                     session.start = .now
                     session.minutes = minutes
@@ -212,7 +220,13 @@ struct DashboardView: View {
                     sunSpin += 1
                     Haptics.success()
                     ToastCenter.shared.show("Added \(Int(minutes)) min outside", branded: true)
-                }
+                }, onRemoveLast: {
+                    guard let session = lastManualSun else { return }
+                    let minutes = Int(session.minutes)
+                    withAnimation(Motion.page) { modelContext.delete(session) }
+                    try? modelContext.save()
+                    ToastCenter.shared.show("Removed \(minutes) min outside")
+                })
             }
             .bottomPanel(isPresented: $showWeather, fraction: 0.46) {
                 WeatherSheet(status: weatherLocation.authorizationStatus, location: weatherLocation.location) {
@@ -224,6 +238,7 @@ struct DashboardView: View {
                     weatherLocation.requestOnce()
                 }
             }
+            .onChange(of: profiles.first?.needsCarefulFoodTips) { _, _ in FoodSafety.update(from: profiles.first) }
             .onChange(of: weatherLocation.location) { _, location in
                 if let location { Task { await weather.refresh(location: location) } }
             }
@@ -236,6 +251,7 @@ struct DashboardView: View {
             .task {
                 ensureRecords()
                 logRecurringMeals()
+                FoodSafety.update(from: profiles.first)
                 await healthManager.fetchTodayData()
                 daylight = await healthManager.dailyDaylightMinutes(days: EatingCycle.historyDays)
                 publishSnapshot()
@@ -252,7 +268,7 @@ struct DashboardView: View {
                     followNewDay()
                     ensureRecords()
                     logRecurringMeals()
-                    Task { await healthManager.fetchTodayData() }
+                    refreshOutside()
                 }
             }
         }
@@ -548,8 +564,7 @@ struct DashboardView: View {
     /// Today's numbers for the widgets, whatever day Home is showing.
     private var todaySnapshot: WidgetSnapshot {
         let cal = Calendar.current
-        var calorieGoal = baseGoals.calories
-        if profiles.first != nil, healthManager.todayActiveEnergy > 0 { calorieGoal += healthManager.todayActiveEnergy }
+        let calorieGoal = NutrientGoals.today(for: profiles.first, activeEnergy: healthManager.todayActiveEnergy).calories
         let drinksMl = (todaysHydration?.waterOunces ?? 0) * WaterSheet.mlPerOunce
         let manualSun = sunSessions.filter { cal.isDateInToday($0.start) }.reduce(0) { $0 + $1.minutes }
         return WidgetSnapshot(day: cal.startOfDay(for: .now), calories: todaysMeals.totalCalories, calorieGoal: calorieGoal,
@@ -571,6 +586,17 @@ struct DashboardView: View {
         showWeather = true
     }
 
+    /// Steps, activity, daylight and the weather, up to date again after time away.
+    private func refreshOutside() {
+        if [.authorizedWhenInUse, .authorizedAlways].contains(weatherLocation.authorizationStatus) {
+            weatherLocation.requestOnce()
+        }
+        Task {
+            await healthManager.fetchTodayData()
+            daylight = await healthManager.dailyDaylightMinutes(days: EatingCycle.historyDays)
+        }
+    }
+
     /// Midnight has passed (while open, or while away): if Home was on today it moves on to the new today, and
     /// today's records (water) are made. Left on a past day on purpose, it stays there.
     private func followNewDay() {
@@ -579,6 +605,7 @@ struct DashboardView: View {
         let wasOnToday = selectedDay == lastToday
         lastToday = today
         ensureRecords()
+        refreshOutside()
         if wasOnToday { select(today) }
     }
 
@@ -592,7 +619,7 @@ struct DashboardView: View {
 
 // MARK: - Eating cycle
 /// The cycle is the calendar month: one tick per day, past days marked by whether intake landed within
-/// 85–110% of the calorie goal. Days with nothing logged stay neutral.
+/// 90–110% of the calorie goal. Days with nothing logged stay neutral.
 struct EatingCycle {
     enum Mark { case onTarget, offTarget, today, upcoming, empty }
     struct Day: Identifiable, Equatable { let id: Date; let mark: Mark; let weekday: String; let number: Int }
@@ -618,7 +645,7 @@ struct EatingCycle {
             if date > today { return .upcoming }
             guard let kcal = kcalByDay[date], calorieGoal > 0 else { return .empty }
             let p = kcal / calorieGoal
-            return (0.85...1.1).contains(p) ? .onTarget : .offTarget
+            return CalorieTarget.onTarget.contains(p) ? .onTarget : .offTarget
         }
 
         let month = cal.dateInterval(of: .month, for: today)!
@@ -988,7 +1015,7 @@ private struct CalorieTile: View {
                             .contentTransition(.numericText())
                         Text("\(remaining.word) of \(Int(goal).formatted())").font(.ui(size: 13)).foregroundColor(Mono.label)
                     }
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .lineLimit(1).minimumScaleFactor(0.5)
                     .padding(.top, 8)
                 }
                 .padding(.horizontal, ringWidth + 18)
@@ -1019,7 +1046,7 @@ private struct CalorieTile: View {
         .onChange(of: reached) { was, now in
             // Celebrate crossing the line today, once per day; not on opening the app already past it.
             guard isToday, !was, now else { return }
-            let key = "targetHitDay", day = Date.now.formatted(.iso8601.year().month().day())
+            let key = "targetHitDay", day = DayKey.string()
             guard UserDefaults.standard.string(forKey: key) != day else { return }
             UserDefaults.standard.set(day, forKey: key)
             Haptics.success()
@@ -1030,7 +1057,7 @@ private struct CalorieTile: View {
 
 // MARK: - Water
 
-/// Adding water, from the Water tile: pick an amount on the wheel and add it. Water only goes up; food water counts
+/// Adding water, from the Water tile: pick an amount on the wheel and add it, or take it off again. Food water counts
 /// toward the total automatically.
 struct WaterSheet: View {
     static let mlPerOunce = 29.5735
@@ -1039,21 +1066,23 @@ struct WaterSheet: View {
     let drinksMl: Double
     let foodMl: Double
     let onAdd: (Double) -> Void
+    let onRemove: (Double) -> Void
     @State private var amount = 250.0
     @Environment(\.dismiss) private var dismiss
 
     private func litres(_ ml: Double) -> String { String(format: "%.1f", ml / 1000) }
     private func label(_ ml: Double) -> String {
-        ml >= 1000 ? "\(String(format: ml.truncatingRemainder(dividingBy: 1000) == 0 ? "%.0f" : "%.2g", ml / 1000)) L"
-                   : "\(Int(ml)) ml"
+        ml >= 1000 ? "\(Self.exactLitres(ml)) L" : "\(Int(ml)) ml"
     }
+    /// 1000 → "1", 1250 → "1.25", 1500 → "1.5".
+    static func exactLitres(_ ml: Double) -> String { (ml / 1000).formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US"))) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Add water").font(.ui(size: 22, weight: .bold)).foregroundColor(Mono.text)
                 Text("\(litres(drinksMl + foodMl)) of \(litres(Self.goalMl)) L today · \(litres(foodMl)) L from food")
-                    .font(.bentoBody).foregroundColor(Mono.label)
+                    .font(.bentoBody).foregroundColor(Mono.label).lineLimit(1).minimumScaleFactor(0.6)
             }
 
             Spacer(minLength: 8)
@@ -1061,7 +1090,7 @@ struct WaterSheet: View {
             // The amount, large, over the ruler that sets it.
             // In the Data cards' dot numbers.
             // The number centred on the sheet, its unit just beside it; it gathers from points as the sheet comes up.
-            GatheringDots(text: amount >= 1000 ? String(format: "%.2g", amount / 1000) : "\(Int(amount))", pitch: 6)
+            GatheringDots(text: amount >= 1000 ? Self.exactLitres(amount) : "\(Int(amount))", pitch: 6)
                 .overlay(alignment: .bottomTrailing) {
                     Text(amount >= 1000 ? "L" : "ml").font(.ui(size: 15, weight: .medium)).foregroundColor(Mono.label)
                         .fixedSize()
@@ -1073,17 +1102,23 @@ struct WaterSheet: View {
             .accessibilityHidden(true)
 
             LineRuler(amount: $amount, range: 50...1500, step: 50, major: 250, spokenUnit: "millilitres") { ml in
-                ml >= 1000 ? String(format: "%.2g L", Double(ml) / 1000) : "\(ml)"
+                ml >= 1000 ? "\(Self.exactLitres(Double(ml))) L" : "\(ml)"
             }
             .padding(.horizontal, -20)
 
             // The title at the top of the sheet and Add at the bottom, the amount and ruler between.
             Spacer(minLength: 8)
             SheetAddButton(title: "Add \(label(amount))", action: add)
+            if drinksMl >= 1 {
+                SheetRemoveButton(title: "Remove \(label(min(amount, drinksMl.rounded())))") {
+                    onRemove(min(amount, drinksMl))
+                    dismiss()
+                }
+            }
         }
         .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 6)
         .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(380)])
+        .presentationDetents([.height(drinksMl >= 1 ? 420 : 380)])
         .liquidGlassSheetBackground()
         .presentationCornerRadius(Bento.radius)
     }
@@ -1130,6 +1165,25 @@ struct SheetAddButton: View {
     }
 }
 
+/// Takes back what was added by mistake: a quiet text button under Add.
+struct SheetRemoveButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            Text(title).font(.ui(size: 14, weight: .semibold)).foregroundColor(Mono.label)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, -10)
+    }
+}
+
 // MARK: - Sun
 
 /// Adding time outside, from the Sun tile — the same sheet as water, in minutes: drag the line slider (5 to 120
@@ -1138,7 +1192,10 @@ struct SunSheet: View {
     /// Today's minutes so far (manual sessions or Apple Watch daylight, whichever is larger) and the goal.
     let minutes: Double
     let goal: Int
+    /// The last session added by hand today, if any: it can be taken off again.
+    let lastAdded: Double?
     let onAdd: (Double) -> Void
+    let onRemoveLast: () -> Void
     @State private var amount = 15.0
     @Environment(\.dismiss) private var dismiss
 
@@ -1170,10 +1227,16 @@ struct SunSheet: View {
             // The title at the top of the sheet and Add at the bottom, the amount and ruler between.
             Spacer(minLength: 8)
             SheetAddButton(title: "Add \(Int(amount)) min", action: add)
+            if let last = lastAdded {
+                SheetRemoveButton(title: "Remove the last \(Int(last)) min") {
+                    onRemoveLast()
+                    dismiss()
+                }
+            }
         }
         .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 6)
         .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(380)])
+        .presentationDetents([.height(lastAdded == nil ? 380 : 420)])
         .liquidGlassSheetBackground()
         .presentationCornerRadius(Bento.radius)
     }

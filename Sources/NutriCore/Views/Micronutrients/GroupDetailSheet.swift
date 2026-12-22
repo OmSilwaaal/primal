@@ -385,7 +385,7 @@ struct GroupDetailSheet: View {
                 }
             }
             foodIdeas(n)
-            if let tip = NutrientExtras.tips[n.id] {
+            if let tip = NutrientExtras.tip(n.id) {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Tip", systemImage: "lightbulb").font(.ui(size: 14, weight: .semibold))
                         .foregroundColor(.white.opacity(0.75))
@@ -441,7 +441,7 @@ struct GroupDetailSheet: View {
                 Text(fixes.isEmpty ? "Good sources" : "Foods you already eat with it")
                     .font(.ui(size: 14, weight: .semibold)).foregroundColor(.white.opacity(0.75))
                 if fixes.isEmpty {
-                    if let quick = NutrientExtras.quickSources[n.id] {
+                    if let quick = NutrientExtras.quick(n.id) {
                         Text(quick.prefix(1).uppercased() + quick.dropFirst() + ".")
                             .font(.ui(size: 15)).foregroundColor(.white.opacity(0.9))
                     }

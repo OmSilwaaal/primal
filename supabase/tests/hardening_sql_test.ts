@@ -36,7 +36,7 @@ async function db() {
     alter default privileges in schema public grant execute on functions to anon, authenticated;
   `);
   for (const name of ["20261016000000_social.sql", "20261106000000_ai_limits.sql", "20261207000000_hardening.sql",
-                      "20261216000000_trophies.sql"]) {
+                      "20261216000000_trophies.sql", "20261222000000_audit_fixes.sql"]) {
     await pg.exec(await Deno.readTextFile(new URL(`../migrations/${name}`, import.meta.url)));
   }
   // Profiles for the three real accounts, written as the service role would.
@@ -331,3 +331,26 @@ Deno.test("trophies: a pending request isn't enough", async () => {
   assertEquals((await as(pg, B, `select * from weekly_trophies where user_id = $1`, [C])).length, 0);
 });
 
+
+Deno.test("Pro moves to the buyer's new account, but can't be passed around", async () => {
+  const pg = await db();
+  await pg.exec(`alter table auth.users add column is_anonymous boolean not null default false;
+                 update auth.users set is_anonymous = true where id = '${G}'`);
+  const claim = async (user: string) => (await pg.query<{ ok: boolean }>(
+    `select ai_claim_entitlement($1::uuid, 'otid-m', 'p', now() + interval '1 year', 'Production') as ok`, [user])).rows[0].ok;
+  assertEquals(await claim(G), true, "bought as a guest");
+  assertEquals(await claim(A), true, "signed up: Pro follows");
+  assertEquals(await claim(B), false, "handing it on straight away is refused");
+  assertEquals(await claim(G), false, "nor back to a guest");
+  assertEquals(await claim(A), true, "the owner is unaffected");
+  await pg.exec(`update ai_entitlements set moved_at = now() - interval '8 days'`);
+  assertEquals(await claim(B), true, "a later account change works");
+});
+
+Deno.test("the word filter lets foods and animals through, not slurs; avalon is reserved", async () => {
+  const pg = await db();
+  const clean = async (t: string) => (await pg.query<{ ok: boolean }>(`select is_clean($1) as ok`, [t])).rows[0].ok;
+  for (const ok of ["Beef aspic", "Raccoon", "Tycoon", "Rapeseed oil", "Grapes", "Shiitake", "Cockles"]) assertEquals(await clean(ok), true, ok);
+  for (const bad of ["spic", "a coon", "raped", "sh1t"]) assertEquals(await clean(bad), false, bad);
+  await assertRejects(() => pg.exec(`update public_profiles set username = 'avalon_help' where user_id = '${A}'`));
+});

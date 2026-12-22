@@ -23,15 +23,39 @@ final class AIService: ObservableObject {
     /// Set when the refusal is a limit Pro would lift, so the scan screen can offer Vitalis Pro.
     @Published private(set) var limitReached = false
 
+    private var task: Task<Void, Never>?
+    /// The scan in progress. A reply for any other scan (one since cancelled) is ignored.
+    private var run: UUID?
+
+    /// Starts reading a photo, replacing any scan still going.
+    func scan(_ imageData: Data, depth: DepthMeasure.Info? = nil) {
+        cancel()
+        task = Task { await analyzeImage(imageData, depth: depth) }
+    }
+
+    /// Stops the scan in progress (leaving Scan, switching to Barcode), so its foods can't turn up later.
+    func cancel() {
+        run = nil
+        task?.cancel()
+        task = nil
+        isAnalyzing = false
+        clearResult()
+    }
+
+    /// Photo scans a day without Pro, as the server allows them: guests get fewer.
+    static var freeScansPerDay: Int { AuthManager.shared.isGuest ? 2 : 4 }
+
     /// `depth`: what the depth camera measured with the photo, when the phone has one (see `DepthMeasure`).
     func analyzeImage(_ imageData: Data, depth: DepthMeasure.Info? = nil) async {
+        let id = UUID()
+        run = id
         isAnalyzing = true
         errorMessage = nil
         limitReached = false
         result = nil
         streamedMealName = ""
         streamedItems = []
-        defer { isAnalyzing = false }
+        defer { if run == id { isAnalyzing = false; run = nil } }
 
         do {
             // Shrink the photo while the subscription proof and the sign-in are fetched: neither waits for the other.
@@ -44,21 +68,25 @@ final class AIService: ObservableObject {
             let factor = PortionLearning.factor()
             let reply = try await VitalisAI.scanStreamed(
                 jpeg: jpeg, depth: sized, entitlement: await entitlement,
-                onMeal: { [weak self] name in self?.streamedMealName = name },
-                onItem: { [weak self] item in self?.streamedItems += PortionLearning.adjust([item], by: factor) })
+                onMeal: { [weak self] name in if self?.run == id { self?.streamedMealName = name } },
+                onItem: { [weak self] item in if self?.run == id { self?.streamedItems += PortionLearning.adjust([item], by: factor) } })
             scansLeftToday = reply.remaining
+            guard run == id else { return }
             // Then, for a meal they've logged before, their own portions of it (more specific than the factor).
             let remembered = MealMemory.apply(PortionLearning.adjust(reply.items, by: factor), mealName: reply.mealName ?? "")
             var meal = await PhotoMeal.resolve(remembered.items, mealName: reply.mealName ?? "", photoKind: reply.photoKind ?? "meal")
+            guard run == id else { return }
             meal.portionFactor = factor
             meal.rememberedMeal = remembered.remembered
             if meal.parts.isEmpty { errorMessage = "No food recognised. Try again with the plate centred." }
             else { result = meal }
         } catch let failure as VitalisAI.Failure {
+            guard run == id else { return }
             errorMessage = failure.message
             if failure.code == "quota" { scansLeftToday = 0; limitReached = !SubscriptionManager.shared.isSubscribed }
         } catch {
-            errorMessage = error.localizedDescription
+            guard run == id else { return }
+            errorMessage = error is PrepareError ? error.localizedDescription : "That didn't work. Try again."
         }
     }
 

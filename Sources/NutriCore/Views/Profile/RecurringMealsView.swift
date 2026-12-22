@@ -64,6 +64,7 @@ struct RecurringMealsView: View {
             .glassLightFollowsScroll()
         }
         .navigationBarHidden(true)
+        .onAppear { meals = RecurringMeals.load() }
         .sheet(isPresented: $choosing) {
             RecurringFoodPicker { food in
                 choosing = false
@@ -73,14 +74,12 @@ struct RecurringMealsView: View {
         }
         .sheet(item: $editing) { meal in
             RecurringMealEditor(meal: meal, isNew: !meals.contains { $0.id == meal.id }) { saved in
-                withAnimation(Motion.page) {
-                    if let i = meals.firstIndex(where: { $0.id == saved.id }) { meals[i] = saved } else { meals.append(saved) }
-                }
-                RecurringMeals.save(meals)
+                RecurringMeals.upsert(saved)
+                withAnimation(Motion.page) { meals = RecurringMeals.load() }
                 ToastCenter.shared.show(String(localized: "Saved — \(saved.shortName)"), branded: true)
             } onDelete: { id in
-                withAnimation(Motion.page) { meals.removeAll { $0.id == id } }
-                RecurringMeals.save(meals)
+                RecurringMeals.remove(id)
+                withAnimation(Motion.page) { meals = RecurringMeals.load() }
             }
         }
     }
@@ -100,10 +99,11 @@ struct RecurringMealsView: View {
             .accessibilityHint("Edits the portion, days and time")
 
             Toggle("", isOn: Binding(get: { meal.isOn }, set: { on in
-                guard let i = meals.firstIndex(where: { $0.id == meal.id }) else { return }
                 Haptics.selection()
-                withAnimation(Motion.small) { meals[i].isOn = on }
-                RecurringMeals.save(meals)
+                var changed = meal
+                changed.isOn = on
+                RecurringMeals.upsert(changed)
+                withAnimation(Motion.small) { meals = RecurringMeals.load() }
             }))
             .labelsHidden()
             .tint(.ncMoss)

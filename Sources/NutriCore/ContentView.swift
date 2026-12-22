@@ -240,6 +240,8 @@ struct VitalisTabBar: View {
     @Namespace private var indicator
     /// The finger's x along the bar while pressing or scrubbing; nil when not touching.
     @State private var touchX: CGFloat?
+    /// True while a finger is down; it also falls back to false when the system takes the touch away.
+    @GestureState private var scrubbing = false
     @State private var hovered: AppTab?
     @State private var barWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -299,6 +301,7 @@ struct VitalisTabBar: View {
         .scaleEffect(touchX != nil && !reduceMotion ? 1.025 : 1)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .highPriorityGesture(scrub)
+        .onChange(of: scrubbing) { _, on in if !on { DispatchQueue.main.async { if touchX != nil { withAnimation(Motion.small) { touchX = nil; hovered = nil } } } } }
         .padding(.horizontal, 14)
         .padding(.bottom, 8)
     }
@@ -332,6 +335,7 @@ struct VitalisTabBar: View {
 
     private var scrub: some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($scrubbing) { _, active, _ in active = true }
             .onChanged { value in
                 let x = value.location.x
                 if touchX == nil { Haptics.tap() }

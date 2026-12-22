@@ -1,8 +1,8 @@
 # Privacy Policy
 
-Effective date: November 6, 2026
+Effective date: December 22, 2026
 
-This policy explains what information Vitalis (the "App") collects, how it is used, who it is shared with, and the choices you have. The App is operated by Vitalis LLC, a [STATE] limited liability company ("we", "us"). Contact us at [CONTACT EMAIL].
+This policy explains what information Avalon (the "App") collects, how it is used, who it is shared with, and the choices you have. The App is operated by Vitalis LLC, a [STATE] limited liability company ("we", "us"). Contact us at [CONTACT EMAIL].
 
 ## Summary
 
@@ -17,8 +17,8 @@ This policy explains what information Vitalis (the "App") collects, how it is us
 ### Information you give us
 
 - **Account:** your email address and password (passwords are stored hashed by our authentication provider), or the identifier and name provided by Sign in with Apple or Google.
-- **Profile:** age group, sex, pregnancy or breastfeeding status, weight, height, activity level, the location you type in (such as a city), and diet type. We use this to calculate your calorie and nutrient targets.
-- **Social features:** username, display name, bio, profile photo, friend requests and friendships, and the meals you choose to share.
+- **Profile:** age, sex, pregnancy or postpartum status, weight, height, activity level, the location you type in (such as a city), and diet type. We use this to calculate your calorie and nutrient targets. It stays on your device.
+- **Social features:** username, display name, bio, profile photo, friend requests and friendships, people you block, reports you send, the meals you share, and your weekly trophies (each week's score, tier and number of days logged).
 - **Support messages:** anything you send us by email.
 
 ### Information stored only on your device
@@ -28,8 +28,9 @@ Meal logs, water and salt intake, raw-food batches and suppliers, biomarker read
 ### Information from your device
 
 - **Camera and photos:** when you scan a meal, the photo is sent through our server to Anthropic's Claude service to identify the foods and estimate their portions; nutrient values then come from USDA FoodData Central. We do not store the photo, and neither our server nor Anthropic keeps it to train models. Barcodes are looked up with USDA FoodData Central and Open Food Facts.
-- **Calendar:** if you add goals to Apple Calendar, Vitalis creates a "Vitalis" calendar and writes your goals to it as events, and removes them when you delete a goal. It does not read or change your other events, and nothing from your calendar leaves your device.
-- **Ask:** when you ask Vitalis a question (Vitalis Pro), your question and a summary of the foods you logged in the last 30 days (names, amounts and nutrients, without dates or anything else about you) are sent through our server to Anthropic's Claude service to write the answer. We do not store questions or answers.
+- **Microphone and speech:** if you search or ask by voice, the App listens only while the voice button is on and turns your speech into text with Apple's speech recognition, which may send the audio to Apple. We do not receive or store the audio.
+- **Calendar:** if you add goals to Apple Calendar, Avalon creates a "Avalon" calendar and writes your goals to it as events, and removes them when you delete a goal. It does not read or change your other events, and nothing from your calendar leaves your device.
+- **Ask:** when you ask Avalon a question (Avalon Pro), your question and a summary of the foods you logged in the last 30 days (names, amounts, nutrients and how many days ago you ate them), with the earlier questions and answers in that chat, are sent through our server to Anthropic's Claude service to write the answer. We do not store questions or answers.
 - **Usage limits:** to keep the AI features fair and prevent abuse, our server counts how many AI requests each account and network address makes each day, and records each request's size and outcome. These counts contain no photos, questions or answers, are kept for no more than 90 days, and are deleted with your account.
 - **Location:** with your permission, your precise location is used on your device to show nearby butchers and farms (map searches are handled by Apple Maps) and to show local weather and calculate sun position (your coordinates are sent to Open-Meteo). We do not store your precise location on our servers.
 - **Apple Health:** with your permission, the App reads steps, active energy, time in daylight, body mass, body fat, waist circumference, blood pressure, resting heart rate, heart rate variability and blood glucose, and writes dietary energy, protein and water. Health data is used only to provide features in the App. It is not uploaded to our servers, not used for advertising or marketing, not sold, and not shared with third parties.
@@ -38,9 +39,9 @@ Meal logs, water and salt intake, raw-food batches and suppliers, biomarker read
 
 Subscriptions are sold and billed by Apple through the App Store. Apple handles your payment details; we never receive your card number or billing address. The App receives the subscription's product, purchase and expiry dates, and a transaction identifier from Apple to check that your subscription is active. If you are signed in when you subscribe, your account's user ID is attached to the purchase so the subscription can be linked to your account.
 
-## Meal sharing
+## Sharing with friends
 
-When you set up your social profile, your meals are visible to your friends by default. You can change this to "Nobody" or "Everyone" in Settings at any time. Shared meals include the food name, calories, macronutrients, serving size and time eaten. Turning sharing off stops future meals from being shared.
+Creating an account makes a social profile. It is private by default: other people can find your username, name and photo, and only friends you accept can see more. Your meals and your weekly trophies are visible to your friends by default. You can change who sees your meals to "Nobody" or "Everyone" in Settings at any time; friends still see your trophies. Shared meals include the food name, calories, macronutrients, serving size and time eaten. Turning meal sharing off removes the meals already shared and stops future ones from being shared.
 
 ## How we use information
 

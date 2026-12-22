@@ -27,7 +27,7 @@ struct TrophyView: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isOpaque = false
         view.antialiasingMode = .multisampling4X
-        view.preferredFramesPerSecond = 120
+        view.preferredFramesPerSecond = 60
         view.isUserInteractionEnabled = false
         view.delegate = scene
         view.isPlaying = false
@@ -83,6 +83,7 @@ final class TrophyScene: NSObject, SCNSceneRendererDelegate, @unchecked Sendable
 
     private var tier: AwardTier?
     private var active = false
+    private var still = false
     private var entered = false
 
     private let motion = CMMotionManager()
@@ -282,6 +283,7 @@ final class TrophyScene: NSObject, SCNSceneRendererDelegate, @unchecked Sendable
     func setActive(_ on: Bool, in view: SCNView) {
         guard on != active else { return }
         active = on
+        still = UIAccessibility.isReduceMotionEnabled
         view.isPlaying = on
         view.rendersContinuously = on
         if on {
@@ -313,7 +315,9 @@ final class TrophyScene: NSObject, SCNSceneRendererDelegate, @unchecked Sendable
         if let g = motion.deviceMotion?.gravity {
             target = (max(-1, min(1, g.x * 1.6)), max(-1, min(1, (g.y + 0.72) * 1.8)))
         }
-        let swayRoll = 0.16 * sin(time * 2 * .pi / 7), swayPitch = 0.08 * sin(time * 2 * .pi / 9 + 1.3)
+        // Reduce Motion: it stands still.
+        let sway = still ? 0.0 : 1.0
+        let swayRoll = sway * 0.16 * sin(time * 2 * .pi / 7), swayPitch = sway * 0.08 * sin(time * 2 * .pi / 9 + 1.3)
         // Critically damped easing that's the same at any frame rate.
         let k = 1 - exp(-dt * 7)
         roll += (target.roll + swayRoll - roll) * k

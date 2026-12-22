@@ -26,7 +26,7 @@ enum ExportService {
             let name = m.foodName.replacingOccurrences(of: ",", with: " ")
             lines.append("\(df.string(from: m.date)),\(name),\(m.species),\(m.cutCategory),\(m.prep),\(Int(m.servingSize)),\(Int(m.calories)),\(Int(m.protein)),\(Int(m.totalFat)),\(Int(m.carbohydrates)),\(Int(m.vitaminA)),\(String(format: "%.1f", m.copper)),\(Int(m.riskScore))")
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("vitalis-export.csv")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("avalon-export.csv")
         do { try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8); return url } catch { return nil }
     }
 
@@ -67,7 +67,7 @@ enum ExportService {
         let data = renderer.pdfData { ctx in
             var pageNumber = 0
             var y: CGFloat = 40
-            // Every page: a very faint rune watermark and the Vitalis footer.
+            // Every page: a very faint rune watermark and the Avalon footer.
             func startPage() {
                 ctx.beginPage()
                 pageNumber += 1
@@ -76,7 +76,7 @@ enum ExportService {
                 ctx.cgContext.setFillColor(ink.withAlphaComponent(0.035).cgColor)
                 ctx.cgContext.addPath(mark)
                 ctx.cgContext.fillPath()
-                ("VITALIS  ·  VITALIS LLC  ·  PAGE \(pageNumber)" as NSString)
+                ("AVALON  ·  VITALIS LLC  ·  PAGE \(pageNumber)" as NSString)
                     .draw(in: CGRect(x: 40, y: 762, width: 532, height: 14), withAttributes: footer)
             }
             func draw(_ s: String, _ attrs: [NSAttributedString.Key: Any], gap: CGFloat = 14) {
@@ -99,7 +99,7 @@ enum ExportService {
             draw("Diet summary", head, gap: 18)
             dietLines.forEach { draw($0, body) }
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("vitalis-summary.pdf")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("avalon-summary.pdf")
         do { try data.write(to: url); return url } catch { return nil }
     }
 

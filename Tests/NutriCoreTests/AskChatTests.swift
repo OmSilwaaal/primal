@@ -43,8 +43,8 @@ final class AskChatTests: XCTestCase {
         XCTAssertTrue(AskChat.shared.messages.isEmpty)
     }
 
-    func testConversationIsOffUntilTheServerAcceptsIt() {
-        // The deployed `ai` function refuses unknown fields; this flips after its update is deployed.
-        XCTAssertFalse(VitalisAI.sendsConversation)
+    func testFollowUpsSendTheConversation() {
+        // Needs the December 2026 `ai` function on the server: older ones refuse the extra field.
+        XCTAssertTrue(VitalisAI.sendsConversation)
     }
 }

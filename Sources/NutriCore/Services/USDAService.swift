@@ -23,6 +23,7 @@ final class USDAService: ObservableObject {
             results = []
             brands = []
             errorMessage = nil
+            isLoading = false
             return
         }
         // Avalon's own foods are on the device: show them at once, before USDA answers.
@@ -66,7 +67,7 @@ final class USDAService: ObservableObject {
             // Offline or refused: Avalon's own foods still work.
             results = AvalonFoods.search(query)
             brands = []
-            if results.isEmpty { errorMessage = error.localizedDescription }
+            if results.isEmpty { errorMessage = error is URLError ? "No connection. Check your internet and try again." : "Search isn't working right now. Try again." }
         }
     }
 

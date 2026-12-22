@@ -113,6 +113,7 @@ struct DailyBrief: View {
     @State private var heroGone = false
     @State private var page = 0
     @State private var axis: DragAxis?
+    @GestureState private var swiping = false
     @State private var dismissing = false
     /// The cards' bars, drawn in the first time their page comes up.
     @State private var shortDrawn = false
@@ -180,6 +181,7 @@ struct DailyBrief: View {
             .frame(width: size.width, height: size.height)
             .contentShape(Rectangle())
             .gesture(swipe(width: size.width), including: shown ? .all : .subviews)
+            .onChange(of: swiping) { _, on in if !on { DispatchQueue.main.async { if axis != nil { swipeCancelled() } } } }
             .modifier(BriefLift(height: size.height))
             .ignoresSafeArea()
         }
@@ -354,9 +356,17 @@ struct DailyBrief: View {
 
     // MARK: Swiping
 
+    /// The touch was taken away (a call, a system gesture) without ending: back to the page it was on.
+    private func swipeCancelled() {
+        axis = nil
+        guard !dismissing, BriefMotion.shared.pagerDrag != 0 else { return }
+        withAnimation(.interpolatingSpring(mass: 1, stiffness: 170, damping: 26)) { BriefMotion.shared.pagerDrag = 0 }
+    }
+
     /// Sideways only: the pages follow the finger and settle on the same spring it let go at. Up and down do nothing.
     private func swipe(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
+            .updating($swiping) { _, active, _ in active = true }
             .onChanged { value in
                 guard !dismissing else { return }
                 let dx = value.translation.width, dy = value.translation.height

@@ -8,6 +8,8 @@ import Vision
 final class CameraManager: NSObject, ObservableObject {
     let session = AVCaptureSession()
     @Published var isAuthorized = false
+    /// Said no to the camera (rather than not asked yet).
+    @Published private(set) var isDenied = false
     @Published var scannedBarcode: String? = nil
     @Published var capturedPhotoData: Data? = nil
     /// Flash for the shutter: it fires only while a photo is being taken, never as a light left on in between.
@@ -49,11 +51,13 @@ final class CameraManager: NSObject, ObservableObject {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             isAuthorized = true
+            isDenied = false
             setupSession()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
                     self?.isAuthorized = granted
+                    self?.isDenied = !granted
                     if granted {
                         self?.setupSession()
                     }
@@ -61,6 +65,7 @@ final class CameraManager: NSObject, ObservableObject {
             }
         default:
             isAuthorized = false
+            isDenied = true
         }
     }
 
@@ -185,11 +190,17 @@ final class CameraManager: NSObject, ObservableObject {
         ignoreBarcodesUntil = Date().addingTimeInterval(2)
     }
 
+    /// The most a pinch can zoom, as a multiple of the normal view (past 10× a photo is too soft to read).
+    var maxZoom: CGFloat {
+        guard let device = videoDevice, baseZoom > 0 else { return 10 }
+        return min(10, device.activeFormat.videoMaxZoomFactor / baseZoom)
+    }
+
     func setZoom(factor: CGFloat) {
         guard let device = videoDevice else { return }
         do {
             try device.lockForConfiguration()
-            device.videoZoomFactor = max(baseZoom, min(factor * baseZoom, device.activeFormat.videoMaxZoomFactor))
+            device.videoZoomFactor = max(baseZoom, min(factor * baseZoom, maxZoom * baseZoom))
             device.unlockForConfiguration()
         } catch {
             print("Failed to set zoom: \(error.localizedDescription)")

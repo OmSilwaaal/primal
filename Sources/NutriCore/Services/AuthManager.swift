@@ -34,6 +34,8 @@ class AuthManager: ObservableObject {
             for await (_, session) in supabase.auth.authStateChanges {
                 // An anonymous session (a guest using AI) isn't an account: they stay a guest.
                 let account = session.map { !$0.user.isAnonymous } ?? false
+                // Before any screen shows: this account's own data on this phone.
+                if account, let id = session?.user.id { LocalStore.shared.adopt(id.uuidString) }
                 self.isAuthenticated = account
                 if account { self.setGuest(false) }
             }
@@ -44,8 +46,8 @@ class AuthManager: ObservableObject {
     /// turn back on once a new client's ID and secret are in Supabase › Authentication › Providers › Google.
     static let googleSignInAvailable = false
 
-    /// The shortest password the server accepts (Supabase › Authentication › Policies).
-    static let minimumPasswordLength = 6
+    /// The shortest password for a new account or a reset (existing shorter ones still sign in).
+    static let minimumPasswordLength = 8
 
     /// A problem with what was typed, before anything is sent; nil when it looks fine.
     static func problem(email: String, password: String, signingUp: Bool) -> String? {
@@ -95,14 +97,13 @@ class AuthManager: ObservableObject {
         isLoading = true
         authError = nil
         do {
-            let response = try await supabase.auth.signUp(email: email, password: password)
-            print("Signed up user: \(response.user.id)")
-            
-            // Supabase automatically signs in after sign up if email confirmation is disabled.
-            // If it requires email confirmation, the session might remain nil until confirmed.
+            let response = try await supabase.auth.signUp(email: email, password: password, redirectTo: Self.callbackURL)
+            // With email confirmation on there's no session until the link is opened.
+            if response.session == nil {
+                authNotice = "Almost there: open the link we sent to \(email) on this iPhone to finish."
+            }
         } catch {
             authError = Self.friendly(error)
-            print("SignUp Error: \(error)")
         }
         isLoading = false
     }
@@ -113,11 +114,9 @@ class AuthManager: ObservableObject {
         isLoading = true
         authError = nil
         do {
-            let session = try await supabase.auth.signIn(email: email, password: password)
-            print("Signed in user: \(session.user.id)")
+            _ = try await supabase.auth.signIn(email: email, password: password)
         } catch {
             authError = Self.friendly(error)
-            print("SignIn Error: \(error)")
         }
         isLoading = false
     }
@@ -147,7 +146,6 @@ class AuthManager: ObservableObject {
                 _ = try? await supabase.auth.update(user: UserAttributes(data: ["full_name": .string(name)]))
             }
             
-            print("Successfully signed in with Apple via native sheet.")
         } catch let error as ASAuthorizationError where error.code == .canceled {
             authError = nil   // user closed the sheet
         } catch let error as ASAuthorizationError {
@@ -204,6 +202,7 @@ class AuthManager: ObservableObject {
 
     func continueAsGuest() {
         authError = nil
+        LocalStore.shared.adopt(LocalStore.guest)
         setGuest(true)
     }
 
@@ -222,26 +221,30 @@ class AuthManager: ObservableObject {
     /// Returns an error message, or nil on success.
     func updateEmail(_ email: String) async -> String? {
         let trimmed = email.trimmingCharacters(in: .whitespaces).lowercased()
-        guard trimmed.contains("@"), trimmed.contains(".") else { return "Enter a valid email address." }
+        if let problem = Self.problem(email: trimmed, password: "", signingUp: false) { return problem }
         do {
             _ = try await supabase.auth.update(user: UserAttributes(email: trimmed))
             return nil
         } catch {
-            return error.localizedDescription
+            return Self.friendly(error).replacingOccurrences(of: "Couldn't sign in.", with: "Couldn't change your email.")
         }
     }
 
     /// Permanently deletes the account on the server, then clears local state. App Store subscriptions are cancelled by the user in Apple ID settings.
     /// Returns an error message, or nil on success.
     func deleteAccount() async -> String? {
-        do {
-            try await supabase.functions.invoke("delete-account")
-        } catch {
-            return "Couldn't delete your account. Check your connection and try again."
+        // A guest has an anonymous account only once they've used AI or online search.
+        if supabase.auth.currentSession != nil {
+            do {
+                try await supabase.functions.invoke("delete-account")
+            } catch {
+                return isGuest ? "Couldn't erase your data. Check your connection and try again."
+                    : "Couldn't delete your account. Check your connection and try again."
+            }
         }
-        try? await supabase.auth.signOut()
-        UserDefaults.standard.removeObject(forKey: "hasCompletedOnboarding")
-        UserDefaults.standard.removeObject(forKey: "accountDisplayName")
+        LocalStore.shared.eraseCurrent()
+        try? await supabase.auth.signOut(scope: .local)
+        setGuest(false)
         SubscriptionManager.shared.clearOnSignOut()
         SocialService.shared.reset()
         return nil
@@ -332,17 +335,19 @@ class AuthManager: ObservableObject {
             setGuest(false)
             return
         }
+        // Their meals stay on this phone in their own store (see LocalStore), out of the next account's sight.
         do {
             try await supabase.auth.signOut()
-            
-            // Wipe user defaults so the next user starts fresh
-            UserDefaults.standard.removeObject(forKey: "hasCompletedOnboarding")
-            SubscriptionManager.shared.clearOnSignOut()
-            SocialService.shared.reset()
-            UserDefaults.standard.removeObject(forKey: "accountDisplayName")
-            
         } catch {
-            print("SignOut Error: \(error)")
+            // Offline, the server can't be told, but this phone can still forget the sign-in.
+            try? await supabase.auth.signOut(scope: .local)
         }
+        guard supabase.auth.currentSession == nil else {
+            ToastCenter.shared.show("Couldn't sign out. Try again.")
+            return
+        }
+        SubscriptionManager.shared.clearOnSignOut()
+        SocialService.shared.reset()
+        AskChat.shared.clear()
     }
 }

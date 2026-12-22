@@ -46,39 +46,56 @@ struct NutrientGoals {
         let male = profile.isMale
         let age  = profile.age
         let cal  = profile.dailyCalorieGoal
+        // Pregnancy and breastfeeding (NIH/DRI, ages 19-50). Postpartum takes the breastfeeding amounts, except iron,
+        // which stays at the higher everyday amount in case they aren't. Energy needs change by trimester, which
+        // the app doesn't ask, so calories stay as they are.
+        let pregnant = profile.isPregnant, postpartum = profile.isPostpartum, teen = age < 18
+        func pick(_ usual: Double, _ inPregnancy: Double, _ after: Double) -> Double {
+            pregnant ? inPregnancy : postpartum ? after : usual
+        }
 
         return NutrientGoals(
             calories:      cal,
             protein:       cal * 0.15 / 4,
             carbohydrates: cal * 0.50 / 4,
             fat:           cal * 0.30 / 9,
-            fiber:         male ? 38 : 25,
+            fiber:         pick(male ? 38 : 25, 28, 29),
             sodium:        2300,
-            vitaminA:      male ? 900 : 700,
-            vitaminC:      male ? 90 : 75,
+            vitaminA:      pick(male ? 900 : 700, teen ? 750 : 770, 1300),
+            vitaminC:      pick(teen ? (male ? 75 : 65) : (male ? 90 : 75), 85, 120),
             vitaminD:      age >= 70 ? 20 : 15,
-            vitaminE:      15,
-            vitaminK:      male ? 120 : 90,
-            thiamin:       male ? 1.2 : 1.1,
-            riboflavin:    male ? 1.3 : 1.1,
-            niacin:        male ? 16 : 14,
-            vitaminB6:     age >= 51 ? (male ? 1.7 : 1.5) : 1.3,
-            folate:        400,
-            vitaminB12:    2.4,
-            calcium:       age >= 51 ? 1200 : 1000,
-            iron:          male ? 8 : (age >= 51 ? 8 : 18),
-            magnesium:     male ? (age >= 31 ? 420 : 400) : (age >= 31 ? 320 : 310),
-            phosphorus:    700,
-            potassium:     male ? 3400 : 2600,
-            zinc:          male ? 11 : 8,
-            selenium:      55,
-            copper:        0.9,
-            manganese:     male ? 2.3 : 1.8,
-            choline:       male ? 550 : 425,
-            omega3:        male ? 1.6 : 1.1,
+            vitaminE:      pick(15, 15, 19),
+            vitaminK:      teen ? 75 : (male ? 120 : 90),
+            thiamin:       pick(teen && !male ? 1.0 : (male ? 1.2 : 1.1), 1.4, 1.4),
+            riboflavin:    pick(teen && !male ? 1.0 : (male ? 1.3 : 1.1), 1.4, 1.6),
+            niacin:        pick(male ? 16 : 14, 18, 17),
+            vitaminB6:     pick(age >= 51 ? (male ? 1.7 : 1.5) : (teen && !male ? 1.2 : 1.3), 1.9, 2.0),
+            folate:        pick(400, 600, 500),
+            vitaminB12:    pick(2.4, 2.6, 2.8),
+            calcium:       teen ? 1300 : (age >= 71 || (!male && age >= 51) ? 1200 : 1000),
+            iron:          pick(teen ? (male ? 11 : 15) : (male || age >= 51 ? 8 : 18), 27, teen ? 15 : 18),
+            magnesium:     teen ? pick(male ? 410 : 360, 400, 360)
+                                : pick(male ? (age >= 31 ? 420 : 400) : (age >= 31 ? 320 : 310), age >= 31 ? 360 : 350, age >= 31 ? 320 : 310),
+            phosphorus:    teen ? 1250 : 700,
+            potassium:     teen ? pick(male ? 3000 : 2300, 2600, 2500) : pick(male ? 3400 : 2600, 2900, 2800),
+            zinc:          pick(male ? 11 : (teen ? 9 : 8), teen ? 12 : 11, teen ? 13 : 12),
+            selenium:      pick(55, 60, 70),
+            copper:        pick(teen ? 0.89 : 0.9, 1.0, 1.3),
+            manganese:     pick(teen ? (male ? 2.2 : 1.6) : (male ? 2.3 : 1.8), 2.0, 2.6),
+            choline:       pick(teen && !male ? 400 : (male ? 550 : 425), 450, 550),
+            omega3:        pick(male ? 1.6 : 1.1, 1.4, 1.3),
             vitaminK2:     100,
-            iodine:        150
+            iodine:        pick(150, 220, 290)
         )
+    }
+
+    /// Today's goals: the usual ones, plus any activity Apple Health measured beyond what the person's activity
+    /// level already allows for. Used wherever today is shown, so the target is the same on every page.
+    static func today(for profile: UserProfile?, activeEnergy: Double) -> NutrientGoals {
+        guard let profile else { return .default }
+        var g = from(profile)
+        g.calories += max(0, activeEnergy - profile.assumedActiveEnergy)
+        return g
     }
 
     static let `default` = NutrientGoals(

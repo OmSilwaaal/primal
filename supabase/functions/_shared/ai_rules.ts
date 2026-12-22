@@ -27,7 +27,7 @@ export const LIMITS = {
   /** Guests (the anonymous account the app makes without sign-up) get fewer: each new one is free to make, so
    *  this is what someone scripting throwaway accounts gets per account. */
   scanGuest: int("AI_SCAN_GUEST_PER_DAY", 2),
-  /** Ask is for Vitalis Pro only. AI_ASK_FREE_PER_DAY opens it to free accounts for a demo; guests get the
+  /** Ask is for Avalon Pro only. AI_ASK_FREE_PER_DAY opens it to free accounts for a demo; guests get the
    *  smaller of that and AI_ASK_GUEST_PER_DAY, so a guest demo needs both raised. Both are 0 unless set. */
   ask: { free: int("AI_ASK_FREE_PER_DAY", 0), pro: int("AI_ASK_PRO_PER_DAY", 40) },
   askGuest: int("AI_ASK_GUEST_PER_DAY", 0),
@@ -36,8 +36,9 @@ export const LIMITS = {
   /** Any AI call from one network address a day: bounds anyone cycling through throwaway accounts. */
   perIpPerDay: int("AI_PER_IP_PER_DAY", 80),
   /** Every AI call from everyone a day. Once reached, AI pauses for all until midnight UTC — the hard
-   *  ceiling on what the API key can spend. At Haiku 5.5 prices a call costs well under $0.001. */
-  globalPerDay: int("AI_GLOBAL_PER_DAY", 5000),
+   *  ceiling on what the API key can spend. A photo scan costs about $0.012 and an Ask well under $0.001, so
+   *  2000 is at most about $24 a day. Raise AI_GLOBAL_PER_DAY as real use grows. */
+  globalPerDay: int("AI_GLOBAL_PER_DAY", 2000),
 } as const;
 
 export function dailyLimit(kind: Kind, plan: Plan, guest = false): number {
@@ -51,7 +52,7 @@ export function buckets(userId: string, ipHash: string, kind: Kind, plan: Plan, 
   const minute = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
   return [
     { bucket: "global", window: day, limit: LIMITS.globalPerDay, reason: "busy" as const },
-    { bucket: `ip:${ipHash}`, window: day, limit: LIMITS.perIpPerDay, reason: "quota" as const },
+    { bucket: `ip:${ipHash}`, window: day, limit: LIMITS.perIpPerDay, reason: "network" as const },
     { bucket: `user:${userId}:${kind}`, window: day, limit: dailyLimit(kind, plan, guest), reason: "quota" as const },
     { bucket: `minute:${userId}`, window: minute, limit: LIMITS.perMinute, reason: "slow_down" as const },
   ];
@@ -103,6 +104,8 @@ export const ScanRequest = z.object({
   /** The person's usual plate, measured across in cm (set once in the app), for scale. */
   plateCm: z.number().min(15).max(40).optional(),
   entitlement: z.string().max(20000).optional(),
+  /** Apple's signed renewal record, sent only while a failed renewal is in its billing grace period. */
+  renewal: z.string().max(20000).optional(),
 }).strict();
 
 /** The plate-size hint added to a scan when the person has set their usual plate. */
@@ -125,6 +128,8 @@ export const AskRequest = z.object({
   /** The conversation so far (oldest first), so a follow-up like "and yesterday?" makes sense. Optional. */
   history: z.array(TurnSchema).max(20).default([]),
   entitlement: z.string().max(20000).optional(),
+  /** Apple's signed renewal record, sent only while a failed renewal is in its billing grace period. */
+  renewal: z.string().max(20000).optional(),
 }).strict();
 
 export const AIRequest = z.discriminatedUnion("action", [ScanRequest, AskRequest]);
@@ -246,7 +251,7 @@ export function cleanHistory(turns: z.infer<typeof TurnSchema>[]): string {
     }
     const answer = t.text.normalize("NFKC").replace(INVISIBLE, " ").replace(/[<>`]/g, " ")
       .replace(/\s+/g, " ").trim().slice(0, 400);
-    return answer ? [`Vitalis: ${answer}`] : [];
+    return answer ? [`Avalon: ${answer}`] : [];
   });
   return lines.join("\n");
 }
@@ -254,7 +259,7 @@ export function cleanHistory(turns: z.infer<typeof TurnSchema>[]): string {
 // ── Prompts ─────────────────────────────────────────────────────────────────────────────────────────────
 // Fixed text (no dates, ids or user content), so they stay identical from call to call.
 
-export const ASK_SYSTEM = `You answer questions inside Vitalis, a general nutrition app. Answer only about food, \
+export const ASK_SYSTEM = `You answer questions inside Avalon, a general nutrition app. Answer only about food, \
 nutrients and what they do in the body, the person's own food log, food sourcing, storage and food safety, and how \
 eating relates to everyday wellbeing.
 

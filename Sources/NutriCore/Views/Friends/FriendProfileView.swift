@@ -13,6 +13,8 @@ struct FriendProfileView: View {
     @State private var onScreen = false
     @State private var dayOffset = 0 // 0 = today, -1 = yesterday...
     @State private var isLoading = true
+    @State private var trophiesFailed = false
+    @State private var mealsFailed = false
     @State private var confirmRemove = false
     @State private var confirmBlock = false
     @State private var choosingReportReason = false
@@ -45,10 +47,11 @@ struct FriendProfileView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        // Each day cancels the last one's request, so quick taps can't end on the wrong day's meals.
+        .task(id: dayOffset) { await loadMeals() }
         .task { if trophyScene == nil { trophyScene = await TrophyScene.load() } }
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
-        .onChange(of: dayOffset) { _, _ in Task { await loadMeals() } }
         .onChange(of: social.friends) { _, _ in Task { await load() } }
         .confirmationDialog("Remove \(profile.name) from your friends?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove friend", role: .destructive) { Task { await social.removeFriendship(with: profile.userId) } }
@@ -174,6 +177,13 @@ struct FriendProfileView: View {
             }
             .accessibilityElement(children: .combine)
             cabinet
+        } else if trophiesFailed {
+            VStack(spacing: 14) {
+                EmptyState(icon: "wifi.exclamationmark", title: "Couldn't load trophies",
+                           message: "Check your connection and try again.", compact: true)
+                Button("Try again") { Task { await load() } }
+                    .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 46))
+            }
         } else if !isLoading {
             EmptyState(icon: "trophy", title: "No trophies yet",
                        message: "\(profile.name)'s trophies show here after their first full week of logging.", compact: true)
@@ -265,7 +275,7 @@ struct FriendProfileView: View {
             .animation(Motion.page, value: summary.calories)
 
             if meals.isEmpty {
-                Text(isLoading ? "Loading…" : "Nothing logged this day")
+                Text(isLoading ? "Loading…" : mealsFailed ? "Couldn't load this day" : "Nothing logged this day")
                     .font(.ui(size: 13)).foregroundColor(Mono.label)
                     .frame(maxWidth: .infinity).padding(.vertical, 12)
             } else {
@@ -294,14 +304,24 @@ struct FriendProfileView: View {
     private func load() async {
         isLoading = true
         full = await social.fullProfile(profile.userId)
-        trophies = isFriend ? await social.trophies(for: profile.userId) : []
+        if isFriend {
+            let loaded = await social.trophies(for: profile.userId)
+            trophiesFailed = loaded == nil
+            if let loaded { trophies = loaded }
+        } else {
+            trophies = []; trophiesFailed = false
+        }
         await loadMeals()
         isLoading = false
     }
 
     private func loadMeals() async {
         guard isFriend, let full, full.mealVisibility != .nobody else { meals = []; return }
-        meals = await social.meals(for: profile.userId, on: day)
+        let asked = dayOffset
+        let loaded = await social.meals(for: profile.userId, on: day)
+        guard !Task.isCancelled, asked == dayOffset else { return }
+        meals = loaded ?? []
+        mealsFailed = loaded == nil
     }
 }
 

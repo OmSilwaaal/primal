@@ -180,6 +180,33 @@ class HealthKitManager: ObservableObject {
         }
     }
 
+    /// Takes back water added by mistake: today's newest samples from this app go first, and one only partly taken
+    /// back is written again at what's left.
+    func removeDietaryWater(ounces: Double) {
+        guard isAuthorized, ounces > 0, let type = HKObjectType.quantityType(forIdentifier: .dietaryWater),
+              healthStore.authorizationStatus(for: type) == .sharingAuthorized else { return }
+        let today = HKQuery.predicateForSamples(withStart: Calendar.current.startOfDay(for: .now), end: nil)
+        let mine = HKQuery.predicateForObjects(from: HKSource.default())
+        let query = HKSampleQuery(sampleType: type, predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [today, mine]),
+                                  limit: HKObjectQueryNoLimit,
+                                  sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]) { [weak self] _, samples, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                var left = ounces * 29.5735
+                var gone: [HKSample] = [], partial: (ml: Double, date: Date)?
+                for case let sample as HKQuantitySample in samples ?? [] where left > 0.5 {
+                    let ml = sample.quantity.doubleValue(for: .literUnit(with: .milli))
+                    gone.append(sample)
+                    if ml > left + 0.5 { partial = (ml - left, sample.startDate) }
+                    left -= ml
+                }
+                guard !gone.isEmpty, (try? await self.healthStore.delete(gone)) != nil else { return }
+                if let partial { self.saveDietaryWater(ounces: partial.ml / 29.5735, date: partial.date) }
+            }
+        }
+        healthStore.execute(query)
+    }
+
     // MARK: - Daylight (Apple Watch "Time in Daylight")
     /// Minutes of daylight per calendar day for the last `days` days (oldest first).
     func dailyDaylightMinutes(days: Int) async -> [Date: Double] {

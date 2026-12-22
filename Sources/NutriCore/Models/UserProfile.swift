@@ -1,33 +1,6 @@
 import Foundation
 import SwiftData
 
-// MARK: - Supabase Profile Payload
-struct SupabaseProfile: Codable {
-    let id: String // The user's auth UUID
-    let name: String
-    let ageGroup: String
-    let sex: String
-    let pregnancyStatus: String
-    let location: String
-    let weightKg: Double
-    let heightCm: Double
-    let activityLevel: String
-    let dietType: String
-    
-    enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case ageGroup = "age_group"
-        case sex
-        case pregnancyStatus = "pregnancy_status"
-        case location
-        case weightKg = "weight_kg"
-        case heightCm = "height_cm"
-        case activityLevel = "activity_level"
-        case dietType = "diet_type"
-    }
-}
-
 // MARK: - User Profile (one instance, persisted)
 @Model
 final class UserProfile {
@@ -52,6 +25,15 @@ final class UserProfile {
     var dailyCalorieGoal: Double {
         Self.tdee(male: isMale, weightKg: weightKg, heightCm: heightCm, age: age, activity: activityLevel)
     }
+
+    /// The day's activity already counted in `dailyCalorieGoal`, over someone who sits all day.
+    var assumedActiveEnergy: Double {
+        max(0, dailyCalorieGoal - Self.tdee(male: isMale, weightKg: weightKg, heightCm: heightCm, age: age, activity: "sedentary"))
+    }
+
+    var isPregnant: Bool { !isMale && pregnancyStatus == "Pregnant" }
+    var isPostpartum: Bool { !isMale && pregnancyStatus == "Postpartum" }
+    var needsCarefulFoodTips: Bool { isPregnant || isPostpartum || age < 18 }
 
     static func tdee(male: Bool, weightKg: Double, heightCm: Double, age: Int, activity: String) -> Double {
         let bmr = (10 * weightKg) + (6.25 * heightCm) - (5 * Double(age)) + (male ? 5 : -161)

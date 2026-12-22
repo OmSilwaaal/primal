@@ -25,7 +25,8 @@ final class BarcodeLookupService: ObservableObject {
                 state = food.map(State.found) ?? .notFound
             } catch {
                 guard !Task.isCancelled else { return }
-                state = .failed(error.localizedDescription)
+                state = .failed((error as? URLError).map { $0.code != .badServerResponse } == true ? "No connection. Check your internet and try again."
+                                                  : "Couldn't look that up. Try again.")
             }
         }
     }
@@ -44,13 +45,17 @@ final class BarcodeLookupService: ObservableObject {
         // USDA only matches the exact form it stored (12-digit UPC-A, 13-digit EAN or 14-digit GTIN), while the
         // camera reports a US UPC-A as a 13-digit EAN with a leading 0 — so try each form until one hits.
         // USDA failures shouldn't block the fallback.
+        // Open Food Facts is asked at the same time, so a product USDA lacks doesn't wait for every form first.
+        async let fallback = openFoodFacts(digits)
         for query in searchForms(digits) {
-            if let foods = try? await USDAService.fetch(query: query, dataTypes: ["Branded"], pageSize: 5),
-               let match = foods.first(where: { normalized($0.gtinUpc ?? "") == wanted }) {
-                return match
+            do {
+                let foods = try await USDAService.fetch(query: query, dataTypes: ["Branded"], pageSize: 5)
+                if let match = foods.first(where: { normalized($0.gtinUpc ?? "") == wanted }) { return match }
+            } catch {
+                break   // offline or over the limit: the other forms would fail the same way
             }
         }
-        return try await openFoodFacts(digits)
+        return try await fallback
     }
 
     /// UPC-A (12), EAN-13 (13) and GTIN-14 differ only by leading zeros.
@@ -96,12 +101,16 @@ final class BarcodeLookupService: ObservableObject {
         request.setValue("Avalon-iOS/1.0 (nutrition tracker)", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 10
         // Open Food Facts is occasionally slow for a moment: one retry after a timeout.
-        let data: Data
+        let data: Data, response: URLResponse
         do {
-            data = try await URLSession.shared.data(for: request).0
+            (data, response) = try await URLSession.shared.data(for: request)
         } catch let error as URLError where error.code == .timedOut {
-            data = try await URLSession.shared.data(for: request).0
+            (data, response) = try await URLSession.shared.data(for: request)
         }
+        // An unknown product answers 404; anything else that isn't a success is their server having trouble.
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 404 { return nil }
+        guard (200..<300).contains(status) else { throw URLError(.badServerResponse) }
 
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               (root["status"] as? Int) == 1,

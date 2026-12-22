@@ -38,9 +38,14 @@ final class AskChat: ObservableObject {
         "What does magnesium do?",
     ]
 
+    /// Goes up when the chat is cleared, so an answer still on its way to the old one is dropped.
+    private var conversation = 0
+
     func clear() {
-        guard !thinking else { return }
+        conversation += 1
         messages = []
+        thinking = false
+        questionsLeft = nil
     }
 
     /// Asks `text`. With Vitalis Pro it goes to the AI with the meal log (and, once the server accepts it, the
@@ -64,12 +69,15 @@ final class AskChat: ObservableObject {
         }
 
         thinking = true
-        defer { thinking = false }
+        let current = conversation
+        defer { if conversation == current { thinking = false } }
         do {
             let reply = try await VitalisAI.ask(question, meals: meals, history: history)
+            guard conversation == current else { return }
             messages.append(AskMessage(kind: .answer, text: reply.answer))
             questionsLeft = reply.remaining
         } catch let failure as VitalisAI.Failure {
+            guard conversation == current else { return }
             if let left = failure.remaining { questionsLeft = left }
             if failure.code == "pro_required" {
                 // Demo: the app shows Pro, but the server only counts a subscription Apple confirms, so a paywall
@@ -85,6 +93,7 @@ final class AskChat: ObservableObject {
                 messages.append(AskMessage(kind: .problem, text: failure.message))
             }
         } catch {
+            guard conversation == current else { return }
             messages.append(AskMessage(kind: .problem, text: "That didn't work. Try again."))
         }
     }

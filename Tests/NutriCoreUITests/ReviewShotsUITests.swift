@@ -45,7 +45,7 @@ final class ReviewShotsUITests: XCTestCase {
         XCTAssertFalse(map.buttons["Raw Meat"].exists)
         shot(map, "r4-map")
         let app = launch("profile")
-        let tile = app.buttons["Goals this month"].firstMatch
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Goals this month'")).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
         tile.tap()
         app.buttons["Add goal"].firstMatch.tap()

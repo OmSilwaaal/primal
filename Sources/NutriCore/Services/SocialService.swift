@@ -78,6 +78,7 @@ final class SocialService: ObservableObject {
     func sync(meals: [MealEntry], goals: NutrientGoals) async {
         guard Self.isEnabled, myId != nil else { return }
         guard myProfile != nil else { pendingSync = (meals, goals); return }
+        await retryRemovals()
         await backfill(meals)
         await publishTrophies(meals: meals, goals: goals)
     }
@@ -90,6 +91,9 @@ final class SocialService: ObservableObject {
         friendCalories = [:]
         friendTrophies = [:]
         friendships = []
+        blocked = []
+        pendingSync = nil
+        errorMessage = nil
     }
 
     private func loadMyProfile() async {
@@ -113,19 +117,22 @@ final class SocialService: ObservableObject {
         let user = supabase.auth.currentUser
         let meta = user?.userMetadata
         let fullName = meta?["full_name"]?.stringValue ?? meta?["name"]?.stringValue ?? ""
-        let seed = fullName.isEmpty ? (user?.email?.split(separator: "@").first.map(String.init) ?? "user") : fullName
-        let base = String(seed.lowercased().filter { $0.isLetter || $0.isNumber }.prefix(14))
-        let stem = base.count >= 3 ? base : "user"
+        // Never from the email address: a username is public. Plain letters and digits only, which is all the server takes.
+        let base = String(fullName.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US"))
+            .lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(14))
+        var stem = base.count >= 3 ? base : "user"
 
         // Usernames are unique; retry with a different suffix on collision.
         for _ in 0..<5 {
             let candidate = PublicProfile(
                 userId: me, username: "\(stem)\(Int.random(in: 1000...9999))", displayName: fullName,
-                bio: "", avatarUrl: nil, isPrivate: false, mealVisibility: .friends)
+                bio: "", avatarUrl: nil, isPrivate: true, mealVisibility: .friends)
             do {
                 try await supabase.from("public_profiles").insert(candidate).execute()
                 return candidate
             } catch {
+                // A name the server won't have (reserved, or caught by the word filter): a plain one instead.
+                if Self.isCheckViolation(error), stem != "user" { stem = "user"; continue }
                 if !Self.isUniqueViolation(error) { throw error }
             }
         }
@@ -171,7 +178,10 @@ final class SocialService: ObservableObject {
             myProfile = profile
             syncLocalName()
             if edit.mealVisibility == .nobody && previousVisibility != .nobody {
-                await purgeSharedMeals()
+                guard await purgeSharedMeals() else {
+                    UserDefaults.standard.set(true, forKey: Self.purgeKey)
+                    return "Saved, but meals you already shared couldn't be removed yet. Avalon will try again next time it opens."
+                }
             }
             return nil
         } catch {
@@ -303,8 +313,9 @@ final class SocialService: ObservableObject {
         }
     }
 
-    /// Someone's trophies, newest first: yours, or a friend's (the server shows nobody else's).
-    func trophies(for userId: UUID, weeks: Int = 12) async -> [WeeklyTrophy] {
+    /// Someone's trophies, newest first: yours, or a friend's (the server shows nobody else's). Nil if they couldn't
+    /// be loaded.
+    func trophies(for userId: UUID, weeks: Int = 12) async -> [WeeklyTrophy]? {
         #if DEBUG
         if let demo = Self.demo { return demo.trophies[userId] ?? [] }
         #endif
@@ -314,7 +325,7 @@ final class SocialService: ObservableObject {
             .eq("user_id", value: userId.uuidString)
             .gte("week_start", value: since)
             .order("week_start", ascending: false).execute().value
-        return rows ?? []
+        return rows
     }
 
     /// Sends your finished weeks' scores, so friends see your trophies. Re-sent each launch, so a meal logged late
@@ -330,22 +341,26 @@ final class SocialService: ObservableObject {
         }
     }
 
-    func search(_ query: String) async -> [BasicProfile] {
+    /// People matching a name or username (3 characters or more), or what went wrong.
+    func search(_ query: String) async -> Result<[BasicProfile], SearchProblem> {
         #if DEBUG
         if let demo = Self.demo {
             let q = query.lowercased()
-            return q.count < 2 ? [] : demo.strangers.filter { $0.username.contains(q) || $0.name.lowercased().contains(q) }
+            return .success(q.count < 3 ? [] : demo.strangers.filter { $0.username.contains(q) || $0.name.lowercased().contains(q) })
         }
         #endif
         let q = query.trimmingCharacters(in: .whitespaces)
-        guard q.count >= 2 else { return [] }
+        guard q.count >= 3 else { return .success([]) }
         do {
-            return try await supabase.rpc("search_profiles", params: ["q": q]).execute().value
+            return .success(try await supabase.rpc("search_profiles", params: ["q": q]).execute().value)
         } catch {
-            print("search: \(error)")
-            return []
+            return .failure(SearchProblem(message: Self.isRateLimited(error)
+                ? "That's a lot of searches. Wait a little and try again."
+                : "Couldn't search. Check your connection and try again."))
         }
     }
+
+    struct SearchProblem: Error { let message: String }
 
     enum Relation { case none, friend, requestSent, requestReceived(Friendship) }
 
@@ -417,7 +432,7 @@ final class SocialService: ObservableObject {
         return rows?.first
     }
 
-    func meals(for userId: UUID, on day: Date) async -> [SharedMeal] {
+    func meals(for userId: UUID, on day: Date) async -> [SharedMeal]? {
         #if DEBUG
         if Self.demo != nil { return [] }
         #endif
@@ -427,7 +442,7 @@ final class SocialService: ObservableObject {
             .select().eq("user_id", value: userId.uuidString)
             .gte("eaten_at", value: start).lt("eaten_at", value: end)
             .order("eaten_at", ascending: true).execute().value
-        return rows ?? []
+        return rows
     }
 
     // MARK: - Publishing my meals
@@ -442,7 +457,29 @@ final class SocialService: ObservableObject {
 
     func unpublish(mealId: UUID) {
         guard Self.isEnabled, myId != nil else { return }
-        Task { _ = try? await supabase.from("shared_meals").delete().eq("id", value: mealId.uuidString).execute() }
+        Task {
+            do { try await supabase.from("shared_meals").delete().eq("id", value: mealId.uuidString).execute() } catch {
+                // Offline: remembered and removed at the next launch, so friends don't keep seeing it.
+                let waiting = UserDefaults.standard.stringArray(forKey: Self.unpublishKey) ?? []
+                UserDefaults.standard.set(Array((waiting + [mealId.uuidString]).suffix(200)), forKey: Self.unpublishKey)
+            }
+        }
+    }
+
+    private static let unpublishKey = "pendingUnpublish", purgeKey = "pendingMealPurge"
+
+    /// Removals that failed before (no connection), tried again.
+    private func retryRemovals() async {
+        if UserDefaults.standard.bool(forKey: Self.purgeKey) {
+            // Sharing may have been turned back on since; then there's nothing to take down.
+            if myProfile?.mealVisibility != .nobody { UserDefaults.standard.removeObject(forKey: Self.purgeKey) }
+            else if await purgeSharedMeals() { UserDefaults.standard.removeObject(forKey: Self.purgeKey) }
+        }
+        let waiting = UserDefaults.standard.stringArray(forKey: Self.unpublishKey) ?? []
+        guard !waiting.isEmpty else { return }
+        if (try? await supabase.from("shared_meals").delete().in("id", values: waiting).execute()) != nil {
+            UserDefaults.standard.removeObject(forKey: Self.unpublishKey)
+        }
     }
 
     /// Re-sends the last week so meals logged offline (or before sharing was enabled) catch up.
@@ -451,12 +488,18 @@ final class SocialService: ObservableObject {
         let cutoff = Date().addingTimeInterval(-7 * 86_400)
         let rows = meals.filter { $0.date >= cutoff }.map { SocialRules.shareable(SharedMeal($0, userId: me)) }
         guard !rows.isEmpty else { return }
-        _ = try? await supabase.from("shared_meals").upsert(rows).execute()
+        do { try await supabase.from("shared_meals").upsert(rows).execute() } catch {
+            // One meal the server refuses fails the whole batch: send them one at a time instead. Nothing to gain
+            // from that when the problem is the connection.
+            guard error is PostgrestError else { return }
+            for row in rows { _ = try? await supabase.from("shared_meals").upsert(row).execute() }
+        }
     }
 
-    private func purgeSharedMeals() async {
-        guard let me = myId else { return }
-        _ = try? await supabase.from("shared_meals").delete().eq("user_id", value: me.uuidString).execute()
+    @discardableResult
+    private func purgeSharedMeals() async -> Bool {
+        guard let me = myId else { return false }
+        return (try? await supabase.from("shared_meals").delete().eq("user_id", value: me.uuidString).execute()) != nil
     }
 
     // MARK: - Helpers

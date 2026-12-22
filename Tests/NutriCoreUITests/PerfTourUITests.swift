@@ -30,6 +30,36 @@ final class PerfTourUITests: XCTestCase {
         mark("end")
     }
 
+    /// The page swipes, Ask's blur, the glasses and the opening animation.
+    func testNewMotion() {
+        app = XCUIApplication()
+        app.launchArguments = ["-uiTestTabs", "-uiTestTab", "home", "-hitchLog", "-showTour"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Not now"].firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1.5)
+        mark("opener"); app.buttons["Not now"].firstMatch.tap(); Thread.sleep(forTimeInterval: 3.5)
+        func swipe(_ from: Double, _ to: Double, _ y: Double) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: y))
+                .press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: y)), withVelocity: 500, thenHoldForDuration: 0)
+            Thread.sleep(forTimeInterval: 1.8)
+        }
+        for round in 1...2 {
+            mark("swipe home-map \(round)"); swipe(0.8, 0.3, 0.45)
+            mark("swipe map-scan \(round)"); swipe(0.99, 0.4, 0.45)
+            mark("swipe scan-data \(round)"); swipe(0.8, 0.3, 0.5)
+            mark("swipe data-profile \(round)"); swipe(0.8, 0.3, 0.1)
+            mark("swipe profile-data \(round)"); swipe(0.2, 0.7, 0.6)
+            mark("tab back"); app.buttons["Home"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1.5)
+        }
+        for round in 1...2 {
+            mark("ask open \(round)"); app.buttons["Ask Avalon"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1.5)
+            mark("ask close \(round)"); app.buttons["Close"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1.5)
+        }
+        mark("water sheet"); app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'water'")).firstMatch.tap(); Thread.sleep(forTimeInterval: 1.8)
+        mark("water ruler"); app.descendants(matching: .any)["Amount"].firstMatch.swipeLeft(); Thread.sleep(forTimeInterval: 1.5)
+        mark("end")
+    }
+
     func testTour() {
         app = XCUIApplication()
         app.launchArguments = ["-uiTestTabs", "-uiTestTab", "home", "-hitchLog", "-isGuest", "YES"]

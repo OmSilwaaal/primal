@@ -208,6 +208,13 @@ struct SettingsView: View {
                         SettingsToggleRow(icon: "trophy", title: "Daily brief",
                                           subtitle: "Your week, on the first open of each day", isOn: $isBriefEnabled)
                         SettingsDivider()
+                        SettingsRow(icon: "hand.tap", title: "Take the tour", subtitle: "A one-minute look around the app",
+                                    showsChevron: true) {
+                            dismiss()
+                            // Once Settings has slid away.
+                            Task { try? await Task.sleep(for: .seconds(0.6)); AppTour.shared.start() }
+                        }
+                        SettingsDivider()
                         SettingsRow(icon: "arrow.triangle.2.circlepath", title: "Recurring meals",
                                     subtitle: recurringSubtitle, showsChevron: true) {
                             showRecurring = true

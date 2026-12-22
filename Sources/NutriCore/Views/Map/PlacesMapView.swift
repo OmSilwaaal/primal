@@ -122,6 +122,7 @@ struct PlacesMapView: View {
                 }
             }
             .environment(\.colorScheme, .dark)
+            .ownsSidewaysSwipes()   // they move the map
             .ignoresSafeArea()
 
             VStack(spacing: 12) {
@@ -134,8 +135,10 @@ struct PlacesMapView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 FilterWheel(options: PlaceKind.allCases, selection: $selectedKind)
+                    .tourTarget(.mapKinds)
                     .padding(.bottom, 104) // clears the tab bar, including the edge chips' downward arc
                     .onChange(of: selectedKind) { _, _ in
+                        AppTour.shared.did(.changedMapKind)
                         selectedItem = nil
                         cameraBeforeZoom = nil
                         threeD = false

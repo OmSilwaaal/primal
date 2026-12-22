@@ -126,6 +126,8 @@ private struct DataScreen: View {
                     DataWheel(summaries: summaries, card: card, centred: $centred, hidden: shown?.kind) { expand($0) }
                         .frame(width: geo.size.width, height: card.height + 40)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wheelFrame = $0 }
+                        .ownsSidewaysSwipes()
+                        .tourTarget(.wheel)
                         #if DEBUG
                         // Screenshots: `-uiTestOpenCard vitamins` opens that card once the wheel is laid out.
                         .task {
@@ -180,6 +182,7 @@ private struct DataScreen: View {
 
     /// The centred card grows out of the wheel into the full screen.
     private func expand(_ summary: DataGroupSummary) {
+        guard !AppTour.shared.isRunning else { return }   // the tour asks for a swipe; an open card would cover it
         guard shown == nil else { return }
         pull.amount = 0
         pull.closing = false
@@ -437,6 +440,7 @@ struct DataWheel: View {
         .onDisappear { physics.stop() }
         .onChange(of: index) { _, new in
             Haptics.selection()
+            AppTour.shared.did(.turnedWheel)
             if summaries.indices.contains(new) { centred = summaries[new].kind }
         }
         .accessibilityElement(children: .contain)
@@ -513,7 +517,8 @@ final class WheelPhysics {
     @ObservationIgnored private var samples: [(t: CFTimeInterval, p: Double)] = []
 
     /// Spring stiffness (rad/s): about half a second to settle on the next card, with no overshoot.
-    private let omega = 10.0
+    private let omega: Double
+    init(omega: Double = 10) { self.omega = omega }
 
     func jump(to value: Double) {
         stopLink()

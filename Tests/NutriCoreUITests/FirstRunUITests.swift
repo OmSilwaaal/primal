@@ -26,7 +26,8 @@ final class FirstRunUITests: XCTestCase {
 
         // A guest sees the paywall once, unless this Apple Account already has Pro (then straight in).
         let notNow = app.buttons["Not now"].firstMatch
-        if notNow.waitForExistence(timeout: 8) {
+        // (While the beta gives everyone Pro there's no paywall, and the "Not now" that comes up is the tour's.)
+        if notNow.waitForExistence(timeout: 8), !app.staticTexts["Welcome to Avalon"].exists {
             sleep(1)
             shot(app, "f3-paywall")
             notNow.tap()
@@ -35,5 +36,10 @@ final class FirstRunUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Home"].waitForExistence(timeout: 8))
         sleep(1)
         shot(app, "f4-home")
+
+        // The tour comes up by itself the first time, and "Not now" puts it away.
+        XCTAssertTrue(app.staticTexts["Welcome to Avalon"].waitForExistence(timeout: 12))
+        app.buttons["Not now"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Welcome to Avalon"].waitForNonExistence(timeout: 5))
     }
 }

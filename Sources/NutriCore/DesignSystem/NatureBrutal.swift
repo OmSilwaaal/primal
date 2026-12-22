@@ -5,7 +5,7 @@ import CoreImage
 // MARK: - Vitalis design system: type, space, backdrop
 //
 // Three voices, used consistently:
-//   • Display – Archivo Black for the wordmark and every number that matters.
+//   • Display – Inter Medium for titles and every number that matters; Archivo Black for the AVALON wordmark only.
 //   • Body    – Helvetica-style system sans: bold 15 for names, regular for reading.
 //   • Label   – IBM Plex Mono caps for section labels, units and data.
 // Structure is square (radius 0) and divided by rules; anything that floats is glass.
@@ -49,8 +49,20 @@ extension Font {
             : .system(textStyle(for: size), design: design, weight: weight)
     }
 
-    /// Archivo Black. Bundled in Resources/Fonts; falls back to a heavy expanded system face.
-    static func display(_ size: CGFloat) -> Font {
+    /// Inter Medium: page titles, card titles, hero numbers. Bundled in Resources/Fonts.
+    static func display(_ size: CGFloat) -> Font { inter("Inter-Medium", size, .medium) }
+    /// Inter Light: Avalon's answers and the large line above them.
+    static func light(_ size: CGFloat) -> Font { inter("Inter-Light", size, .light) }
+
+    private static func inter(_ name: String, _ size: CGFloat, _ weight: Font.Weight) -> Font {
+        guard UIFont(name: name, size: size) != nil else { return .ui(size: size, weight: weight) }
+        return size > largestScalingSize
+            ? .custom(name, fixedSize: size)
+            : .custom(name, size: size, relativeTo: textStyle(for: size))
+    }
+
+    /// Archivo Black, for the AVALON wordmark; falls back to a heavy expanded system face.
+    static func wordmark(_ size: CGFloat) -> Font {
         guard UIFont(name: "ArchivoBlack-Regular", size: size) != nil else {
             return .ui(size: size, weight: .black).width(.expanded)
         }
@@ -290,7 +302,7 @@ struct Wordmark: View {
             .frame(maxWidth: .infinity)
             .frame(height: size * 0.92)
             .overlay(alignment: .leading) {
-                Text(text).font(.brutal(size)).foregroundColor(.ncPrimary)
+                Text(text).font(.wordmark(size)).foregroundColor(.ncPrimary)
                     .lineLimit(1).fixedSize()
                     .offset(x: -size * 0.05)
             }

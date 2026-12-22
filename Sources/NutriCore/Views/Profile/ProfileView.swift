@@ -71,6 +71,7 @@ struct ProfileView: View {
                 .padding(.horizontal, Bento.margin)
                 .padding(.bottom, 130)   // clears the tab bar
             }
+            .scrollDisabled(AppTour.shared.isRunning)
             .glassLightFollowsScroll()
             .sharedBackdropRoot()
             .toolbar(.hidden, for: .navigationBar)
@@ -274,6 +275,7 @@ struct ProfileView: View {
                             .onDisappear { trophyShown = false }
                             .accessibilityHidden(true)
                         }
+                        .tourTarget(.trophy)
                         smallTile(tint: Color(hex: "#6E9A5B"), photo: latestPhoto,
                                   label: "History, \(week.count) meals in the last 7 days", action: { panel = .history }) {
                             ZStack {
@@ -1391,14 +1393,14 @@ struct DotMatrixText: View {
 struct GatheringDots: View {
     let text: String
     var pitch: CGFloat = 4
-    var delay: Double = 0.2
+    var delay: Double = 0.1
     @State private var apart: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         DotScatterFrame(text: text, pitch: pitch, apart: reduceMotion ? 0 : apart)
             .onAppear {
-                withAnimation(.easeOut(duration: 1.3).delay(delay)) { apart = 0 }
+                withAnimation(.easeOut(duration: 0.85).delay(delay)) { apart = 0 }
             }
     }
 }

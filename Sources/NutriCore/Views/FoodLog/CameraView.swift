@@ -172,6 +172,7 @@ struct CameraView: View {
             unit = barcodeService.state.foundFood?.householdUnit ?? .gram
         }
         .onChange(of: selectedMode) { _, mode in
+            AppTour.shared.did(.changedScanMode)
             resetBarcode()
             resetAI()
             cameraManager.setBarcodeScanning(mode == "Barcode")
@@ -188,6 +189,7 @@ struct CameraView: View {
                 .accessibilityLabel("Close")
             BentoSegmented(options: [("Image", "Meal"), ("Barcode", "Barcode")], selection: $selectedMode)
                 .frame(maxWidth: 220)
+                .tourTarget(.scanMode)
                 .frame(maxWidth: .infinity)
             Button { Haptics.tap(); cameraManager.flashOn.toggle() } label: {
                 Image(systemName: cameraManager.flashOn ? "bolt.fill" : "bolt.slash")

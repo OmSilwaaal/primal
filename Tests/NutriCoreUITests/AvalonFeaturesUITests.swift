@@ -371,7 +371,7 @@ final class AvalonFeaturesUITests: XCTestCase {
         }
         phase("map-wait")
         app.buttons["Map"].firstMatch.tap()
-        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km' OR label CONTAINS ' mi'")).firstMatch
+        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km' OR (label CONTAINS ' mi' AND NOT label CONTAINS ' min')")).firstMatch
         if pin.waitForExistence(timeout: 20) {
             sleep(2)
             phase("map-fly-in")
@@ -522,7 +522,7 @@ final class AvalonFeaturesUITests: XCTestCase {
 
     func testMapLabelsAndFlyIn() {
         let app = launch(tab: "map")
-        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km' OR label CONTAINS ' mi'")).firstMatch
+        let pin = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km' OR (label CONTAINS ' mi' AND NOT label CONTAINS ' min')")).firstMatch
         guard pin.waitForExistence(timeout: 25) else {
             shot(app, "map-no-pins")
             XCTFail("no places found (location or network)")

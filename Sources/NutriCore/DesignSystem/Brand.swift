@@ -98,7 +98,7 @@ struct LaunchHandoff: View {
                     .opacity(leaving && !handsOver ? 0 : 1)
                 // The name, under the rune (which stays exactly where the launch screen put it).
                 Text(verbatim: "AVALON")
-                    .font(.display(17)).tracking(7)
+                    .font(.wordmark(17)).tracking(7)
                     .foregroundColor(Color.ncPrimary)
                     .opacity(named && (!leaving || handsOver) ? 0.92 : 0)
                     .offset(y: 62 + (named ? 0 : 8))

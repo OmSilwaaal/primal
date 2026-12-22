@@ -23,7 +23,7 @@ final class LocalStore: ObservableObject {
         "goalCalendarIdentifier", "goalsToCalendar", "sunGoalMinutes", "sunTimerStart", "sunTimerExposure",
         "dietMode", "dietStartDate", "fatPctMin", "fatPctMax", "healthPrimingPending",
         "dailyBriefLastShown", "dailyBriefSeenDay", "targetHitDay", "carefulFoodTips",
-        "pendingUnpublish", "pendingMealPurge",
+        "pendingUnpublish", "pendingMealPurge", "tourSeen",
     ]
 
     /// Which account has which database file, by lowercase account id (or `guest`).

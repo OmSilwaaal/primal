@@ -64,7 +64,7 @@ enum UITestLaunch {
         guard ProcessInfo.processInfo.arguments.contains("-uiTestFresh") else { return false }
         // Written as explicit "off" values (not removed), so nothing in another defaults domain can show through.
         let defaults = UserDefaults.standard
-        for key in ["isGuest", "hasCompletedOnboarding", "guestDismissedPaywall"] { defaults.set(false, forKey: key) }
+        for key in ["isGuest", "hasCompletedOnboarding", "guestDismissedPaywall", AppTour.seenKey] { defaults.set(false, forKey: key) }
         defaults.set(0, forKey: "legalAcceptedVersion")
         defaults.removeObject(forKey: "legalAcceptedAt")
         return true

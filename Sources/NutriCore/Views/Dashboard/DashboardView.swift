@@ -104,6 +104,12 @@ struct DashboardView: View {
         hydrations.first(where: { Calendar.current.isDateInToday($0.date) })
     }
 
+    /// Ask appears in place (it brings itself in), without the cover's own slide.
+    private func openAsk() {
+        var still = Transaction(); still.disablesAnimations = true
+        withTransaction(still) { showAsk = true }
+    }
+
     /// Creates today's hydration row if it doesn't exist yet.
     private func ensureRecords() {
         if todaysHydration == nil { modelContext.insert(DailyHydration()) }
@@ -115,15 +121,17 @@ struct DashboardView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { scroller in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: Bento.gap) {
                     BentoHomeHeader(day: selectedDay, onToday: isToday ? nil : { select(Calendar.current.startOfDay(for: .now)) },
-                                    weather: weather.current, onWeather: gate(openWeather), onAsk: gate { showAsk = true }) {
+                                    weather: weather.current, onWeather: gate(openWeather), onAsk: gate(openAsk)) {
                         DaySummaryCard(day: selectedDay, calories: dayMeals.totalCalories, goal: goals.calories,
                                        protein: dayMeals.totalProtein, carbs: dayMeals.totalCarbs, fat: dayMeals.totalFat,
                                        waterLitres: (drinksMl + foodWaterMl) / 1000, sunMinutes: daySunMinutes)
                     }
                     .padding(.top, 8)
+                    .id("header")
                     // The first-open reminder under the chat button hangs over the tile below.
                     .zIndex(1)
                     // While rearranging, the edit bar takes the header's place.
@@ -149,7 +157,7 @@ struct DashboardView: View {
                 }
                 // Touch and hold a tile to lift it (see HomeHoldRecognizer: a swipe always scrolls the page).
                 .background {
-                    HomeHoldRecognizer(canBegin: { section(at: $0) != nil },
+                    HomeHoldRecognizer(canBegin: { !AppTour.shared.isRunning && section(at: $0) != nil },
                                        began: { point in if let s = section(at: point) { pickUp(s, at: point.y) } },
                                        moved: { carry(to: $0.y) },
                                        ended: { drop() })
@@ -158,7 +166,22 @@ struct DashboardView: View {
                 .padding(.horizontal, Bento.margin)
                 .padding(.bottom, 120)
             }
-            .scrollDisabled(dragging != nil)
+            .scrollDisabled(dragging != nil || AppTour.shared.isRunning)
+            // The tour brings what it's pointing at into view.
+            .onChange(of: AppTour.shared.index) { _, _ in
+                guard let step = AppTour.shared.step, step.tab == .home else { return }
+                endEditing()
+                if !isToday { select(Calendar.current.startOfDay(for: .now)) }
+                withAnimation(Motion.page) {
+                    switch step.target {
+                    case .addFood: scroller.scrollTo(HomeSection.addFood, anchor: .center)
+                    case .water: scroller.scrollTo(HomeSection.waterSun, anchor: .center)
+                    case .ring: scroller.scrollTo(HomeSection.calories, anchor: .top)   // room for the card below
+                    default: scroller.scrollTo("header", anchor: .top)
+                    }
+                }
+            }
+            }
             .glassLightFollowsScroll()
             .sharedBackdropRoot()
             .overlay(alignment: .top) {
@@ -189,9 +212,22 @@ struct DashboardView: View {
                 if args.contains("-uiTestWeather") { openWeather() }
             }
             #endif
-            .sheet(isPresented: $showAsk) { AskChatView(meals: meals) }
+            // Over the page rather than a sheet: Ask blurs Home itself, then brings it back into focus.
+            .environment(\.pageVisible, pageVisible && !showAsk)
+            .fullScreenCover(isPresented: $showAsk) {
+                AskChatView(meals: meals, isPresented: $showAsk).presentationBackground(.clear)
+            }
+            .onChange(of: showAsk) { _, up in if !up { AppTour.shared.did(.asked) } }
+            .onChange(of: showWater) { _, up in if !up { AppTour.shared.did(.openedWater) } }
             .sheet(isPresented: $showWater) {
                 WaterSheet(drinksMl: drinksMl, foodMl: foodWaterMl, onAdd: { ml in
+                    guard !AppTour.shared.isRunning else {
+                        // Practice, during the tour: the tile ripples, nothing is saved.
+                        waterRipple += 1
+                        Haptics.success()
+                        ToastCenter.shared.show(String(localized: "Nice! Practice only, nothing was saved"), branded: true)
+                        return
+                    }
                     guard let hydration = todaysHydration else { return }
                     let ounces = ml / WaterSheet.mlPerOunce
                     withAnimation(Motion.page) { hydration.waterOunces += ounces }
@@ -318,10 +354,12 @@ struct DashboardView: View {
                 ("Carbs", dayMeals.totalCarbs, goals.carbohydrates),
                 ("Fat", dayMeals.totalFat, goals.fat),
             ])
+            .tourTarget(.ring)
         case .addFood:
             // Logging is for today; on a past day the bar steps aside (it shows while rearranging).
             if isToday || editing {
                 AddFoodBar(onSearch: gate(onSearch), onVoice: gate(onVoice))
+                    .tourTarget(.addFood)
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
             }
         case .waterSun:
@@ -354,6 +392,7 @@ struct DashboardView: View {
             .buttonStyle(PressScaleStyle())
             .disabled(!isToday)
             .accessibilityHint(isToday ? "Adds water" : "")
+            .tourTarget(.water)
         } right: {
             Button(action: gate { showSun = true }) {
                 BentoTile(title: "Sun", value: "\(Int(daySunMinutes))", detail: "of \(sunGoal) min",
@@ -782,8 +821,9 @@ private struct BentoHomeHeader<Card: View>: View {
                 .buttonStyle(.bentoRound)
                 .accessibilityLabel("Ask Avalon")
                 .accessibilityHint("Ask about food or your meals")
+                .tourTarget(.ask)
                 .overlay(alignment: .bottomTrailing) {
-                    if showHint { hint.fixedSize().offset(x: 6, y: 50).transition(.scale(scale: 0.85, anchor: .topTrailing).combined(with: .opacity)) }
+                    if showHint, !AppTour.shared.isRunning { hint.fixedSize().offset(x: 6, y: 50).transition(.scale(scale: 0.85, anchor: .topTrailing).combined(with: .opacity)) }
                 }
                 ShareCardButton(title: "Share day", round: true, card: shareCard)
             }
@@ -1101,6 +1141,8 @@ struct WaterSheet: View {
             .frame(maxWidth: .infinity)
             .accessibilityHidden(true)
 
+            WaterGlasses(millilitres: amount)
+
             LineRuler(amount: $amount, range: 50...1500, step: 50, major: 250, spokenUnit: "millilitres") { ml in
                 ml >= 1000 ? "\(Self.exactLitres(Double(ml))) L" : "\(ml)"
             }
@@ -1118,7 +1160,7 @@ struct WaterSheet: View {
         }
         .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 6)
         .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(drinksMl >= 1 ? 420 : 380)])
+        .presentationDetents([.height(drinksMl >= 1 ? 520 : 480)])
         .liquidGlassSheetBackground()
         .presentationCornerRadius(Bento.radius)
     }

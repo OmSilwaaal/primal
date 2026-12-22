@@ -28,17 +28,40 @@ final class AskChatUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Which of my foods has the most iron?", "the hint should be gone")
         app.buttons["Send"].firstMatch.tap()
 
-        let question = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'You: Which of my foods has the most iron?'")).firstMatch
-        XCTAssertTrue(question.waitForExistence(timeout: 5), "the question isn't in the chat")
         // A guest has no Pro, so the phone answers from the sample log: a ranking of iron, or "nothing recorded".
         let answer = app.descendants(matching: .any).matching(NSPredicate(
             format: "label CONTAINS[c] 'most iron per serving' OR label CONTAINS[c] 'has iron recorded'")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "no answer")
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.lifetime = .keepAlways; add(shot)
-        XCTAssertEqual((field.value as? String).map { $0 == "Ask about food or your meals" || $0.isEmpty }, true,
-                       "the field clears after sending")
+        // What was asked only stays as the box's hint (which has no value of its own), ready to be typed over.
+        XCTAssertNotEqual(field.value as? String, "Which of my foods has the most iron?")
+        sleep(1)
+        let settled = XCTAttachment(screenshot: app.screenshot()); settled.name = "tour-answer"; settled.lifetime = .keepAlways; add(settled)
 
+        // Asking again blurs the first answer away.
+        field.tap()
+        field.typeText("Which of my foods has the most zinc?")
+        app.buttons["Send"].firstMatch.tap()
+        let second = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS[c] 'most zinc per serving' OR label CONTAINS[c] 'has zinc recorded'")).firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 10), "no second answer")
+        XCTAssertFalse(answer.exists, "the first answer is still there")
+
+        // A short swipe comes back; a long one leaves.
+        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        mid.press(forDuration: 0.03, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)),
+                  withVelocity: 100, thenHoldForDuration: 0.3)
+        sleep(1)
+        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable, "a short swipe closed Ask")
+        mid.press(forDuration: 0.03, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+        XCTAssertTrue(field.waitForNonExistence(timeout: 4), "swiping down didn't close Ask")
+        XCTAssertTrue(bar.isHittable, "Home isn't back")
+
+        // And with Close.
+        bar.tap()
+        XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
         app.buttons["Close"].firstMatch.tap()
-        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.waitForNonExistence(timeout: 4))
     }
 }

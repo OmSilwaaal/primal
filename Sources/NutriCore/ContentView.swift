@@ -58,6 +58,24 @@ struct ContentView: View {
     @State private var briefFromLaunch = true
     @Environment(\.scenePhase) private var scenePhase
 
+    @State private var tour = AppTour.shared
+    /// Pages following a swipe (see PageSwipe.swift).
+    @State private var pager = PagePager()
+    @State private var width: CGFloat = 0
+    /// Map and Scan while pages glide: the one being left stays until it's off the screen, the one being swiped to
+    /// is built as it arrives, so neither the camera nor the map starts up in the middle of the movement.
+    @State private var leaving: AppTab?
+    @State private var awaiting: AppTab?
+    /// Drawn in place of Map and Scan while a swipe brings one in.
+    @State private var placeholder: AppTab?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(HealthPrimingView.pendingKey) private var healthPrimingPending = false
+
+    /// The tour starts by itself once nothing else is up: no brief, no Apple Health offer, the app in front.
+    private var tourCanStart: Bool {
+        !briefUp && !healthPrimingPending && search == nil && scenePhase == .active && !tour.isRunning && AppTour.isDue
+    }
+
     init(initialTab: AppTab = .home) { _tab = State(initialValue: initialTab) }
 
     private func openBrief() {
@@ -83,30 +101,59 @@ struct ContentView: View {
                             // Under the brief nothing shows, so the page's continuous drawing (the 3D trophy, the
                             // tiles' light) pauses while it's up and its entrance has the GPU to itself.
                             .environment(\.pageVisible, tab == t && !briefUp)
-                            .opacity(tab == t ? 1 : 0)
+                            .modifier(PageSlide(pager: pager, index: t.rawValue, selected: tab == t, width: width))
                             .allowsHitTesting(tab == t)
                             .accessibilityHidden(tab != t)
                     }
                 }
-                if tab == .map { PlacesMapView().transition(.opacity) }
-                if tab == .scan { CameraView(onClose: { select(.home) }).transition(.opacity) }
+                if let t = placeholder {
+                    PagePlaceholder(tab: t)
+                        .modifier(PageSlide(pager: pager, index: t.rawValue, selected: true, width: width))
+                        .id(t)
+                        .transition(.opacity)
+                }
+                if builds(.map) {
+                    PlacesMapView()
+                        .modifier(PageSlide(pager: pager, index: AppTab.map.rawValue, selected: true, width: width))
+                        .transition(.opacity)
+                }
+                if builds(.scan) {
+                    CameraView(onClose: { select(.home) })
+                        .modifier(PageSlide(pager: pager, index: AppTab.scan.rawValue, selected: true, width: width))
+                        .transition(.opacity)
+                }
             }
             .ignoresSafeArea(edges: .bottom)
             // Hidden under the daily brief, fading in as it's swiped away.
             .revealedByBrief(briefUp)
-            // Swipe in from either edge to move to the next or previous page, like turning pages. Only the edges, so
-            // it never fights the Data wheel, Home's date wheel or the map, which all swipe sideways themselves.
-            .overlay {
-                if !childHidesTabBar && !showsPushedScreen {
-                    PageSwipeEdges { step($0) }
-                }
+            // Swipe sideways to turn the page.
+            .background {
+                PageSwipeRecognizer(enabled: !childHidesTabBar && !showsPushedScreen && !tour.isRunning && !briefUp,
+                                    began: beginSwipe,
+                                    moved: { points in
+                                        let by = pages(points)
+                                        pager.follow(by, page: tab.rawValue, last: AppTab.profile.rawValue)
+                                        let next = AppTab(rawValue: tab.rawValue + (by > 0 ? 1 : -1))
+                                        let sketch = next == .map || next == .scan ? next : nil
+                                        if placeholder != sketch { placeholder = sketch }
+                                    },
+                                    ended: endSwipe)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
 
             if !childHidesTabBar {
                 VitalisTabBar(selected: tab) { select($0) }
                     .revealedByBrief(briefUp)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .zIndex(35)
+            }
+
+            if tour.isRunning {
+                TourOverlay { select($0, forTour: true) }.transition(.opacity).zIndex(55)
+            }
+
+            if tour.opening != nil {
+                HomeOpener(covered: { tour.openerCovered() }, finished: { tour.openerFinished() }).zIndex(58)
             }
 
             ToastOverlay().zIndex(60)
@@ -120,6 +167,23 @@ struct ContentView: View {
                     .zIndex(100)
             }
         }
+        // The kept-alive page beside this one is built while nothing is moving, so the first swipe to it is smooth too.
+        .task(id: tab) {
+            guard let beside: AppTab = [.map: .home, .scan: .data, .data: .profile, .profile: .data][tab],
+                  !visited.contains(beside) else { return }
+            try? await Task.sleep(for: .seconds(0.9))
+            if !Task.isCancelled, !pager.moving { visited.formUnion([tab, beside]) }
+        }
+        .task(id: tourCanStart) {
+            guard tourCanStart else { return }
+            // Let the launch animation finish and Home settle first.
+            try? await Task.sleep(for: .seconds(1.8))
+            if !Task.isCancelled, tourCanStart { tour.start() }
+        }
+        .onChange(of: tour.isRunning) { _, on in if on { select(.home, forTour: true) } }
+        .onChange(of: search == nil) { _, closed in if closed { tour.did(.searchedFood) } }
+        .onChange(of: briefUp) { _, up in if !up { tour.did(.sawBrief) } }
+        .onDisappear { tour.stop() }
         // Opened again from Profile, or the first time the app comes to the front on a new day.
         .onReceive(NotificationCenter.default.publisher(for: DailyBriefGate.openRequest)) { _ in openBrief() }
         .onChange(of: scenePhase) { _, phase in
@@ -137,6 +201,12 @@ struct ContentView: View {
         .tint(Mono.text)
         .background(Color.ncBg.ignoresSafeArea())
         .onAppear {
+            pager.arriving = { if awaiting != nil { withAnimation(Motion.small) { awaiting = nil; placeholder = nil } } }
+            pager.arrived = {
+                if leaving != nil { leaving = nil }
+                if awaiting != nil { withAnimation(Motion.small) { awaiting = nil } }
+                if placeholder != nil { placeholder = nil }
+            }
             Backdrop.prewarm()
             if SceneMixer.shared.active != (tab == .data) { SceneMixer.shared.active = tab == .data }
         }
@@ -152,26 +222,66 @@ struct ContentView: View {
         }
     }
 
-    /// The page `by` steps along the tab bar's order (Home, Map, Scan, Data, Profile), stopping at the ends.
-    private func step(_ by: Int) {
-        let order: [AppTab] = [.home, .map, .scan, .data, .profile]
-        guard let i = order.firstIndex(of: tab), order.indices.contains(i + by) else { return }
-        select(order[i + by])
+    /// Whether Map or Scan exists right now.
+    private func builds(_ t: AppTab) -> Bool { (tab == t && awaiting != t) || leaving == t }
+
+    // MARK: Swiping
+
+    /// Points across the screen as pages along the tab bar (Home, Map, Scan, Data, Profile).
+    private func pages(_ points: CGFloat) -> Double {
+        let forwards = UIView.userInterfaceLayoutDirection(for: .unspecified) == .rightToLeft ? points : -points
+        return Double(forwards / max(1, width))
     }
 
-    private func select(_ new: AppTab) {
-        guard new != tab else { return }
+    private func beginSwipe() {
+        // Let go of anything being typed, and have both neighbours there to come in.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        let near = [tab.rawValue - 1, tab.rawValue + 1].compactMap(AppTab.init).filter { [.home, .data, .profile].contains($0) }
+        if !near.allSatisfy(visited.contains) || !visited.contains(tab) { visited.formUnion(near + [tab]) }
+        pager.grab(page: tab.rawValue)
+    }
+
+    /// A flick, or a drag past a third of the screen, turns the page; anything less springs back.
+    private func endSwipe(_ points: CGFloat, _ speed: CGFloat) {
+        let moved = pages(points), velocity = pages(speed)
+        let by = abs(velocity) > 0.9 ? (velocity > 0 ? 1 : -1) : abs(moved) > 0.33 ? (moved > 0 ? 1 : -1) : 0
+        // A flick back the way it came cancels the turn rather than turning the other way.
+        let next = AppTab(rawValue: tab.rawValue + (Double(by) * moved > 0 ? by : 0)) ?? tab
+        if next != tab {
+            if tab == .map || tab == .scan { leaving = tab }
+            awaiting = next == .map || next == .scan ? next : nil
+            turn(to: next)
+        }
+        pager.release(to: next.rawValue, velocity: velocity, instant: reduceMotion)
+    }
+
+    /// The tab itself changes as the finger lifts; the pages are already on their way.
+    private func turn(to new: AppTab) {
+        Haptics.selection()
+        forward = new > tab
+        tab = new
+        showScenes(for: new)
+    }
+
+    private func showScenes(for new: AppTab) {
+        // Data's scenes fade in and out a little slower than the content, so the photo change reads as one move.
+        if SceneMixer.shared.active != (new == .data) {
+            withAnimation(Motion.sheet) { SceneMixer.shared.active = new == .data }
+        }
+    }
+
+    private func select(_ new: AppTab, forTour: Bool = false) {
+        guard new != tab, forTour || tour.allows(new) else { return }
+        defer { tour.did(.openedTab(new)) }
         Haptics.selection()
         // Set the direction first, then change tab on the next pass, so the outgoing screen's removal
         // transition already knows which way to go.
         forward = new > tab
         // Only write what changes: every write re-renders whatever reads it, mid-switch.
         if !visited.contains(tab) || !visited.contains(new) { visited.formUnion([tab, new]) }
+        pager.cancel()
         withAnimation(Motion.small) { tab = new }
-        // Data's scenes fade in and out a little slower than the content, so the photo change reads as one move.
-        if SceneMixer.shared.active != (new == .data) {
-            withAnimation(Motion.sheet) { SceneMixer.shared.active = new == .data }
-        }
+        showScenes(for: new)
     }
 }
 
@@ -182,47 +292,12 @@ extension EnvironmentValues {
     @Entry var pageVisible: Bool = true
 }
 
-// MARK: - Page swiping
+// MARK: - Pushed screens
 
 /// Set by Home and Profile while a screen is pushed on their stack.
 struct ShowsPushedScreenKey: PreferenceKey {
     static let defaultValue = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
-}
-
-/// Two thin strips along the screen's sides that catch a sideways swipe starting there: in from the right edge is
-/// the next page, in from the left the previous one. A flick counts, or a drag of about a fifth of the screen.
-private struct PageSwipeEdges: View {
-    let onStep: (Int) -> Void
-    private let width: CGFloat = 22
-
-    var body: some View {
-        HStack(spacing: 0) {
-            strip(direction: -1)
-            Spacer(minLength: 0).allowsHitTesting(false)
-            strip(direction: 1)
-        }
-        .ignoresSafeArea(edges: .horizontal)
-        .accessibilityHidden(true)   // VoiceOver uses the tab bar
-    }
-
-    private func strip(direction: Int) -> some View {
-        Color.clear
-            .frame(width: width)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 14, coordinateSpace: .global)
-                    .onEnded { value in
-                        let dx = value.translation.width, dy = value.translation.height
-                        let thrown = value.predictedEndTranslation.width
-                        // Inwards from this edge: leftwards from the right edge, rightwards from the left.
-                        let inward = direction > 0 ? -dx : dx
-                        let inwardThrow = direction > 0 ? -thrown : thrown
-                        guard abs(dx) > abs(dy) * 1.5, inward > 40 || inwardThrow > 140 else { return }
-                        onStep(direction)
-                    }
-            )
-    }
 }
 
 // MARK: - Tab bar
@@ -283,6 +358,7 @@ struct VitalisTabBar: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .tourTarget(.tab(item.tab))
                 .accessibilityLabel(LocalizedStringKey(item.label))
                 .accessibilityAddTraits(on ? .isSelected : [])
                 // Labels stay at standard size (like the system tab bar); long-press shows them enlarged.

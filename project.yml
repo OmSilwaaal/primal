@@ -58,6 +58,8 @@ targets:
           - UIInterfaceOrientationPortrait
         UIAppFonts:
           - ArchivoBlack-Regular.ttf
+          - Inter-Light.ttf
+          - Inter-Medium.ttf
           - IBMPlexMono-Regular.ttf
           - IBMPlexMono-Medium.ttf
           - IBMPlexMono-SemiBold.ttf

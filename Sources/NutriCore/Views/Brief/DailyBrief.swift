@@ -270,7 +270,7 @@ struct DailyBrief: View {
                 .frame(width: 48, height: 62)
                 .position(center)
             Text(verbatim: "AVALON")
-                .font(.display(17)).tracking(7)
+                .font(.wordmark(17)).tracking(7)
                 .foregroundColor(Color.ncPrimary)
                 .opacity(0.92)
                 .position(x: center.x, y: center.y + 62)

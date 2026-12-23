@@ -99,7 +99,7 @@ private struct AnimatedLineArt: View {
     let art: LineArt
     let trigger: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.pageVisible) private var pageVisible
+    @Environment(\.page) private var page
     @State private var boostStart: Date?
     /// During a boost the drawing races, so it's drawn every frame; the slow idle roll moves a third of a point a
     /// frame and looks the same at 30.
@@ -114,7 +114,7 @@ private struct AnimatedLineArt: View {
                     frame(at: .now, still: true)
                 } else {
                     // Paused on a tab kept alive behind the current one.
-                    TimelineView(.animation(minimumInterval: boosting ? 1.0 / 60 : 1.0 / 30, paused: !pageVisible)) { context in
+                    TimelineView(.animation(minimumInterval: boosting ? 1.0 / 60 : 1.0 / 30, paused: !(page?.visible ?? true))) { context in
                         frame(at: context.date, still: false)
                     }
                 }

@@ -305,7 +305,8 @@ private struct PhoneTilt: ViewModifier {
     let maxPitch: Double
     @StateObject private var tilt = CardTilt()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.pageVisible) private var pageVisible
+    @Environment(\.page) private var page
+    private var pageVisible: Bool { page?.visible ?? true }
 
     func body(content: Content) -> some View {
         let r = reduceMotion ? 0 : tilt.roll, p = reduceMotion ? 0 : tilt.pitch
@@ -339,7 +340,8 @@ struct VitalisCard: View {
     /// Printed as VALID THRU MM/YY: when the membership runs until.
     var expires: Date? = nil
     @StateObject private var tilt = CardTilt()
-    @Environment(\.pageVisible) private var pageVisible
+    @Environment(\.page) private var page
+    private var pageVisible: Bool { page?.visible ?? true }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 

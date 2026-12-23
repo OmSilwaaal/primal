@@ -51,6 +51,9 @@ final class GlassLight {
     /// Moving at full frame rate (true), or at rest with only the breathing changing.
     private var moving = true
 
+    /// Pages are sliding: the light waits, leaving every frame to the movement.
+    var held = false
+
     private let motion = CMMotionManager()
     private var link: CADisplayLink?
     private var lastTime: CFTimeInterval = 0
@@ -200,6 +203,7 @@ final class GlassLight {
             let d = target[i] - palette[i]
             colourGap = max(colourGap, Swift.abs(d.x), Swift.abs(d.y), Swift.abs(d.z))
         }
+        if held { return }
         updateColors()
         redrawAll()
 

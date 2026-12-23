@@ -54,7 +54,7 @@ struct DashboardView: View {
     @State private var quietUntil = Date.distantPast
     /// True while a hold-and-drag is under way; resets on its own if the touch is cancelled.
     @State private var frames: [HomeSection: CGRect] = [:]
-    @Environment(\.pageVisible) private var pageVisible
+    @Environment(\.page) private var page
     private static let space = "homeTiles"
 
     init(onSearch: @escaping () -> Void = {}, onVoice: @escaping () -> Void = {}) {
@@ -197,12 +197,15 @@ struct DashboardView: View {
                 let saved = HomeLayout.order(from: stored)
                 if saved != order, dragging == nil { withAnimation(Motion.page) { order = saved } }
             }
-            .onChange(of: pageVisible) { _, visible in if !visible { endEditing() } }
+            .onPageVisible { if !$0 { endEditing() } }
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Home") // names the back button on pushed screens
             .navigationDestination(item: $pushed) { $0.destination }
             .sheet(item: $editingMeal) { MealEditSheet(meal: $0) }
             #if DEBUG
+            .onReceive(NotificationCenter.default.publisher(for: PerfScript.ask)) { note in
+                if note.object as? Bool == true { openAsk() } else { NotificationCenter.default.post(name: AskChatView.closeRequest, object: nil) }
+            }
             // Screenshots: `-uiTestWater` / `-uiTestSun` / `-uiTestWeather` open those sheets.
             .task {
                 try? await Task.sleep(for: .milliseconds(800))
@@ -213,11 +216,13 @@ struct DashboardView: View {
             }
             #endif
             // Over the page rather than a sheet: Ask blurs Home itself, then brings it back into focus.
-            .environment(\.pageVisible, pageVisible && !showAsk)
             .fullScreenCover(isPresented: $showAsk) {
                 AskChatView(meals: meals, isPresented: $showAsk).presentationBackground(.clear)
             }
-            .onChange(of: showAsk) { _, up in if !up { AppTour.shared.did(.asked) } }
+            .onChange(of: showAsk) { _, up in
+                page?.covered = up
+                if !up { AppTour.shared.did(.asked) }
+            }
             .onChange(of: showWater) { _, up in if !up { AppTour.shared.did(.openedWater) } }
             .sheet(isPresented: $showWater) {
                 WaterSheet(drinksMl: drinksMl, foodMl: foodWaterMl, onAdd: { ml in
@@ -295,7 +300,11 @@ struct DashboardView: View {
             }
             .onChange(of: todaySnapshot) { _, _ in publishSnapshot() }
             // Back on Home from another tab (or Settings): anything recurring that has come due.
-            .onChange(of: pageVisible) { _, visible in if visible { logRecurringMeals() } }
+            // Once the page has finished arriving.
+            .onPageVisible { visible in
+                guard visible else { return }
+                Task { try? await Task.sleep(for: .seconds(0.7)); logRecurringMeals() }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
                 followNewDay()
             }
@@ -1263,6 +1272,8 @@ struct SunSheet: View {
             .frame(maxWidth: .infinity)
             .accessibilityHidden(true)
 
+            SunRays(minutes: amount, goal: goal)
+
             LineRuler(amount: $amount, range: 5...120, step: 5, major: 15, spokenUnit: "minutes") { "\($0)" }
                 .padding(.horizontal, -20)
 
@@ -1278,7 +1289,7 @@ struct SunSheet: View {
         }
         .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 6)
         .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(lastAdded == nil ? 380 : 420)])
+        .presentationDetents([.height(lastAdded == nil ? 540 : 580)])
         .liquidGlassSheetBackground()
         .presentationCornerRadius(Bento.radius)
     }

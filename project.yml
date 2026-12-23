@@ -88,6 +88,10 @@ targets:
         - NutriCoreTests
         - NutriCoreUITests
     settings:
+      configs:
+        Debug:
+          # `AVALON_OPT=-O` on the command line measures the app at its real speed with the debug tools still in.
+          SWIFT_OPTIMIZATION_LEVEL: "$(AVALON_OPT:default=-Onone)"
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.omsilwal.NutriCorePrimal
         DEVELOPMENT_TEAM: H5KUB3S9FY

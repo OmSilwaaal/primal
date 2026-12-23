@@ -30,6 +30,14 @@ final class SocialService: ObservableObject {
     private var pendingSync: (meals: [MealEntry], goals: NutrientGoals)?
 
     /// The signed-in account. A guest's anonymous session (made for AI) isn't an account, so it isn't social.
+    static var isDemo: Bool {
+        #if DEBUG
+        demo != nil
+        #else
+        false
+        #endif
+    }
+
     var myId: UUID? {
         #if DEBUG
         if let demo = Self.demo { return demo.me }

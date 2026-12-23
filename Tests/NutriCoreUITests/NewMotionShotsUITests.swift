@@ -26,6 +26,20 @@ final class NewMotionShotsUITests: XCTestCase {
         app.buttons["Data"].firstMatch.tap(); sleep(2); shot(app, "data")
     }
 
+    @MainActor func testSun() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestTabs", "-uiTestTab", "home", "-uiTestSun"]
+        app.launch()
+        let ruler = app.descendants(matching: .any)["Amount"].firstMatch
+        XCTAssertTrue(ruler.waitForExistence(timeout: 10))
+        sleep(2); shot(app, "sun-15")
+        ruler.swipeLeft(velocity: .slow); sleep(1); shot(app, "sun-more")
+        for _ in 0..<4 { ruler.swipeLeft(velocity: .fast) }
+        sleep(1); shot(app, "sun-full")
+        for _ in 0..<5 { ruler.swipeRight(velocity: .fast) }
+        sleep(1); shot(app, "sun-least")
+    }
+
     @MainActor func testOpenerThenHome() {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestTabs", "-uiTestTab", "home", "-showTour"]

@@ -61,6 +61,13 @@ struct ContentView: View {
     @State private var tour = AppTour.shared
     /// Pages following a swipe (see PageSwipe.swift).
     @State private var pager = PagePager()
+    /// The page being drawn ahead of time.
+    @State private var drawing: AppTab?
+    /// When the page last changed; getting pages ready ahead of time keeps well clear of it.
+    @State private var turned = TurnClock()
+    private final class TurnClock { var last = Date.distantPast }
+    private var quiet: Bool { !pager.moving && Date().timeIntervalSince(turned.last) > 1.2 }
+    @State private var presence: [AppTab: PagePresence] = [.home: .init(front: false), .data: .init(front: false), .profile: .init(front: false)]
     @State private var width: CGFloat = 0
     /// Map and Scan while pages glide: the one being left stays until it's off the screen, the one being swiped to
     /// is built as it arrives, so neither the camera nor the map starts up in the middle of the movement.
@@ -97,11 +104,12 @@ struct ContentView: View {
             ZStack {
                 ForEach([AppTab.home, .data, .profile], id: \.self) { t in
                     if visited.contains(t) || tab == t {
-                        page(t)
+                        KeptPage(tab: t, search: $search)
+                            .equatable()   // the shell changing (a tab, a swipe) never redraws a page
                             // Under the brief nothing shows, so the page's continuous drawing (the 3D trophy, the
                             // tiles' light) pauses while it's up and its entrance has the GPU to itself.
-                            .environment(\.pageVisible, tab == t && !briefUp)
-                            .modifier(PageSlide(pager: pager, index: t.rawValue, selected: tab == t, width: width))
+                            .environment(\.page, presence[t])
+                            .modifier(PageSlide(pager: pager, index: t.rawValue, selected: tab == t, width: width, fades: tour.isRunning, faint: drawing == t))
                             .allowsHitTesting(tab == t)
                             .accessibilityHidden(tab != t)
                     }
@@ -110,17 +118,17 @@ struct ContentView: View {
                     PagePlaceholder(tab: t)
                         .modifier(PageSlide(pager: pager, index: t.rawValue, selected: true, width: width))
                         .id(t)
-                        .transition(.opacity)
+                        .transition(.asymmetric(insertion: .opacity.animation(Motion.small), removal: .identity))
                 }
                 if builds(.map) {
                     PlacesMapView()
                         .modifier(PageSlide(pager: pager, index: AppTab.map.rawValue, selected: true, width: width))
-                        .transition(.opacity)
+                        .transition(.asymmetric(insertion: .opacity.animation(Motion.small), removal: .identity))
                 }
                 if builds(.scan) {
                     CameraView(onClose: { select(.home) })
                         .modifier(PageSlide(pager: pager, index: AppTab.scan.rawValue, selected: true, width: width))
-                        .transition(.opacity)
+                        .transition(.asymmetric(insertion: .opacity.animation(Motion.small), removal: .identity))
                 }
             }
             .ignoresSafeArea(edges: .bottom)
@@ -130,16 +138,12 @@ struct ContentView: View {
             .background {
                 PageSwipeRecognizer(enabled: !childHidesTabBar && !showsPushedScreen && !tour.isRunning && !briefUp,
                                     began: beginSwipe,
-                                    moved: { points in
-                                        let by = pages(points)
-                                        pager.follow(by, page: tab.rawValue, last: AppTab.profile.rawValue)
-                                        let next = AppTab(rawValue: tab.rawValue + (by > 0 ? 1 : -1))
-                                        let sketch = next == .map || next == .scan ? next : nil
-                                        if placeholder != sketch { placeholder = sketch }
-                                    },
+                                    moved: { followSwipe($0) },
                                     ended: endSwipe)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+
+            PageCoverHost().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
 
             if !childHidesTabBar {
                 VitalisTabBar(selected: tab) { select($0) }
@@ -167,18 +171,42 @@ struct ContentView: View {
                     .zIndex(100)
             }
         }
-        // The kept-alive page beside this one is built while nothing is moving, so the first swipe to it is smooth too.
-        .task(id: tab) {
-            guard let beside: AppTab = [.map: .home, .scan: .data, .data: .profile, .profile: .data][tab],
-                  !visited.contains(beside) else { return }
-            try? await Task.sleep(for: .seconds(0.9))
-            if !Task.isCancelled, !pager.moving { visited.formUnion([tab, beside]) }
+        #if DEBUG
+        .task {
+            guard PerfScript.isOn else { return }
+            await PerfScript.run(open: { select($0) }, began: beginSwipe,
+                                 moved: { followSwipe($0) }, ended: { endSwipe($0, $1) })
+        }
+        #endif
+        // Every kept page is built shortly after launch, one at a time and only while nothing is being touched, so
+        // no tab is ever opened cold.
+        .task(id: briefUp) {
+            guard !briefUp else { return }
+            for _ in 0..<40 where !LaunchCue.shared.finished { try? await Task.sleep(for: .milliseconds(100)) }
+            for next in [tab, .home, .data, .profile] where !visited.contains(next) {
+                await Idle.moment { quiet }
+                if Task.isCancelled { return }
+                visited.insert(next)
+                // Drawn once, too faint to see: the first drawing of a page's glass and pictures is the slow one.
+                await Idle.moment { quiet }
+                if Task.isCancelled { return }
+                if next != tab {
+                    drawing = next
+                    try? await Task.sleep(for: .milliseconds(120))
+                    drawing = nil
+                }
+            }
+            await Idle.moment { quiet }
+            if !Task.isCancelled { MapWarmUp.run() }
         }
         .task(id: tourCanStart) {
             guard tourCanStart else { return }
             // Let the launch animation finish and Home settle first.
             try? await Task.sleep(for: .seconds(1.8))
             if !Task.isCancelled, tourCanStart { tour.start() }
+        }
+        .onChange(of: briefUp ? nil : tab, initial: true) { _, front in
+            for (t, page) in presence where page.front != (t == front) { page.front = t == front }
         }
         .onChange(of: tour.isRunning) { _, on in if on { select(.home, forTour: true) } }
         .onChange(of: search == nil) { _, closed in if closed { tour.did(.searchedFood) } }
@@ -206,19 +234,15 @@ struct ContentView: View {
                 if leaving != nil { leaving = nil }
                 if awaiting != nil { withAnimation(Motion.small) { awaiting = nil } }
                 if placeholder != nil { placeholder = nil }
+                // Only now does the photo change, under a still picture: every pane of glass is drawn again for it.
+                if SceneMixer.shared.active != (tab == .data) {
+                    PageCover.shared.show()
+                    showScenes(for: tab, animated: false)
+                }
             }
             Backdrop.prewarm()
+            pager.changed = { GlassLight.shared.held = $0 }
             if SceneMixer.shared.active != (tab == .data) { SceneMixer.shared.active = tab == .data }
-        }
-    }
-
-    @ViewBuilder private func page(_ t: AppTab) -> some View {
-        switch t {
-        case .home: DashboardView(onSearch: { search = .typing },
-                                  onVoice: { search = .voice })
-        case .data: MicronutrientsView()
-        case .profile: ProfileView()
-        default: EmptyView()
         }
     }
 
@@ -238,7 +262,16 @@ struct ContentView: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         let near = [tab.rawValue - 1, tab.rawValue + 1].compactMap(AppTab.init).filter { [.home, .data, .profile].contains($0) }
         if !near.allSatisfy(visited.contains) || !visited.contains(tab) { visited.formUnion(near + [tab]) }
+        PageCover.shared.remove()
         pager.grab(page: tab.rawValue)
+    }
+
+    private func followSwipe(_ points: CGFloat) {
+        let by = pages(points)
+        pager.follow(by, page: tab.rawValue, last: AppTab.profile.rawValue)
+        let next = AppTab(rawValue: tab.rawValue + (by > 0 ? 1 : -1))
+        let sketch = next == .map || next == .scan ? next : nil
+        if placeholder != sketch { placeholder = sketch }
     }
 
     /// A flick, or a drag past a third of the screen, turns the page; anything less springs back.
@@ -257,22 +290,23 @@ struct ContentView: View {
 
     /// The tab itself changes as the finger lifts; the pages are already on their way.
     private func turn(to new: AppTab) {
+        turned.last = Date()
         Haptics.selection()
         forward = new > tab
         tab = new
-        showScenes(for: new)
     }
 
-    private func showScenes(for new: AppTab) {
+    private func showScenes(for new: AppTab, animated: Bool = true) {
         // Data's scenes fade in and out a little slower than the content, so the photo change reads as one move.
         if SceneMixer.shared.active != (new == .data) {
-            withAnimation(Motion.sheet) { SceneMixer.shared.active = new == .data }
+            withAnimation(animated ? Motion.sheet : nil) { SceneMixer.shared.active = new == .data }
         }
     }
 
     private func select(_ new: AppTab, forTour: Bool = false) {
         guard new != tab, forTour || tour.allows(new) else { return }
         defer { tour.did(.openedTab(new)) }
+        turned.last = Date()
         Haptics.selection()
         // Set the direction first, then change tab on the next pass, so the outgoing screen's removal
         // transition already knows which way to go.
@@ -280,17 +314,111 @@ struct ContentView: View {
         // Only write what changes: every write re-renders whatever reads it, mid-switch.
         if !visited.contains(tab) || !visited.contains(new) { visited.formUnion([tab, new]) }
         pager.cancel()
-        withAnimation(Motion.small) { tab = new }
-        showScenes(for: new)
+        // Not `withAnimation`: that would animate, and lay out again, everything on both pages. The old page fades as a
+        // still picture, and the tab bar moves its own highlight.
+        if !tour.isRunning { PageCover.shared.show() }
+        let built = new == .map || new == .scan
+        placeholder = built ? new : nil
+        awaiting = built ? new : nil
+        tab = new
+        showScenes(for: new, animated: tour.isRunning)
+        // Map and Scan are built once the fade is under way, not in its first frame.
+        if built {
+            Task {
+                try? await Task.sleep(for: .milliseconds(240))
+                if tab == new, awaiting == new { withAnimation(Motion.small) { awaiting = nil; placeholder = nil } }
+            }
+        }
+    }
+}
+
+/// One of the pages kept alive. Equal to itself whatever the shell around it does, so SwiftUI leaves it alone.
+private struct KeptPage: View, Equatable {
+    let tab: AppTab
+    @Binding var search: SearchOpening?
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.tab == b.tab }
+
+    var body: some View {
+        switch tab {
+        case .home: DashboardView(onSearch: { search = .typing }, onVoice: { search = .voice })
+        case .data: MicronutrientsView()
+        case .profile: ProfileView()
+        default: EmptyView()
+        }
+    }
+}
+
+/// Waits for a moment when nothing is happening.
+@MainActor enum Idle {
+    /// Returns once the main thread is idle, no finger is scrolling and `ready` holds, a little after the last thing.
+    static func moment(_ ready: @escaping () -> Bool = { true }) async {
+        repeat {
+            try? await Task.sleep(for: .milliseconds(350))
+            // Default mode only: this doesn't run while a scroll view is following a finger.
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                RunLoop.main.perform(inModes: [.default]) { done.resume() }
+            }
+        } while !ready() && !Task.isCancelled
     }
 }
 
 // MARK: - Page visibility
 
-extension EnvironmentValues {
-    /// False on a tab kept alive behind the current one: continuous animations there pause (nothing to see).
-    @Entry var pageVisible: Bool = true
+/// Whether a kept-alive page is the one showing: continuous animations on the others pause (nothing to see). An object
+/// handed down once rather than a value in the environment: changing an environment value makes SwiftUI go over the
+/// whole page, which was a stall on every tab change; this reaches only what reads it.
+@MainActor @Observable final class PagePresence {
+    /// The page is in front.
+    var front: Bool { didSet { update() } }
+    /// Something covers it (Ask).
+    var covered = false { didSet { update() } }
+    private(set) var visible: Bool
+
+    nonisolated init(front: Bool = true) { _front = front; _visible = front }
+
+    @ObservationIgnored private var settling: Task<Void, Never>?
+
+    /// Stops at once; starts again when the page has finished arriving, so its animations never compete with that.
+    private func update() {
+        settling?.cancel()
+        if !(front && !covered) { if visible { visible = false }; return }
+        settling = Task {
+            try? await Task.sleep(for: .milliseconds(420))
+            if !Task.isCancelled, front, !covered, !visible { visible = true }
+        }
+    }
 }
+
+extension EnvironmentValues {
+    /// The page this view is on; nil (sheets, screens of their own) counts as showing.
+    @Entry var page: PagePresence? = nil
+}
+
+/// Passes on whether the page is showing to just the part that needs it, so the whole page isn't redrawn for it.
+struct WhilePageVisible<Content: View>: View {
+    @Environment(\.page) private var page
+    @ViewBuilder let content: (Bool) -> Content
+    var body: some View { content(page?.visible ?? true) }
+}
+
+private struct OnPageVisible: ViewModifier {
+    let action: (Bool) -> Void
+    // In a background view of its own, so the page isn't part of what's updated.
+    func body(content: Content) -> some View { content.background { Watcher(action: action) } }
+
+    private struct Watcher: View {
+        @Environment(\.page) private var page
+        let action: (Bool) -> Void
+        var body: some View { Color.clear.onChange(of: page?.visible ?? true) { _, now in action(now) } }
+    }
+}
+
+extension View {
+    /// The page came to the front (true) or went behind another (false).
+    func onPageVisible(_ action: @escaping (Bool) -> Void) -> some View { modifier(OnPageVisible(action: action)) }
+}
+
 
 // MARK: - Pushed screens
 

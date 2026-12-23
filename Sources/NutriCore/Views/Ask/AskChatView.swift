@@ -4,6 +4,9 @@ import SwiftUI
 /// focus from left to right; asking again blurs it away for the next. The conversation itself carries on for the
 /// session (see `AskChat`), so follow-up questions make sense. Swipe down or to the right, or Close, to go back.
 struct AskChatView: View {
+    #if DEBUG
+    static let closeRequest = Notification.Name("askClose")
+    #endif
     let meals: [MealEntry]
     @Binding var isPresented: Bool
     @ObservedObject private var chat = AskChat.shared
@@ -64,6 +67,9 @@ struct AskChatView: View {
             // Opened again: the last answer is still there.
             if shown == nil, let last = chat.messages.last, last.kind != .question { shown = last }
         }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: Self.closeRequest)) { _ in close() }
+        #endif
         .onDisappear { sendsWhenHeard = false; dictation.stop() }
         .onChange(of: chat.messages) { _, now in
             guard let last = now.last, last.kind != .question else { return }

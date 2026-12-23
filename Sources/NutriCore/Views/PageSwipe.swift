@@ -12,7 +12,8 @@ import UIKit
 /// two pages without redrawing them.
 @MainActor @Observable final class PagePager {
     /// Pages are being dragged, or are gliding to where they'll rest.
-    private(set) var moving = false
+    private(set) var moving = false { didSet { if moving != oldValue { changed?(moving) } } }
+    @ObservationIgnored var changed: ((Bool) -> Void)?
     /// A little quicker to settle than the Data wheel: a page has further to travel.
     let physics = WheelPhysics(omega: 13)
     /// The page the glide is heading for is a few points away: what was waiting for it can be built.
@@ -65,12 +66,16 @@ import UIKit
     }
 }
 
-/// Puts one page in its place while pages are being swiped. At rest it's the plain cross-fade of a tapped tab.
+/// Puts one page in its place while pages are being swiped. At rest only the selected one shows.
 struct PageSlide: ViewModifier {
     let pager: PagePager
     let index: Int
     let selected: Bool
     let width: CGFloat
+    /// During the tour the pages fade themselves (its overlay is on top, so there's no clean picture to fade).
+    var fades = false
+    /// Being drawn ahead of time: there, but too faint to see.
+    var faint = false
     @Environment(\.layoutDirection) private var direction
 
     func body(content: Content) -> some View {
@@ -79,7 +84,8 @@ struct PageSlide: ViewModifier {
         content
             // Only the drawing moves: nothing inside is told its place changed, so nothing is laid out or lit again.
             .modifier(Sideways(x: abs(away) < 1 ? away * width * (direction == .rightToLeft ? -1 : 1) : 0).ignoredByLayout())
-            .opacity(shown ? 1 : 0)
+            // Otherwise a tapped tab changes at once, under `PageCover`'s fading picture of the old page.
+            .animation(fades && !pager.moving ? Motion.small : nil) { $0.opacity(shown ? 1 : faint ? 0.004 : 0) }
     }
 }
 
@@ -115,7 +121,7 @@ extension View {
 }
 
 private struct SidewaysOwner: UIViewRepresentable {
-    @Environment(\.pageVisible) private var visible
+    @Environment(\.page) private var page
 
     final class Marker: UIView { var on = true }
     /// Every marked area on screen. Weak, so they go with their views.
@@ -127,7 +133,7 @@ private struct SidewaysOwner: UIViewRepresentable {
         Self.all.add(view)
         return view
     }
-    func updateUIView(_ view: Marker, context: Context) { view.on = visible }
+    func updateUIView(_ view: Marker, context: Context) { view.on = page?.front ?? true }
 
     @MainActor static func contains(_ point: CGPoint, in window: UIWindow) -> Bool {
         all.allObjects.contains { $0.on && $0.window === window && $0.convert($0.bounds, to: window).contains(point) }

@@ -38,7 +38,7 @@ struct ProfileView: View {
     @State private var trophyShown = false
     /// The last day the daily brief was opened: the trophy tile shows an alert until today's has been seen.
     @AppStorage(DailyBriefGate.seenDayKey) private var briefSeenDay: Double = 0
-    @Environment(\.pageVisible) private var pageVisible
+    @ObservedObject private var auth = AuthManager.shared
     @State private var expanded = false
     /// The extra stats' natural height, measured, so the panel can open to exactly that.
     @State private var extraHeight: CGFloat = 0
@@ -188,7 +188,8 @@ struct ProfileView: View {
     }
 
     private var friendsCaption: String {
-        if social.myId == nil { return "Sign in to add friends" }
+        // Not `social.myId`, which reads the keychain every time it's asked.
+        if !auth.isAuthenticated, !SocialService.isDemo { return "Sign in to add friends" }
         if !social.incoming.isEmpty {
             return social.incoming.count == 1 ? "1 friend request" : "\(social.incoming.count) friend requests"
         }
@@ -249,8 +250,10 @@ struct ProfileView: View {
                             // The daily brief's 3D cup, small, tilting with the phone; just the trophy, no name.
                             ZStack {
                                 if let trophyScene {
-                                    TrophyView(scene: trophyScene, tier: tier,
-                                               active: trophyShown && pageVisible && route == nil && pushed == nil)
+                                    WhilePageVisible { visible in
+                                        TrophyView(scene: trophyScene, tier: tier,
+                                                   active: trophyShown && visible && route == nil && pushed == nil)
+                                    }
                                         .padding(4)
                                         .transition(.opacity)
                                 } else {

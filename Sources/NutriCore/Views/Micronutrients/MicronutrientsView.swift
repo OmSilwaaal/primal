@@ -147,15 +147,25 @@ private struct DataScreen: View {
                                 // No line under the guide card; a blank one keeps the page from jumping.
                                 Text(" ")
                             } else if current.isSeasonal {
-                                Text("\(current.seasonalEaten) of \(current.seasonal.count) in season · last \(SeasonalGuide.window) days")
-                                    .contentTransition(.numericText())
+                                HStack(spacing: 20) {
+                                    Text("\(current.seasonalEaten) of \(current.seasonal.count) in season")
+                                    Text("last \(SeasonalGuide.window) days")
+                                }
+                                .contentTransition(.numericText())
                             } else {
-                                Text("\(current.met) met · \(current.onTrack) on track · \(current.low) low")
-                                    .contentTransition(.numericText())
+                                HStack(spacing: 20) {
+                                    Text("\(current.met) met")
+                                    Text("\(current.onTrack) on track")
+                                    Text("\(current.low) low")
+                                }
+                                .contentTransition(.numericText())
                             }
                         }
-                        .font(.mono(12, .semibold)).tracking(0.9).textCase(.uppercase)
+                        .font(.display(13)).tracking(0.4).textCase(.uppercase)
+                        .monospacedDigit()
                         .foregroundColor(Mono.label)
+                        .padding(.top, -12)   // nearer the card it's about
+                        .accessibilityElement(children: .ignore)
                         .accessibilityHidden(current.kind == .guide)
                         .accessibilityLabel(current.isSeasonal
                             ? "Seasonal: \(current.seasonalEaten) of \(current.seasonal.count) in-season foods eaten in the last \(SeasonalGuide.window) days"

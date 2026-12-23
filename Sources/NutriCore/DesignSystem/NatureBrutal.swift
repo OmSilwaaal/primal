@@ -164,8 +164,17 @@ extension Backdrop {
     nonisolated static func blurred(_ scene: Backdrop) -> UIImage? {
         if let hit = blurCache.object(forKey: scene.rawValue as NSString) { return hit }
         if let ready = UIImage(named: scene.blurredAssetName) {
-            blurCache.setObject(ready, forKey: scene.rawValue as NSString)
-            return ready
+            // The colour lift is worked in once here, not by a full-screen filter on every frame, and the photo is
+            // decoded now rather than when it's first drawn.
+            var image = ready
+            if scene.photoSaturation != 1, let cg = ready.cgImage {
+                let input = CIImage(cgImage: cg)
+                let lifted = input.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: scene.photoSaturation])
+                if let out = CIContext().createCGImage(lifted, from: input.extent) { image = UIImage(cgImage: out) }
+            }
+            image = image.preparingForDisplay() ?? image
+            blurCache.setObject(image, forKey: scene.rawValue as NSString)
+            return image
         }
         guard let source = UIImage(named: scene.assetName), let cg = source.cgImage else { return nil }
         let input = CIImage(cgImage: cg).transformed(by: CGAffineTransform(scaleX: 0.4, y: 0.4))
@@ -247,7 +256,7 @@ private struct SceneLayers: View, Animatable {
             .frame(width: size.width, height: size.height)
             // Crop at 62% across rather than centred (the photo is 2:3, wider than a phone).
             .offset(x: -max(0, size.height * 2 / 3 - size.width) * 0.12)
-            .saturation(scene.photoSaturation)
+            .saturation(Backdrop.blurred(scene) == nil ? scene.photoSaturation : 1)   // already in the blurred photo
             .clipped()
     }
 }
@@ -274,7 +283,7 @@ struct AppBackdrop: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         // Crop at 62% across rather than centred (the photo is 2:3, wider than a phone).
                         .offset(x: -max(0, geo.size.height * 2 / 3 - geo.size.width) * 0.12)
-                        .saturation(Backdrop.current.photoSaturation)
+                        .saturation(Backdrop.blurredImage == nil ? Backdrop.current.photoSaturation : 1)
                         .opacity(intensity)
                         .clipped()
                 }

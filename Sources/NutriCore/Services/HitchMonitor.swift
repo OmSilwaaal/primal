@@ -25,6 +25,11 @@ final class HitchMonitor: NSObject {
         link?.add(to: .main, forMode: .common)
     }
 
+    /// A line saying what's about to happen.
+    static func mark(_ step: String) {
+        shared.handle?.write(Data(String(format: "# %.3f %@\n", Date().timeIntervalSince1970, step).utf8))
+    }
+
     @objc private func tick(_ link: CADisplayLink) {
         defer { last = link.timestamp }
         guard last > 0 else { return }

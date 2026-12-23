@@ -17,6 +17,8 @@ struct DashboardView: View {
     @StateObject private var healthManager = HealthKitManager.shared
 
     var onSearch: () -> Void = {}
+    /// Add food for a day gone by.
+    var onSearchDay: (Date) -> Void = { _ in }
     /// Home's microphone: opens food search already listening.
     var onVoice: () -> Void = {}
     @State private var pushed: SecondaryScreen?
@@ -57,8 +59,9 @@ struct DashboardView: View {
     @Environment(\.page) private var page
     private static let space = "homeTiles"
 
-    init(onSearch: @escaping () -> Void = {}, onVoice: @escaping () -> Void = {}) {
+    init(onSearch: @escaping () -> Void = {}, onVoice: @escaping () -> Void = {}, onSearchDay: @escaping (Date) -> Void = { _ in }) {
         self.onSearch = onSearch
+        self.onSearchDay = onSearchDay
         self.onVoice = onVoice
         // Rows back to the start of the month (eating cycle) or the date wheel's history, whichever is earlier.
         // Days are filtered in memory so the view survives midnight.
@@ -296,7 +299,7 @@ struct DashboardView: View {
                 await healthManager.fetchTodayData()
                 daylight = await healthManager.dailyDaylightMinutes(days: EatingCycle.historyDays)
                 publishSnapshot()
-                await SocialService.shared.sync(meals: meals, goals: profiles.first.map(NutrientGoals.from) ?? .default)
+                await SocialService.shared.sync(meals: meals)
             }
             .onChange(of: todaySnapshot) { _, _ in publishSnapshot() }
             // Back on Home from another tab (or Settings): anything recurring that has come due.
@@ -337,6 +340,7 @@ struct DashboardView: View {
             // Past days: scroll the drum back; the tiles below follow the day it lands on (view-only).
             DateWheel(days: EatingCycle.history(meals: meals, calorieGoal: baseGoals.calories),
                       selected: selectedDay, onSelect: { day in if tapsAllowed { select(day) } })
+                .equatable()   // the same days: nothing to lay out again when the rest of Home changes
                 // To the screen's edges, or inside the panel to its edges.
                 .padding(.horizontal, isGrouped(.dates) ? -Self.groupInset : -Bento.margin)
                 // Back to today sits at the wheel's right end (where today is), so the title never squeezes.
@@ -358,7 +362,9 @@ struct DashboardView: View {
                 }
                 .animation(Motion.small, value: isToday)
         case .calories:
-            CalorieTile(total: dayMeals.totalCalories, goal: goals.calories, isToday: isToday, macros: [
+            CalorieTile(total: dayMeals.totalCalories, goal: goals.calories, isToday: isToday,
+                        burned: isToday ? healthManager.todayActiveEnergy : 0,
+                        added: isToday ? goals.calories - baseGoals.calories : 0, macros: [
                 ("Protein", dayMeals.totalProtein, goals.protein),
                 ("Carbs", dayMeals.totalCarbs, goals.carbohydrates),
                 ("Fat", dayMeals.totalFat, goals.fat),
@@ -373,8 +379,19 @@ struct DashboardView: View {
             }
         case .waterSun:
             waterAndSun
+        case .goals:
+            Button(action: gate { Haptics.tap(); pushed = .goals }) { HomeGoalsTile(day: selectedDay, daylight: daylight) }
+                .buttonStyle(PressScaleStyle())
+                .accessibilityHint("Opens your goals")
         case .meals:
-            MealsTile(meals: dayMeals, readOnly: !isToday, onAdd: gate(onSearch), onEdit: { meal in if tapsAllowed { editingMeal = meal } },
+            MealsTile(meals: dayMeals, isToday: isToday, onAdd: gate { isToday ? onSearch() : onSearchDay(selectedDay) },
+                      onAgain: { foods in
+                          guard tapsAllowed else { return }
+                          Haptics.success()
+                          withAnimation(Motion.page) { MealLogger.logAgain(foods, in: modelContext) }
+                          ToastCenter.shared.show(foods.count == 1 ? "Logged — \(foods[0].foodName.components(separatedBy: ",").first ?? foods[0].foodName)" : "Logged \(foods.count) foods", branded: true)
+                      },
+                      onEdit: { meal in if tapsAllowed { editingMeal = meal } },
                       onEditHome: beginEditing) { meal in
                 guard tapsAllowed else { return }
                 Haptics.success()
@@ -612,17 +629,21 @@ struct DashboardView: View {
     /// Today's numbers for the widgets, whatever day Home is showing.
     private var todaySnapshot: WidgetSnapshot {
         let cal = Calendar.current
-        let calorieGoal = NutrientGoals.today(for: profiles.first, activeEnergy: healthManager.todayActiveEnergy).calories
+        let goals = NutrientGoals.today(for: profiles.first, activeEnergy: healthManager.todayActiveEnergy), calorieGoal = goals.calories, eaten = todaysMeals
         let drinksMl = (todaysHydration?.waterOunces ?? 0) * WaterSheet.mlPerOunce
         let manualSun = sunSessions.filter { cal.isDateInToday($0.start) }.reduce(0) { $0 + $1.minutes }
         return WidgetSnapshot(day: cal.startOfDay(for: .now), calories: todaysMeals.totalCalories, calorieGoal: calorieGoal,
                               waterLitres: (drinksMl + FoodWater.millilitres(in: todaysMeals)) / 1000, waterGoalLitres: WaterSheet.goalMl / 1000,
                               sunMinutes: max(manualSun, daylight[cal.startOfDay(for: .now)] ?? 0),
-                              sunGoalMinutes: Double(sunGoal))
+                              sunGoalMinutes: Double(sunGoal),
+                              protein: eaten.totalProtein.rounded(), proteinGoal: goals.protein.rounded(),
+                              carbs: eaten.totalCarbs.rounded(), carbGoal: goals.carbohydrates > 0 ? goals.carbohydrates.rounded() : nil,
+                              fat: eaten.totalFat.rounded(), fatGoal: goals.fat.rounded(), burned: healthManager.todayActiveEnergy.rounded())
     }
 
     private func publishSnapshot() {
         if todaySnapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
+        WatchBridge.shared.send(todaySnapshot, meals: meals)
     }
 
     /// The weather card; asks for location the first time (the card explains why and offers the prompt).
@@ -904,11 +925,16 @@ private struct Triangle: Shape {
 /// The last 30 days as pills on a drum: scroll back through past days and the one that snaps to the centre is the
 /// day Home shows. Tapping a pill spins it there. Today sits at the right end. Each pill's dot tells the day by shape:
 /// filled on target, a ring under or over, faint with nothing logged.
-private struct DateWheel: View {
+private struct DateWheel: View, Equatable {
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.days == b.days && a.selected == b.selected }
+
     let days: [EatingCycle.Day]
     let selected: Date
     let onSelect: (Date) -> Void
     @State private var centered: Date?
+    /// A finger, or the momentum it left, is still turning the wheel.
+    @State private var turning = false
+    @State private var settling: Task<Void, Never>?
 
     private let pillWidth: CGFloat = 50
     private let pillHeight: CGFloat = 68
@@ -937,6 +963,12 @@ private struct DateWheel: View {
                 .safeAreaPadding(.horizontal, max(0, (geo.size.width - pillWidth) / 2))
                 .scrollTargetBehavior(.viewAligned)
                 .scrollPosition(id: $centered, anchor: .center)
+                .modifier(WheelMotion { moving in
+                    turning = moving
+                    // The glass's light rests while the wheel turns, leaving the frame to the wheel.
+                    GlassLight.shared.held = moving
+                    if !moving { commit() }
+                })
                 .scrollClipDisabled()
                 .drumRimFade()
             }
@@ -946,17 +978,29 @@ private struct DateWheel: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .onAppear { centered = selected }
         .onChange(of: centered) { _, new in
-            guard let new, new != selected else { return }
+            guard let new, new != selected || turning else { return }
             Haptics.selection()
-            onSelect(new)
+            // The page behind follows once the wheel has stopped. Changing it for every day that goes past would lay
+            // the whole of Home out again mid-swipe, and pull the wheel back to a day it had already left.
+            settling?.cancel()
+            settling = Task {
+                try? await Task.sleep(for: .milliseconds(180))
+                if !Task.isCancelled, !turning { commit() }
+            }
         }
         .onChange(of: selected) { _, new in
-            if centered != new { withAnimation(Motion.page) { centered = new } }
+            if centered != new, !turning { withAnimation(Motion.page) { centered = new } }
         }
+        .onDisappear { settling?.cancel(); if turning { turning = false; GlassLight.shared.held = false } }
+    }
+
+    private func commit() {
+        settling?.cancel()
+        if let centered, centered != selected { onSelect(centered) }
     }
 
     private func pill(_ day: EatingCycle.Day) -> some View {
-        let on = day.id == selected
+        let on = day.id == (centered ?? selected)
         return Button {
             withAnimation(Motion.page) { centered = day.id }
         } label: {
@@ -973,9 +1017,7 @@ private struct DateWheel: View {
             .background {
                 // The selected day sits on the liquid-glass selector behind the wheel; the others are drawn
                 // see-through glass (system glass morphs under the drum's 3D turn).
-                if !on {
-                    Capsule().fill(Color.clear).liquidGlassPanel(in: Capsule())
-                }
+                Capsule().fill(Color.clear).liquidGlassPanel(in: Capsule()).opacity(on ? 0 : 1)
             }
             .contentShape(Capsule())
         }
@@ -992,6 +1034,19 @@ private struct DateWheel: View {
         case .offTarget: Circle().strokeBorder(ink, lineWidth: 1.5)
         case .upcoming, .empty: Circle().fill(ink.opacity(0.25))
         }
+    }
+}
+
+/// Says when a wheel starts turning and when it has stopped. (Before iOS 18 a wheel can't say, so the page follows
+/// a moment after the last day passed.)
+private struct WheelMotion: ViewModifier {
+    let changed: (Bool) -> Void
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollPhaseChange { old, phase in
+                if old.isScrolling != phase.isScrolling { changed(phase.isScrolling) }
+            }
+        } else { content }
     }
 }
 
@@ -1026,6 +1081,9 @@ private struct CalorieTile: View {
     let total: Double
     let goal: Double
     let isToday: Bool
+    /// Active calories Apple Health measured today, and how many of them raised the target (the rest is already in it).
+    var burned: Double = 0
+    var added: Double = 0
     let macros: [(String, Double, Double)]
 
     private let ringSize: CGFloat = 240
@@ -1048,6 +1106,15 @@ private struct CalorieTile: View {
                     .stroke(Mono.text, style: StrokeStyle(lineWidth: ringWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(Motion.glide(0.6), value: progress)
+                if burned >= 1 {
+                    // What's been burned, inside what's been eaten and on the same scale: a full turn is the day's target.
+                    Circle()
+                        .trim(from: 0, to: goal > 0 ? min(burned / goal, 1) : 0)
+                        .stroke(Color.vitalisLime, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .padding(ringWidth / 2 + 9)
+                        .animation(Motion.glide(0.6), value: burned)
+                }
                 VStack(spacing: 2) {
                     AlgizMark().fill(Mono.text.opacity(reached ? 1 : 0.45))
                         .frame(width: 14, height: 18)
@@ -1066,6 +1133,15 @@ private struct CalorieTile: View {
                     }
                     .lineLimit(1).minimumScaleFactor(0.5)
                     .padding(.top, 8)
+                    if burned >= 1 {
+                        HStack(spacing: 4) {
+                            Image(systemName: "flame").font(.system(size: 11, weight: .light))
+                            Text("\(Int(burned).formatted()) burned")
+                        }
+                        .font(.ui(size: 12)).foregroundColor(.vitalisLime)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.top, 2)
+                    }
                 }
                 .padding(.horizontal, ringWidth + 18)
             }
@@ -1073,7 +1149,7 @@ private struct CalorieTile: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Calories")
-            .accessibilityValue("\(Int(total)) of \(Int(goal)) kcal, \(remaining.value) \(remaining.word)")
+            .accessibilityValue("\(Int(total)) of \(Int(goal)) kcal, \(remaining.value) \(remaining.word)" + (burned >= 1 ? ", \(Int(burned)) burned" + (added >= 1 ? ", which adds \(Int(added)) to today" : "") : ""))
 
             HStack(alignment: .top, spacing: 14) {
                 ForEach(macros, id: \.0) { name, cur, target in
@@ -1170,7 +1246,7 @@ struct WaterSheet: View {
         .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 6)
         .frame(maxHeight: .infinity, alignment: .top)
         .presentationDetents([.height(drinksMl >= 1 ? 520 : 480)])
-        .liquidGlassSheetBackground()
+        .glassSheetBackground()
         .presentationCornerRadius(Bento.radius)
     }
 
@@ -1290,7 +1366,7 @@ struct SunSheet: View {
         .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 6)
         .frame(maxHeight: .infinity, alignment: .top)
         .presentationDetents([.height(lastAdded == nil ? 540 : 580)])
-        .liquidGlassSheetBackground()
+        .glassSheetBackground()
         .presentationCornerRadius(Bento.radius)
     }
 
@@ -1430,6 +1506,9 @@ struct LineRuler: View {
     /// False while the sheet is still presenting: the scroll view reports positions as it settles, which mustn't
     /// overwrite the starting amount.
     @State private var ready = false
+    /// Whether a finger has moved it. Until then any movement is the scroll view's own (it can slide a line or more by
+    /// itself when what's around it is laid out again), and it's put back rather than taken as an amount.
+    @State private var touched = false
     private let spacing: CGFloat = 12
 
     private var values: [Int] { Array(stride(from: range.lowerBound, through: range.upperBound, by: step)) }
@@ -1457,6 +1536,7 @@ struct LineRuler: View {
             .safeAreaPadding(.horizontal, geo.size.width / 2 - 1)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $centred, anchor: .center)
+            .modifier(FirstTouch { if !touched { touched = true } })
             .overlay(alignment: .bottom) {
                 // The fixed marker.
                 Capsule().fill(Mono.text).frame(width: 3, height: 52).padding(.bottom, 22)
@@ -1476,6 +1556,7 @@ struct LineRuler: View {
         }
         .onChange(of: centred) { _, new in
             guard ready, let new, Double(new) != amount else { return }
+            guard touched else { centred = Int(amount); return }
             Haptics.selection()
             amount = Double(new)
         }
@@ -1490,6 +1571,18 @@ struct LineRuler: View {
             }
             amount = next
             centred = Int(next)
+        }
+    }
+
+    /// Calls back when a finger starts to scroll it.
+    private struct FirstTouch: ViewModifier {
+        let action: () -> Void
+        func body(content: Content) -> some View {
+            if #available(iOS 18, *) {
+                content.onScrollPhaseChange { _, phase in if phase == .tracking || phase == .interacting { action() } }
+            } else {
+                content.simultaneousGesture(DragGesture(minimumDistance: 1).onChanged { _ in action() })
+            }
         }
     }
 
@@ -1514,29 +1607,34 @@ struct LineRuler: View {
 /// long-press to remove (confirmed first, since it also leaves Apple Health and friends' feeds) — today only.
 private struct MealsTile: View {
     let meals: [MealEntry]
-    let readOnly: Bool
+    let isToday: Bool
     let onAdd: () -> Void
+    let onAgain: ([MealEntry]) -> Void
     let onEdit: (MealEntry) -> Void
     var onEditHome: () -> Void = {}
     let onDelete: (MealEntry) -> Void
     @State private var pendingDelete: MealEntry?
+    @ObservedObject private var shelf = FoodShelf.shared
+
+    /// Everything eaten at the same sitting: the same part of the day.
+    private func sitting(_ meal: MealEntry) -> [MealEntry] {
+        meals.filter { MealSlot.name(for: $0.date) == MealSlot.name(for: meal.date) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(meals.isEmpty ? "Meals" : "Meals · \(meals.count)").font(.bentoLabel).foregroundColor(Mono.label)
                 Spacer()
-                if !readOnly {
-                    Button(action: onAdd) { Label("Add", systemImage: "plus").padding(.horizontal, 4) }
-                        .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 36))
-                        .fixedSize()
-                        .accessibilityLabel("Log food")
-                }
+                Button(action: onAdd) { Label("Add", systemImage: "plus").padding(.horizontal, 4) }
+                    .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 36))
+                    .fixedSize()
+                    .accessibilityLabel(isToday ? "Log food" : "Log food for this day")
             }
             .padding(.bottom, 4)
 
             if meals.isEmpty {
-                Text(readOnly ? "Nothing logged this day" : "Nothing logged yet. Add a meal or scan one.")
+                Text(isToday ? "Nothing logged yet. Add a meal or scan one." : "Nothing logged this day")
                     .font(.bentoBody).foregroundColor(Mono.label)
                     .padding(.vertical, 14)
             } else {
@@ -1547,9 +1645,22 @@ private struct MealsTile: View {
                         }
                         .contextMenu {
                             Button { onEdit(meal) } label: { Label("Edit portion", systemImage: "slider.horizontal.3") }
-                            if !readOnly {
-                                Button(role: .destructive) { pendingDelete = meal } label: { Label("Remove", systemImage: "trash") }
+                            Button { onAgain([meal]) } label: { Label(isToday ? "Log again" : "Log again today", systemImage: "arrow.counterclockwise") }
+                            let together = sitting(meal)
+                            if together.count > 1 {
+                                Button { onAgain(together) } label: {
+                                    Label("Repeat all \(together.count) from \(MealSlot.name(for: meal.date).lowercased())", systemImage: "square.on.square")
+                                }
                             }
+                            Button {
+                                Haptics.success()
+                                let kept = shelf.toggle(.fromLogged(meal))
+                                ToastCenter.shared.show(kept ? "Kept in My foods" : "Removed from My foods", branded: true)
+                            } label: {
+                                let kept = shelf.has(meal.foodName)
+                                Label(kept ? "Remove from My foods" : "Add to My foods", systemImage: kept ? "star.slash" : "star")
+                            }
+                            Button(role: .destructive) { pendingDelete = meal } label: { Label("Remove", systemImage: "trash") }
                             Divider()
                             Button { onEditHome() } label: { Label("Edit Home", systemImage: "square.grid.2x2") }
                         }
@@ -1566,7 +1677,7 @@ private struct MealsTile: View {
             Button("Remove", role: .destructive) { onDelete(meal) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("It's removed from today's totals and from anything you've shared.")
+            Text("It's removed from the day's totals and from anything you've shared.")
         }
     }
 
@@ -1590,6 +1701,6 @@ private struct MealsTile: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(readOnly ? "Opens the portion" : "Opens the portion. Touch and hold to remove")
+        .accessibilityHint("Opens the portion. Touch and hold to repeat, keep or remove")
     }
 }

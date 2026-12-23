@@ -13,8 +13,12 @@ enum ProfileRoute: Hashable { case settings, goals }
 /// 4. Greeting, then the ask bar: ask about what you've logged, or jump to Scan.
 /// Raw, Sun and Friends stay reachable at the bottom; Pro, legal and signing out live in Settings.
 struct ProfileView: View {
+    /// Opens the Add food page, which lives over the whole app.
+    var onSearch: () -> Void = {}
+    /// The same page, ready to write out a meal.
+    var onWrite: () -> Void = {}
     enum Sheet: Identifiable {
-        case editHeight, editAge, editGoal, weight, plan, addFood, addWater, addSun
+        case editHeight, editAge, editGoal, weight, plan, trends, addWater, addSun, health
         var id: Self { self }
     }
 
@@ -29,9 +33,9 @@ struct ProfileView: View {
     @State private var route: ProfileRoute?
     @State private var pushed: SecondaryScreen?
     @State private var sheet: Sheet?
-    /// Log, Week, History and Trends open as edge-to-edge bottom panels.
+    /// Log, Week and History open as edge-to-edge bottom panels.
     @State private var panel: Panel?
-    enum Panel { case log, energy, history, info }
+    enum Panel { case log, energy, history }
     @State private var showScan = false
     /// The small trophy tile's 3D cup, built off the main thread.
     @State private var trophyScene: TrophyScene?
@@ -44,7 +48,9 @@ struct ProfileView: View {
     @State private var extraHeight: CGFloat = 0
     @Namespace private var glassSpace
 
-    init() {
+    init(onSearch: @escaping () -> Void = {}, onWrite: @escaping () -> Void = {}) {
+        self.onSearch = onSearch
+        self.onWrite = onWrite
         let start = Calendar.current.date(byAdding: .day, value: -30, to: Calendar.current.startOfDay(for: .now)) ?? .now
         _recentMeals = Query(filter: #Predicate<MealEntry> { $0.date >= start }, sort: \MealEntry.date, order: .reverse)
     }
@@ -98,7 +104,7 @@ struct ProfileView: View {
             }
             .sheet(item: $sheet) { sheet in sheetContent(sheet) }
             .bottomPanel(isPresented: Binding(get: { panel != nil }, set: { if !$0 { panel = nil } }),
-                         fraction: panel == .log ? 0.52 : 0.62) {
+                         fraction: panel == .log ? 0.6 : 0.62) {
                 if let profile { panelContent(profile) }
             }
             .fullScreenCover(isPresented: $showScan) { CameraView(onClose: { showScan = false }) }
@@ -144,7 +150,7 @@ struct ProfileView: View {
 
     // MARK: - Friends
 
-    /// Friends and their trophies: a few faces, who's waiting on you, and the way in.
+    /// Friends: a few faces, new meals sent to you, who's waiting on you, and the way in.
     private var friendsCard: some View {
         Button { Haptics.tap(); pushed = .friends } label: {
             HStack(spacing: 14) {
@@ -169,13 +175,12 @@ struct ProfileView: View {
                     Text(friendsCaption).font(.ui(size: 13)).foregroundColor(.white.opacity(0.65)).lineLimit(2)
                 }
                 Spacer(minLength: 8)
-                if !social.incoming.isEmpty {
-                    Text("\(social.incoming.count)").font(.ui(size: 12, weight: .bold)).foregroundColor(.white)
+                if social.incoming.count + social.unseenCount > 0 {
+                    Text("\(social.incoming.count + social.unseenCount)").font(.ui(size: 12, weight: .bold)).foregroundColor(.white)
                         .frame(minWidth: 22, minHeight: 22)
                         .padding(.horizontal, 3)
                         .vitalisGlass(Capsule(), tint: .ncEmber)
                 }
-                TrophyBadge(tier: bestFriendTier, size: 20)
                 Image(systemName: "chevron.right").font(.ui(size: 13, weight: .semibold)).foregroundColor(.white.opacity(0.6))
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
@@ -184,7 +189,7 @@ struct ProfileView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Friends. \(friendsCaption)")
-        .accessibilityHint("Shows your friends and their trophies")
+        .accessibilityHint("Shows your friends and what they send you")
     }
 
     private var friendsCaption: String {
@@ -193,13 +198,11 @@ struct ProfileView: View {
         if !social.incoming.isEmpty {
             return social.incoming.count == 1 ? "1 friend request" : "\(social.incoming.count) friend requests"
         }
-        if social.friends.isEmpty { return "Add friends and compare trophies" }
-        return social.friends.count == 1 ? "1 friend · see their trophies" : "\(social.friends.count) friends · see their trophies"
-    }
-
-    /// The best trophy among friends' latest weeks, for the card's badge.
-    private var bestFriendTier: AwardTier {
-        social.friendTrophies.values.map(\.award).max() ?? .gold
+        if social.unseenCount > 0 {
+            return social.unseenCount == 1 ? "1 new meal for you" : "\(social.unseenCount) new meals for you"
+        }
+        if social.friends.isEmpty { return "Send each other what you're eating" }
+        return social.friends.count == 1 ? "1 friend · send them a meal" : "\(social.friends.count) friends · send a meal"
     }
 
     // MARK: - Bento cluster
@@ -212,7 +215,7 @@ struct ProfileView: View {
             FlexRow(ratios: [1.1, 1], spacing: 10) {
                 // This month's goals: a dot per day, on target or not. (The week's energy is in Trends and History.)
                 Button { route = .goals } label: {
-                    GoalsMonthTile(meals: recentMeals, goal: profile.dailyCalorieGoal)
+                    GoalsMonthTile(meals: recentMeals, calorieGoal: profile.dailyCalorieGoal)
                         .padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         // The landing page's line drawings: the sprig rising out of the corner.
@@ -235,7 +238,7 @@ struct ProfileView: View {
                         smallTile(tint: nil, label: "Log", action: { panel = .log }) {
                             tileFace(icon: "square.and.pencil", title: "Log")
                         }
-                        smallTile(tint: Color(hex: "#E0A458"), label: "Trends, last 7 days", action: { panel = .info }) {
+                        smallTile(tint: Color(hex: "#E0A458"), label: "Trends", action: { sheet = .trends }) {
                             tileFace(icon: "chart.line.uptrend.xyaxis", title: "Trends")
                         }
                     }
@@ -361,6 +364,8 @@ struct ProfileView: View {
             } right: {
                 statCapsule("Goal", NutrientRow.dec(Units.weight(profile.goalWeightKg)), Units.weightUnit, glow: .ncMoss) { sheet = .editGoal }
             }
+            linkRow("moon.zzz", "Sleep and activity", hint: "Sleep, recovery, workouts and steps from Apple Health") { sheet = .health }
+            linkRow("snowflake", "Raw food safety", hint: "Recalls, batches and your freezer log") { pushed = .raw }
             // The extra stats sit in a clipped panel whose height opens and closes, so nothing below ever overlaps
             // them mid-animation.
             VStack(spacing: 10) {
@@ -374,6 +379,7 @@ struct ProfileView: View {
                     } right: {
                         wordCapsule("Sex", profile.isMale ? "Male" : "Female") { sheet = .plan }
                     }
+                    wordCapsule("Diet", profile.dietType) { sheet = .plan }
             }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { extraHeight = $0 }
@@ -401,6 +407,23 @@ struct ProfileView: View {
             .buttonStyle(.plain)
             .accessibilityHint(expanded ? "Hides the extra body details" : "Shows the rest of your body details")
         }
+    }
+
+    private func linkRow(_ icon: String, _ title: LocalizedStringKey, hint: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); action() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 18, weight: .light)).frame(width: 24)
+                Text(title).font(.ui(size: 15, weight: .medium))
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .light)).foregroundColor(.white.opacity(0.6))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 22).frame(minHeight: 56)
+            .vitalisGlass(Capsule(), interactive: true)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(hint)
     }
 
     /// Two equal capsules side by side; stacked at accessibility text sizes.
@@ -484,7 +507,8 @@ struct ProfileView: View {
             AddMenuSheet { choice in
                 panel = nil
                 switch choice {
-                case .food: sheet = .addFood
+                case .food: onSearch()
+                case .write: onWrite()
                 case .scan: showScan = true
                 case .water: sheet = .addWater
                 case .sun: sheet = .addSun
@@ -495,11 +519,6 @@ struct ProfileView: View {
             WeekEnergySheet(profile: profile, meals: weekMeals, days: Self.lastSevenDays)
         case .history:
             MealHistorySheet(meals: weekMeals, days: Self.lastSevenDays, goals: NutrientGoals.from(profile))
-        case .info:
-            // Water counts drinks and the water in food, the same as Home's tile.
-            TrendsSheet(profile: profile, meals: weekMeals,
-                        waterMl: (weekWaterMl() + FoodWater.millilitres(in: weekMeals)) / 7, sunMinutes: weekSunMinutes() / 7,
-                        sunGoal: sunGoal)
         case nil:
             EmptyView()
         }
@@ -520,7 +539,7 @@ struct ProfileView: View {
             case .editGoal:
                 StatEditor(title: "Goal weight", unit: Units.weightUnit, range: Units.isImperial ? 66...440 : 30...200, step: 1,
                            major: 10, value: Units.weight(profile.goalWeightKg).rounded()) {
-                    profile.goalWeightKg = Units.kg(fromShown: $0); save("Goal saved")
+                    profile.goalWeightKg = Units.kg(fromShown: $0); save("Goal saved. \(Int(profile.dailyCalorieGoal).formatted()) kcal a day")
                 }
             case .weight:
                 WeightTrendSheet(current: profile.weightKg, goal: profile.goalWeightKg,
@@ -535,14 +554,15 @@ struct ProfileView: View {
                     save("Weight logged")
                 }
             case .plan:
-                PlanEditor(sex: profile.isMale ? "Male" : "Female", activity: profile.activityLevel,
-                           activities: Self.activities, profile: profile) { sex, activity in
+                PlanEditor(sex: profile.isMale ? "Male" : "Female", activity: profile.activityLevel, diet: profile.dietType,
+                           activities: Self.activities, profile: profile) { sex, activity, diet in
                     profile.sex = sex
+                    profile.dietType = diet
                     profile.activityLevel = activity
                     save("Plan saved")
                 }
-            case .addFood:
-                SearchView(onClose: { self.sheet = nil })
+            case .health: HealthSheet()
+            case .trends: TrendsSheet(profile: profile, sunGoal: sunGoal)
             case .addWater:
                 WaterSheet(drinksMl: todayWaterMl(), foodMl: FoodWater.millilitres(in: todaysMeals),
                            onAdd: { ml in addWater(ml) }, onRemove: { ml in removeWater(ml) })
@@ -573,18 +593,6 @@ struct ProfileView: View {
     static func dailyAverage(_ meals: [MealEntry]) -> Double {
         let days = Set(meals.map { Calendar.current.startOfDay(for: $0.date) }).count
         return days > 0 ? meals.totalCalories / Double(days) : 0
-    }
-
-    private func weekWaterMl() -> Double {
-        let start = Self.lastSevenDays.first ?? .now
-        let days = (try? modelContext.fetch(FetchDescriptor<DailyHydration>(predicate: #Predicate { $0.date >= start }))) ?? []
-        return days.reduce(0) { $0 + $1.waterOunces } * WaterSheet.mlPerOunce
-    }
-
-    private func weekSunMinutes() -> Double {
-        let start = Self.lastSevenDays.first ?? .now
-        let sessions = (try? modelContext.fetch(FetchDescriptor<SunSession>(predicate: #Predicate { $0.start >= start }))) ?? []
-        return sessions.reduce(0) { $0 + $1.minutes }
     }
 
     private func removeWater(_ ml: Double) {
@@ -799,55 +807,6 @@ private struct TileRing: View {
     }
 }
 
-/// This month at a glance in Profile's large tile: how many days were on target over a dot per day (Moss on
-/// target, Ember off target, faint when nothing was logged, white for today).
-private struct GoalsMonthTile: View {
-    let meals: [MealEntry]
-    let goal: Double
-
-    var body: some View {
-        let cal = Calendar.current
-        var byDay: [Date: Double] = [:]
-        for m in meals { byDay[cal.startOfDay(for: m.date), default: 0] += m.calories }
-        let month = MonthMath.start(of: .now)
-        let today = cal.startOfDay(for: .now)
-        let blanks = MonthMath.leadingBlanks(month)
-        let days = MonthMath.days(in: month)
-        let onTarget = days.filter { DayGoal(kcal: byDay[$0] ?? 0, goal: goal) == .onTarget }.count
-        return VStack(alignment: .leading, spacing: 0) {
-            Text("Goals").font(.ui(size: 17, weight: .medium)).foregroundColor(.white.opacity(0.85))
-            Spacer(minLength: 8)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("\(onTarget)").font(.display(34)).foregroundColor(.white)
-                    .contentTransition(.numericText())
-                Text(onTarget == 1 ? "day on target" : "days on target")
-                    .font(.ui(size: 12)).foregroundColor(.white.opacity(0.7))
-                    .lineLimit(1).minimumScaleFactor(0.5)
-            }
-            Spacer(minLength: 8)
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(9), spacing: 6), count: 7), alignment: .leading, spacing: 6) {
-                ForEach(0..<blanks, id: \.self) { _ in Color.clear.frame(height: 9) }
-                ForEach(days, id: \.self) { day in
-                    Circle().fill(color(DayGoal(kcal: byDay[day] ?? 0, goal: goal), today: day == today, future: day > today))
-                        .frame(width: 9, height: 9)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goals this month, \(onTarget) days on target")
-    }
-
-    private func color(_ g: DayGoal, today: Bool, future: Bool) -> Color {
-        if today { return .white }
-        switch g {
-        case .onTarget: return .ncMoss
-        case .offTarget: return .ncEmber
-        case .none: return .white.opacity(future ? 0.14 : 0.3)
-        }
-    }
-}
-
 /// Lays children out side by side in proportion to `ratios`, all at the height of the tallest.
 private struct FlexRow: Layout {
     let ratios: [CGFloat]
@@ -881,11 +840,12 @@ private struct FlexRow: Layout {
 
 /// What the + tile adds: a meal (search or scan), water, time outside, or today's weight.
 private struct AddMenuSheet: View {
-    enum Choice { case food, scan, water, sun, weight }
+    enum Choice { case food, write, scan, water, sun, weight }
     let onChoose: (Choice) -> Void
 
     private let items: [(Choice, String, String, String)] = [
         (.food, "fork.knife", "Food", "Search and log a meal"),
+        (.write, "text.alignleft", "Write it out", "Type or say a whole meal"),
         (.scan, "viewfinder", "Scan", "Barcode or a photo of your plate"),
         (.water, "drop", "Water", "A glass or a bottle"),
         (.sun, "sun.max", "Time outside", "Minutes in daylight"),
@@ -932,76 +892,6 @@ private struct AddMenuSheet: View {
         .presentationDragIndicator(.visible)
         .glassSheetBackground()
         .presentationCornerRadius(Bento.radius)
-    }
-}
-
-/// Trends: the last seven days as daily averages — energy, water, time outside, meals — and the three nutrients
-/// that ran lowest across the week. (Today's numbers live on Home and Data; this is the longer view.)
-private struct TrendsSheet: View {
-    let profile: UserProfile
-    let meals: [MealEntry]
-    let waterMl: Double
-    let sunMinutes: Double
-    let sunGoal: Int
-
-    var body: some View {
-        let goals = NutrientGoals.from(profile)
-        let logged = max(1, Set(meals.map { Calendar.current.startOfDay(for: $0.date) }).count)
-        // Each nutrient's average over the days logged, against the daily target.
-        let low = buildNutrientList(from: meals, goals: goals)
-            .filter { $0.group != .macros }
-            .map { NutrientInfo(id: $0.id, name: $0.name, unit: $0.unit, icon: $0.icon, group: $0.group,
-                                current: $0.current / Double(logged), goal: $0.goal) }
-            .sorted { $0.progress < $1.progress }
-            .prefix(3)
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Trends").font(.ui(size: 22, weight: .bold)).foregroundColor(.white)
-                    .padding(.top, 6)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Last 7 days · a day on average").font(.mono(11, .semibold)).tracking(0.88).textCase(.uppercase)
-                    .foregroundColor(.white.opacity(0.72))
-                VStack(spacing: 0) {
-                    row("flame", "Energy", "\(Int(ProfileView.dailyAverage(meals)).formatted()) of \(Int(goals.calories).formatted()) kcal", first: true)
-                    row("drop", "Water", String(format: "%.1f of %.1f L", waterMl / 1000, WaterSheet.goalMl / 1000))
-                    row("sun.max", "Time outside", "\(Int(sunMinutes.rounded())) of \(sunGoal) min")
-                    row("fork.knife", "Meals", String(format: "%.1f", Double(meals.count) / 7))
-                }
-                .padding(.horizontal, 16)
-                .liquidGlassPanel(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-
-                Text("Lowest this week").font(.mono(11, .semibold)).tracking(0.88).textCase(.uppercase).foregroundColor(.white.opacity(0.72))
-                    .padding(.top, 4)
-                VStack(spacing: 0) {
-                    if meals.isEmpty {
-                        Text("Log a few meals to see what runs low.").font(.ui(size: 15)).foregroundColor(.white.opacity(0.72))
-                            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                    }
-                    ForEach(Array(low.enumerated()), id: \.element.id) { i, n in
-                        row("exclamationmark.circle", n.name, "\(n.percentage)% of target", first: i == 0)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .liquidGlassPanel(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-
-                Text("Food averages count the days you logged; water and time outside count all seven. Targets follow NIH dietary reference intakes for your age and sex.")
-                    .font(.ui(size: 12)).foregroundColor(.white.opacity(0.6))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 20).padding(.bottom, 24)
-        }
-    }
-
-    private func row(_ icon: String, _ title: String, _ value: String, first: Bool = false) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.ui(size: 14, weight: .medium)).foregroundColor(.white).frame(width: 22)
-            Text(title).font(.ui(size: 15)).foregroundColor(.white.opacity(0.8))
-            Spacer(minLength: 8)
-            Text(value).font(.ui(size: 15, weight: .medium)).foregroundColor(.white).multilineTextAlignment(.trailing)
-        }
-        .frame(minHeight: 50)
-        .overlay(alignment: .top) { if !first { Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1) } }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1061,7 +951,7 @@ private struct WeekEnergySheet: View {
 
             Text("\(onTarget) of 7 days on target").font(.mono(11, .semibold)).tracking(0.88).textCase(.uppercase)
                 .foregroundColor(.white.opacity(0.72))
-            Text("The target is worked out from your weight, height, age, sex and activity (Mifflin–St Jeor), plus what Apple Health says you've burned on Home. The average counts the days you logged.")
+            Text("The target is worked out from your weight, height, age, sex and activity (Mifflin–St Jeor), a little under or over to reach your goal weight, plus what Apple Health says you've burned on Home. The average counts the days you logged.")
                 .font(.ui(size: 13)).foregroundColor(.white.opacity(0.72)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -1151,6 +1041,8 @@ struct MealDetailSheet: View {
     let goals: NutrientGoals
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
+    @State private var sending = false
+    @StateObject private var social = SocialService.shared
 
     var body: some View {
         let nutrients = buildNutrientList(from: [meal], goals: goals)
@@ -1176,10 +1068,18 @@ struct MealDetailSheet: View {
                         .accessibilityLabel("Close")
                 }
 
-                Button { editing = true } label: { Label("Edit portion", systemImage: "slider.horizontal.3") }
-                    .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 36))
-                    .fixedSize()
-                    .sheet(isPresented: $editing) { MealEditSheet(meal: meal) }
+                HStack(spacing: 8) {
+                    Button { editing = true } label: { Label("Edit portion", systemImage: "slider.horizontal.3") }
+                        .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 36))
+                        .fixedSize()
+                        .sheet(isPresented: $editing) { MealEditSheet(meal: meal) }
+                    if SocialService.isEnabled, social.canSend, !social.friends.isEmpty {
+                        Button { sending = true } label: { Label("Send to a friend", systemImage: "paperplane") }
+                            .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 36))
+                            .fixedSize()
+                            .sheet(isPresented: $sending) { SendMealSheet(foods: SendMealSheet.short(meal.foodName)) }
+                    }
+                }
 
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text(Int(meal.calories).formatted()).font(.display(44)).foregroundColor(.white)
@@ -1300,7 +1200,7 @@ struct DotMatrixText: View {
         " ": ["00", "00", "00", "00", "00", "00", "00"],
     ]
 
-    private var glyphs: [[String]] { text.map { Self.glyphs[$0] ?? Self.glyphs[" "]! } }
+    fileprivate static func glyphs(for text: String) -> [[String]] { text.map { glyphs[$0] ?? glyphs[" "]! } }
 
     /// -1 ... 1: 0 whole, towards ±1 come apart; the sign is the side the card is moving to (points trail behind it).
     private var scatter: CGFloat {
@@ -1321,14 +1221,36 @@ struct DotMatrixText: View {
     }
 
     /// Room around the number for the points to drift into, in pitches.
-    private static let spread: CGFloat = 12
+    fileprivate static let spread: CGFloat = 12
 
     var body: some View {
         let p = pitch * min(scale, 1.6)
+        let glyphs = Self.glyphs(for: text)
         let columns = glyphs.reduce(0) { $0 + ($1.first?.count ?? 0) } + max(0, glyphs.count - 1)
         let m = Self.spread * p
         let amount = reduceMotion ? 0 : min(1, abs(scatter))
         let side: CGFloat = scatter < 0 ? 1 : -1
+        DotCanvas(text: text, pitch: p, amount: amount, side: amount == 0 ? 0 : side).equatable()
+        .frame(width: CGFloat(columns) * p + 2 * m, height: 7 * p + 2 * m)
+        .padding(-m)
+        .allowsHitTesting(false)
+        .accessibilityElement()
+        .accessibilityLabel(text)
+    }
+}
+
+/// The dots themselves. Drawn again only when what it shows changes: on the Data wheel, the numbers on the cards that
+/// aren't turning stay as they are instead of being redrawn on every frame.
+private struct DotCanvas: View, Equatable {
+    let text: String
+    let pitch: CGFloat
+    let amount: CGFloat
+    let side: CGFloat
+
+    var body: some View {
+        let glyphs = DotMatrixText.glyphs(for: text)
+        let p = pitch
+        let m = DotMatrixText.spread * p
         Canvas { ctx, _ in
             ctx.translateBy(x: m, y: m)
             var x: CGFloat = 0
@@ -1351,11 +1273,6 @@ struct DotMatrixText: View {
                 x += CGFloat(width + 1) * p
             }
         }
-        .frame(width: CGFloat(columns) * p + 2 * m, height: 7 * p + 2 * m)
-        .padding(-m)
-        .allowsHitTesting(false)
-        .accessibilityElement()
-        .accessibilityLabel(text)
     }
 
     /// One dot, come apart: six smaller points leaving it on their own paths, each easing out and fading. Every
@@ -1369,7 +1286,9 @@ struct DotMatrixText: View {
             // Each point starts at its own moment, so the dot doesn't burst all at once.
             let delay = hash(n &+ 29) * 0.35
             let t = max(0, min(1, (amount - delay) / (1 - delay)))
-            let e = 1 - (1 - t) * (1 - t)                       // ease out: fast off the dot, slowing as it drifts
+            // Eased at both ends: a point leaves its dot from a standstill and lands on it the same way. (Easing only
+            // the far end made every point stop dead as it landed, each at its own moment, which read as a shiver.)
+            let e = t * t * (3 - 2 * t)
             let dx = cos(angle) * reach * e + side * 3.5 * p * e * hash(n &+ 41)
             let dy = sin(angle) * reach * e * 0.7 - p * 1.2 * e  // a little lift, like dust
             // They stay bright for most of the way and fade only near the end.
@@ -1496,6 +1415,7 @@ private struct WeightTrendSheet: View {
     /// The slider works in half kilos.
     @State private var halves: Double
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(current: Double, goal: Double, logs: [BiomarkerReading], onLog: @escaping (Double) -> Void) {
@@ -1673,14 +1593,10 @@ private struct WeightTrendSheet: View {
             }
         }
         .chartYScale(domain: yDomain)
-        // Room at the ends so the first and last date labels aren't clipped.
-        .chartXScale(range: .plotDimension(startPadding: 6, endPadding: 30))
+        .chartXScale(range: .plotDimension(startPadding: 6, endPadding: 8))
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.white.opacity(0.06))
-                AxisValueLabel(format: .dateTime.month(.abbreviated).day()).foregroundStyle(Color.white.opacity(0.7))
-                    .font(.mono(11))
-            }
+            ChartDates.axis(from: logs.first?.date ?? .now, to: logs.last?.date ?? .now,
+                            count: typeSize.isAccessibilitySize ? 2 : 4)
         }
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { _ in
@@ -1751,52 +1667,81 @@ private struct WeightTrendSheet: View {
 private struct PlanEditor: View {
     @State var sex: String
     @State var activity: String
+    @State var diet: String
     let activities: [(String, String)]
     let profile: UserProfile
-    let onSave: (String, String) -> Void
+    let onSave: (String, String, String) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    private var energy: Double {
-        UserProfile.tdee(male: sex == "Male", weightKg: profile.weightKg, heightCm: profile.heightCm,
-                         age: profile.age, activity: activity)
+    /// The profile as it would be with these choices (never saved itself).
+    private var preview: UserProfile {
+        let p = UserProfile()
+        p.sex = sex; p.activityLevel = activity; p.dietType = diet
+        p.age = profile.age; p.weightKg = profile.weightKg; p.goalWeightKg = profile.goalWeightKg; p.heightCm = profile.heightCm
+        p.pregnancyStatus = profile.pregnancyStatus
+        return p
+    }
+
+    private func why(_ p: UserProfile) -> String {
+        let change = Int(p.calorieAdjustment.rounded())
+        if change < 0 { return String(localized: "\((-change).formatted()) under what keeps your weight steady, to reach your goal gently.") }
+        if change > 0 { return String(localized: "\(change.formatted()) over what keeps your weight steady, to reach your goal gently.") }
+        return String(localized: "What keeps your weight steady.")
+    }
+
+    private func chips(_ options: [(String, String)], _ selection: Binding<String>) -> some View {
+        FlowLayout(spacing: 8) {
+            ForEach(options, id: \.0) { key, label in
+                let on = selection.wrappedValue == key
+                Button {
+                    Haptics.selection()
+                    withAnimation(Motion.small) { selection.wrappedValue = key }
+                } label: {
+                    Text(LocalizedStringKey(label)).font(.ui(size: 14, weight: .semibold))
+                        .foregroundColor(on ? Mono.onWhite : Mono.text)
+                        .padding(.horizontal, 16).frame(minHeight: 44)
+                        .background {
+                            Capsule().fill(on ? Mono.text : Color.white.opacity(0.08))
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0 : 0.16), lineWidth: 1))
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressScaleStyle(scale: 0.96))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Edit plan").font(.ui(size: 22, weight: .bold)).foregroundColor(Mono.text)
-            BentoSegmented(options: [("Male", "Male"), ("Female", "Female")], selection: $sex)
-            Text("Activity").font(.bentoLabel).foregroundColor(Mono.label)
-            FlowLayout(spacing: 8) {
-                ForEach(activities, id: \.0) { key, label in
-                    let on = activity == key
-                    Button {
-                        Haptics.selection()
-                        withAnimation(Motion.small) { activity = key }
-                    } label: {
-                        Text(label).font(.ui(size: 14, weight: .semibold))
-                            .foregroundColor(on ? Mono.onWhite : Mono.text)
-                            .padding(.horizontal, 16).frame(minHeight: 44)
-                            .background {
-                                Capsule().fill(on ? Mono.text : Color.white.opacity(0.08))
-                                    .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0 : 0.16), lineWidth: 1))
-                            }
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(PressScaleStyle(scale: 0.96))
-                    .accessibilityAddTraits(on ? .isSelected : [])
+        let p = preview, macros = p.macroTargets
+        return VStack(alignment: .leading, spacing: 16) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Edit plan").font(.ui(size: 22, weight: .bold)).foregroundColor(Mono.text)
+                    BentoSegmented(options: [("Male", "Male"), ("Female", "Female")], selection: $sex)
+                    Text("Activity").font(.bentoLabel).foregroundColor(Mono.label)
+                    chips(activities, $activity)
+                    Text("Diet").font(.bentoLabel).foregroundColor(Mono.label)
+                    chips(DietStep.diets.map { ($0, $0) }, $diet)
                 }
             }
-            HStack(alignment: .lastTextBaseline, spacing: 8) {
-                Text("Daily energy").font(.bentoLabel).foregroundColor(Mono.label)
-                Spacer()
-                DotMatrixText(text: Int(energy).formatted(), pitch: 4)
-                Text("kcal").font(.mono(11, .semibold)).tracking(0.88).textCase(.uppercase).foregroundColor(Mono.label)
+            .scrollBounceBehavior(.basedOnSize)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .lastTextBaseline, spacing: 8) {
+                    Text("Daily energy").font(.bentoLabel).foregroundColor(Mono.label)
+                    Spacer()
+                    DotMatrixText(text: Int(p.dailyCalorieGoal).formatted(), pitch: 4)
+                    Text("kcal").font(.mono(11, .semibold)).tracking(0.88).textCase(.uppercase).foregroundColor(Mono.label)
+                }
+                Text("Protein \(Int(macros.protein.rounded())) g · Carbs \(Int(macros.carbs.rounded())) g · Fat \(Int(macros.fat.rounded())) g")
+                    .font(.ui(size: 14, weight: .medium)).foregroundColor(Mono.text)
+                    .accessibilityIdentifier("planMacros")
+                Text(why(p)).font(.ui(size: 13)).foregroundColor(Mono.label).fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
-            Button("Save") { onSave(sex, activity); dismiss() }.buttonStyle(.bentoPrimary)
+            Button("Save") { onSave(sex, activity, diet); dismiss() }.buttonStyle(.bentoPrimary)
         }
         .padding(20)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .glassSheetBackground()
         .presentationCornerRadius(Bento.radius)
     }
@@ -1809,605 +1754,3 @@ private struct PlanEditor: View {
         .preferredColorScheme(.dark)
 }
 #endif
-
-// MARK: - ═══ Goals ═══
-
-// MARK: - Day status
-
-/// How a day went against the calorie goal: on target is 90–110% of it (the same band as Home's date wheel).
-enum DayGoal {
-    case onTarget, offTarget, none
-
-    init(kcal: Double, goal: Double) {
-        guard kcal > 0, goal > 0 else { self = .none; return }
-        self = CalorieTarget.onTarget.contains(kcal / goal) ? .onTarget : .offTarget
-    }
-
-    var dot: Color {
-        switch self {
-        case .onTarget: .ncMoss
-        case .offTarget: .ncEmber
-        case .none: .clear
-        }
-    }
-
-    var spoken: String {
-        switch self {
-        case .onTarget: "calorie goal hit"
-        case .offTarget: "logged, off target"
-        case .none: "nothing logged"
-        }
-    }
-}
-
-enum MonthMath {
-    static var cal: Calendar { Calendar.current }
-
-    static func start(of date: Date) -> Date { cal.dateInterval(of: .month, for: date)?.start ?? cal.startOfDay(for: date) }
-
-    static func adding(_ months: Int, to month: Date) -> Date {
-        cal.date(byAdding: .month, value: months, to: month) ?? month
-    }
-
-    static func days(in month: Date) -> [Date] {
-        let count = cal.range(of: .day, in: .month, for: month)?.count ?? 30
-        return (0..<count).compactMap { cal.date(byAdding: .day, value: $0, to: month) }
-    }
-
-    /// Empty cells before the 1st so it falls under its weekday.
-    static func leadingBlanks(_ month: Date) -> Int {
-        (cal.component(.weekday, from: month) - cal.firstWeekday + 7) % 7
-    }
-
-    /// One-letter weekday headings in the locale's order (M T W T F S S, or S M T … where weeks start on Sunday).
-    static var weekdaySymbols: [String] {
-        let s = cal.veryShortWeekdaySymbols
-        let first = cal.firstWeekday - 1
-        return Array(s[first...] + s[..<first])
-    }
-}
-
-// MARK: - Month grid
-
-/// One month as a grid: weekday letters, then each day's number with dots under it — first the calorie target (Moss
-/// when hit, Ember when food was logged but off target), then one per goal due that day (lime when done, an outline
-/// while it isn't). Today sits in a white circle; days still to come are faint. With `selected`, tapping a day picks
-/// it and it gets a ring. Reads only that month's meals.
-struct MonthCalendar: View {
-    let month: Date
-    let goal: Double
-    var large = false
-    var goals: [Goal] = []
-    var selected: Binding<Date>? = nil
-    @Query private var meals: [MealEntry]
-
-    init(month: Date, goal: Double, large: Bool = false, goals: [Goal] = [], selected: Binding<Date>? = nil) {
-        self.month = month
-        self.goal = goal
-        self.large = large
-        self.goals = goals
-        self.selected = selected
-        let start = month, end = MonthMath.adding(1, to: month)
-        _meals = Query(filter: #Predicate<MealEntry> { $0.date >= start && $0.date < end })
-    }
-
-    private var kcalByDay: [Date: Double] {
-        var out: [Date: Double] = [:]
-        for meal in meals { out[MonthMath.cal.startOfDay(for: meal.date), default: 0] += meal.calories }
-        return out
-    }
-
-    var body: some View {
-        let byDay = kcalByDay
-        let today = MonthMath.cal.startOfDay(for: .now)
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
-        VStack(spacing: large ? 10 : 6) {
-            LazyVGrid(columns: columns, spacing: 0) {
-                ForEach(Array(MonthMath.weekdaySymbols.enumerated()), id: \.offset) { _, s in
-                    Text(s).font(.mono(large ? 11 : 9, .semibold)).foregroundColor(Mono.label)
-                }
-            }
-            .accessibilityHidden(true)
-            LazyVGrid(columns: columns, spacing: large ? 8 : 3) {
-                ForEach(0..<MonthMath.leadingBlanks(month), id: \.self) { _ in Color.clear.frame(height: 1) }
-                ForEach(MonthMath.days(in: month), id: \.self) { day in
-                    cell(day, status: DayGoal(kcal: byDay[day] ?? 0, goal: goal), today: day == today, future: day > today)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func cell(_ day: Date, status: DayGoal, today: Bool, future: Bool) -> some View {
-        let n = MonthMath.cal.component(.day, from: day)
-        let size: CGFloat = large ? 34 : 20
-        let due = goals.filter { $0.isDue(on: day) }
-        let done = due.filter { $0.isDone(on: day) }.count
-        let isSelected = selected.map { MonthMath.cal.isDate($0.wrappedValue, inSameDayAs: day) } ?? false
-        let dot: CGFloat = large ? 5 : 4
-        let face = VStack(spacing: large ? 4 : 1) {
-            Text("\(n)")
-                .font(large ? .ui(size: 15, weight: today ? .bold : .medium) : .mono(10, today ? .semibold : .medium))
-                .monospacedDigit()
-                .foregroundColor(today ? Mono.onWhite : Mono.text.opacity(future ? 0.3 : 0.9))
-                .frame(width: size, height: size)
-                .background { if today { Circle().fill(Mono.text) } }
-                .overlay { if isSelected && !today { Circle().strokeBorder(Mono.text, lineWidth: 1.5) } }
-            HStack(spacing: 2) {
-                if status != .none { Circle().fill(status.dot).frame(width: dot, height: dot) }
-                ForEach(Array(due.prefix(3).enumerated()), id: \.offset) { _, g in
-                    if g.isDone(on: day) {
-                        Circle().fill(Color.vitalisLime).frame(width: dot, height: dot)
-                    } else {
-                        Circle().strokeBorder(Color.vitalisLime.opacity(future ? 0.45 : 0.8), lineWidth: 1).frame(width: dot, height: dot)
-                    }
-                }
-            }
-            .frame(height: dot)
-        }
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-        .accessibilityValue((today ? "today, " : "") + status.spoken + (due.isEmpty ? "" : ", \(done) of \(due.count) goals done"))
-        if let selected {
-            Button {
-                Haptics.selection()
-                withAnimation(Motion.small) { selected.wrappedValue = MonthMath.cal.startOfDay(for: day) }
-            } label: { face }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-        } else {
-            face
-        }
-    }
-}
-
-/// The month name with previous / next buttons.
-struct MonthSwitcher: View {
-    @Binding var month: Date
-    var large = false
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(month.formatted(.dateTime.month(.wide).year()))
-                .font(large ? .ui(size: 17, weight: .semibold) : .ui(size: 14, weight: .semibold))
-                .foregroundColor(Mono.text)
-                .contentTransition(.opacity)
-                .lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 4)
-            step(-1, "chevron.left", "Previous month")
-            step(1, "chevron.right", "Next month")
-        }
-    }
-
-    private func step(_ by: Int, _ icon: String, _ label: String) -> some View {
-        Button {
-            Haptics.selection()
-            withAnimation(Motion.page) { month = MonthMath.adding(by, to: month) }
-        } label: {
-            Image(systemName: icon).font(.ui(size: 12, weight: .semibold)).foregroundColor(Mono.text)
-                .frame(width: 32, height: 32)
-                .background(Circle().fill(Color.white.opacity(0.08)))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.9))
-        .accessibilityLabel(label)
-    }
-}
-
-extension View {
-    /// Swipe left / right to move a month; the grid slides in from the side it came from.
-    func monthSwipe(_ month: Binding<Date>) -> some View {
-        gesture(DragGesture(minimumDistance: 24).onEnded { value in
-            guard abs(value.translation.width) > abs(value.translation.height), abs(value.translation.width) > 40
-            else { return }
-            Haptics.selection()
-            withAnimation(Motion.page) {
-                month.wrappedValue = MonthMath.adding(value.translation.width < 0 ? 1 : -1, to: month.wrappedValue)
-            }
-        })
-    }
-}
-
-// MARK: - Goals page
-
-/// Looks up the profile itself, so the pushed page never depends on the Profile tab's copy.
-struct GoalsDestination: View {
-    let month: Date
-    @Query private var profiles: [UserProfile]
-
-    var body: some View {
-        if let profile = profiles.first {
-            GoalsView(profile: profile, month: month)
-        } else {
-            Text("Set up your profile to see your goals.").font(.bentoBody).foregroundColor(Mono.label)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background { AppBackdrop().ignoresSafeArea() }
-        }
-    }
-}
-
-/// Your goals on a calendar: a large month (switch months with the arrows or a swipe) where each day shows the
-/// calorie target and a dot per goal due, then the chosen day's goals to tick off, and Add goal to set a new one.
-struct GoalsView: View {
-    let profile: UserProfile
-    @State var month: Date
-    @State private var forward = true
-    @State private var selected = Calendar.current.startOfDay(for: .now)
-    @State private var adding = false
-    @Query(sort: \Goal.created) private var goals: [Goal]
-    @Environment(\.modelContext) private var context
-
-    init(profile: UserProfile, month: Date) {
-        self.profile = profile
-        _month = State(initialValue: month)
-    }
-
-    private var calorieGoal: Double { NutrientGoals.from(profile).calories }
-
-    /// The month, setting which way the calendar slides just before it changes (the outgoing month has to know too).
-    private var directed: Binding<Date> {
-        Binding { month } set: { new in
-            let ahead = new > month
-            guard ahead != forward else { withAnimation(Motion.page) { month = new }; return }
-            // One update for the direction, the next for the month.
-            forward = ahead
-            DispatchQueue.main.async { withAnimation(Motion.page) { month = new } }
-        }
-    }
-
-    var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: Bento.gap) {
-                Text("Goals").font(.bentoTitle).foregroundColor(Mono.text)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 4)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    MonthSwitcher(month: directed, large: true)
-                    MonthCalendar(month: month, goal: calorieGoal, large: true, goals: goals, selected: $selected)
-                        .id(month)
-                        .transition(.push(from: forward ? .trailing : .leading))
-                        .monthSwipe(directed)
-                    HStack(spacing: 14) {
-                        legend(Circle().fill(Color.ncMoss), "Calories hit")
-                        legend(Circle().fill(Color.vitalisLime), "Goal done")
-                        legend(Circle().strokeBorder(Color.vitalisLime, lineWidth: 1), "Goal due")
-                    }
-                    .padding(.top, 4)
-                }
-                .clipped()
-                .bentoTile(padding: 18)
-
-                dayGoals
-            }
-            .padding(.horizontal, Bento.margin)
-            .padding(.bottom, 120)
-        }
-        .glassLightFollowsScroll()
-        .background { AppBackdrop().ignoresSafeArea() }
-        .sheet(isPresented: $adding) {
-            GoalEditor(day: selected) { goal, toCalendar in
-                context.insert(goal)
-                try? context.save()
-                Haptics.success()
-                guard toCalendar else { ToastCenter.shared.show("Goal added", branded: true); return }
-                Task {
-                    do {
-                        try await GoalCalendar.add(goal)
-                        try? context.save()
-                        ToastCenter.shared.show("Goal added to Calendar", branded: true)
-                    } catch {
-                        ToastCenter.shared.show(error.localizedDescription)
-                    }
-                }
-            }
-        }
-    }
-
-    private func legend(_ mark: some View, _ text: String) -> some View {
-        HStack(spacing: 6) {
-            mark.frame(width: 7, height: 7)
-            Text(text).font(.mono(10)).tracking(0.5).textCase(.uppercase).foregroundColor(Mono.label)
-                .lineLimit(1).minimumScaleFactor(0.8)
-        }
-    }
-
-    // MARK: The chosen day
-
-    private var dayGoals: some View {
-        let cal = Calendar.current
-        let due = goals.filter { $0.isDue(on: selected) }
-        let done = due.filter { $0.isDone(on: selected) }.count
-        let canTick = selected <= cal.startOfDay(for: .now)
-        let title = cal.isDateInToday(selected) ? "Today"
-            : selected.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.ui(size: 20, weight: .bold)).foregroundColor(Mono.text)
-                        .contentTransition(.opacity)
-                    Text(due.isEmpty ? "No goals on this day" : "\(done) of \(due.count) done")
-                        .font(.bentoLabel).foregroundColor(Mono.label)
-                        .contentTransition(.numericText())
-                }
-                Spacer()
-                Button { adding = true } label: { Image(systemName: "plus") }
-                    .buttonStyle(.bentoRound)
-                    .accessibilityLabel("Add goal")
-            }
-            .padding(.bottom, due.isEmpty ? 0 : 6)
-
-            ForEach(Array(due.enumerated()), id: \.element.id) { i, goal in
-                goalRow(goal, canTick: canTick, first: i == 0)
-            }
-
-            if due.isEmpty {
-                Button { adding = true } label: {
-                    Label("Add a goal", systemImage: "plus")
-                        .font(.ui(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bentoPrimary)
-                .padding(.top, 14)
-                Text("Set it once, every day or on chosen days; it shows on the calendar on each day it's due.")
-                    .font(.ui(size: 12)).foregroundColor(Mono.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-            }
-        }
-        .bentoTile(padding: 18, art: .sprig)
-        .animation(Motion.small, value: selected)
-    }
-
-    private func goalRow(_ goal: Goal, canTick: Bool, first: Bool) -> some View {
-        let isDone = goal.isDone(on: selected)
-        return HStack(spacing: 12) {
-            Image(systemName: goal.icon).font(.ui(size: 14, weight: .medium)).foregroundColor(Mono.text)
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.white.opacity(0.06)))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(goal.title).font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
-                    .strikethrough(isDone, color: Mono.text.opacity(0.5))
-                    .lineLimit(2)
-                HStack(spacing: 5) {
-                    if !goal.calendarEventID.isEmpty {
-                        Image(systemName: "calendar").font(.ui(size: 11)).foregroundColor(Mono.label)
-                            .accessibilityLabel("In Calendar")
-                    }
-                    Text(goal.scheduleText).font(.ui(size: 12)).foregroundColor(Mono.label).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-            Button {
-                Haptics.selection()
-                withAnimation(Motion.small) { goal.toggle(on: selected) }
-                try? context.save()
-                if !isDone { Haptics.success() }
-            } label: {
-                Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
-                    .font(.ui(size: 24, weight: .regular))
-                    .foregroundColor(isDone ? .vitalisLime : Mono.text.opacity(canTick ? 0.7 : 0.25))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canTick)
-            .accessibilityLabel(isDone ? "Done" : "Not done")
-            .accessibilityHint(canTick ? "Marks \(goal.title) for this day" : "Days still to come can't be ticked yet")
-        }
-        .frame(minHeight: 58)
-        .overlay(alignment: .top) {
-            if !first { Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1) }
-        }
-        .contentShape(Rectangle())
-        .contextMenu {
-            if goal.calendarEventID.isEmpty {
-                Button {
-                    Task {
-                        do { try await GoalCalendar.add(goal); try? context.save(); ToastCenter.shared.show("Added to Calendar", branded: true) }
-                        catch { ToastCenter.shared.show(error.localizedDescription) }
-                    }
-                } label: { Label("Add to Calendar", systemImage: "calendar.badge.plus") }
-            } else {
-                Button {
-                    GoalCalendar.remove(goal); try? context.save()
-                    ToastCenter.shared.show("Removed from Calendar")
-                } label: { Label("Remove from Calendar", systemImage: "calendar.badge.minus") }
-            }
-            Button(role: .destructive) {
-                GoalCalendar.remove(goal)
-                withAnimation(Motion.page) { context.delete(goal) }
-                try? context.save()
-            } label: { Label("Delete goal", systemImage: "trash") }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Delete goal") { GoalCalendar.remove(goal); context.delete(goal); try? context.save() }
-    }
-}
-
-// MARK: - New goal
-
-/// Set a goal: what it is (or a suggestion), an icon, and when — once on a date, every day, or on chosen weekdays,
-/// from a start date with an optional end.
-private struct GoalEditor: View {
-    let day: Date
-    /// The goal, and whether to put it in Apple Calendar.
-    let onSave: (Goal, Bool) -> Void
-    @AppStorage("goalsToCalendar") private var toCalendar = true
-    @Environment(\.dismiss) private var dismiss
-
-    enum Schedule: Hashable { case once, daily, weekdays }
-
-    @State private var title = ""
-    @State private var icon = "target"
-    @State private var schedule: Schedule = .daily
-    @State private var date: Date
-    @State private var weekdays: Set<Int> = []
-    @State private var hasEnd = false
-    @State private var end: Date
-    @FocusState private var typing: Bool
-
-    init(day: Date, onSave: @escaping (Goal, Bool) -> Void) {
-        self.day = day
-        self.onSave = onSave
-        let start = max(day, Calendar.current.startOfDay(for: .now))
-        _date = State(initialValue: start)
-        _end = State(initialValue: Calendar.current.date(byAdding: .day, value: 30, to: start) ?? start)
-    }
-
-    /// General everyday ideas, not tied to any way of eating.
-    private static let suggestions: [(String, String)] = [
-        ("Eat vegetables", "leaf"), ("Drink water", "drop"), ("Morning sun", "sun.max"),
-        ("Cook at home", "fork.knife"), ("Hit protein", "bolt"), ("Walk 30 min", "figure.walk"),
-        ("Sleep by 10", "moon"), ("Eat fish", "fish"),
-    ]
-    private static let icons = ["target", "heart", "circle.circle", "sun.max", "flame", "drop", "drop.triangle",
-                                "leaf", "fish", "figure.walk", "moon", "bolt", "scalemass", "fork.knife"]
-
-    private var canSave: Bool {
-        !title.trimmingCharacters(in: .whitespaces).isEmpty && (schedule != .weekdays || !weekdays.isEmpty)
-            && (!hasEnd || schedule == .once || end >= date)
-    }
-
-    var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("New goal").font(.ui(size: 22, weight: .bold)).foregroundColor(Mono.text)
-                    .padding(.top, 20)
-                    .accessibilityAddTraits(.isHeader)
-
-                section("Goal") {
-                    TextField("", text: $title, prompt: Text("What do you want to do?").foregroundColor(Mono.label))
-                        .font(.ui(size: 17, weight: .medium)).foregroundColor(Mono.text)
-                        .focused($typing)
-                        .submitLabel(.done)
-                        .padding(.horizontal, 16).frame(minHeight: 52)
-                        .liquidGlassPanel(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    FlowLayout(spacing: 8) {
-                        ForEach(Self.suggestions, id: \.0) { name, symbol in
-                            chip(name, symbol: symbol, on: title == name) { title = name; icon = symbol; typing = false }
-                        }
-                    }
-                }
-
-                section("Icon") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(Self.icons, id: \.self) { symbol in
-                                Button { Haptics.selection(); icon = symbol } label: {
-                                    Image(systemName: symbol).font(.ui(size: 16, weight: .medium))
-                                        .foregroundColor(icon == symbol ? Mono.onWhite : Mono.text)
-                                        .frame(width: 44, height: 44)
-                                        .background { Circle().fill(icon == symbol ? Mono.text : Color.white.opacity(0.06)) }
-                                        .overlay { Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1) }
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(symbol)
-                                .accessibilityAddTraits(icon == symbol ? .isSelected : [])
-                            }
-                        }
-                    }
-                }
-
-                section("When") {
-                    BentoSegmented(options: [(Schedule.once, "Once"), (.daily, "Every day"), (.weekdays, "Some days")],
-                                   selection: $schedule)
-                    if schedule == .weekdays {
-                        HStack(spacing: 6) {
-                            ForEach(weekdayOrder, id: \.self) { wd in
-                                let on = weekdays.contains(wd)
-                                Button {
-                                    Haptics.selection()
-                                    if on { weekdays.remove(wd) } else { weekdays.insert(wd) }
-                                } label: {
-                                    Text(Calendar.current.veryShortWeekdaySymbols[wd - 1])
-                                        .font(.ui(size: 14, weight: .semibold))
-                                        .foregroundColor(on ? Mono.onWhite : Mono.text)
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                        .background { Capsule().fill(on ? Mono.text : Color.white.opacity(0.06)) }
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(Calendar.current.weekdaySymbols[wd - 1])
-                                .accessibilityAddTraits(on ? .isSelected : [])
-                            }
-                        }
-                    }
-                    dateRow(schedule == .once ? "On" : "Starts", $date)
-                    if schedule != .once {
-                        Toggle(isOn: $hasEnd.animation(Motion.page)) {
-                            Text("Ends").font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
-                        }
-                        .tint(.ncMoss)
-                        if hasEnd { dateRow("Until", $end) }
-                    }
-                }
-
-                Toggle(isOn: $toCalendar) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Add to Apple Calendar").font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
-                        Text("On each day it's due, in an Avalon calendar").font(.ui(size: 12)).foregroundColor(Mono.label)
-                    }
-                }
-                .tint(.ncMoss)
-
-                Button("Add goal") { save() }
-                    .buttonStyle(.bentoPrimary)
-                    .disabled(!canSave)
-                    .opacity(canSave ? 1 : 0.5)
-                    .padding(.top, 4)
-            }
-            .padding(.horizontal, 20).padding(.bottom, 30)
-            .animation(Motion.small, value: schedule)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .glassSheetBackground()
-        .presentationCornerRadius(Bento.radius)
-        .environment(\.colorScheme, .dark)
-    }
-
-    private var weekdayOrder: [Int] { (0..<7).map { (Calendar.current.firstWeekday - 1 + $0) % 7 + 1 } }
-
-    private func section(_ label: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(label).font(.bentoLabel).foregroundColor(Mono.label)
-            content()
-        }
-    }
-
-    private func chip(_ text: String, symbol: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button { Haptics.selection(); action() } label: {
-            Label(text, systemImage: symbol)
-                .font(.ui(size: 13, weight: .semibold))
-                .foregroundColor(on ? Mono.onWhite : Mono.text)
-                .padding(.horizontal, 12).frame(minHeight: 36)
-                .background { Capsule().fill(on ? Mono.text : Color.white.opacity(0.06)) }
-                .overlay { Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1) }
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func dateRow(_ label: String, _ value: Binding<Date>) -> some View {
-        DatePicker(selection: value, displayedComponents: .date) {
-            Text(label).font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
-        }
-        .tint(.vitalisLime)
-    }
-
-    private func save() {
-        let goal: Goal = switch schedule {
-        case .once: Goal(title: title.trimmingCharacters(in: .whitespaces), icon: icon, start: date, end: date)
-        case .daily: Goal(title: title.trimmingCharacters(in: .whitespaces), icon: icon, start: date, end: hasEnd ? end : nil)
-        case .weekdays: Goal(title: title.trimmingCharacters(in: .whitespaces), icon: icon, start: date,
-                             end: hasEnd ? end : nil, weekdays: Array(weekdays))
-        }
-        onSave(goal, toCalendar)
-        dismiss()
-    }
-}

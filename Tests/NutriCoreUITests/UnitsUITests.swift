@@ -10,7 +10,8 @@ final class UnitsUITests: XCTestCase {
         XCTAssertTrue(units.waitForExistence(timeout: 10))
         for _ in 0..<8 where units.frame.maxY > app.frame.height - 130 { app.swipeUp(velocity: .slow) }
         for removed in ["Sun, ", "Raw food tools"] {
-            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", removed)).firstMatch.exists, removed)
+            let match = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND NOT label ENDSWITH ' min'", removed)).firstMatch   // Home's Sun tile stays loaded
+            XCTAssertFalse(match.exists, match.exists ? "\(match.label) \(match.frame)" : removed)
         }
         XCTAssertTrue(units.label.contains("Metric"), units.label)
         units.tap()

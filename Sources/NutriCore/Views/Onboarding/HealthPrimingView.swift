@@ -27,7 +27,8 @@ struct HealthPrimingView: View {
                     }
 
                     section("Avalon reads", [
-                        ("figure.walk", "Activity", "Steps, active energy and time in daylight, to adjust your calorie target and the Sun screen."),
+                        ("figure.walk", "Activity", "Steps, active energy, workouts and time in daylight, to adjust your calorie target and the Sun screen."),
+                        ("moon.zzz", "Sleep", "How long you slept, shown with your recovery on Profile."),
                         ("heart", "Body and heart", "Weight, body fat, waist, blood pressure, resting heart rate, heart rate variability and blood glucose, shown next to your diet in Biomarkers."),
                     ])
                     section("Avalon saves", [

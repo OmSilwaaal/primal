@@ -79,6 +79,7 @@ final class WeatherService: ObservableObject {
             let r = try JSONDecoder().decode(Response.self, from: data)
             current = Current(celsius: r.current.temperature_2m, code: r.current.weather_code, isDay: r.current.is_day == 1)
             lastFetch = (Date(), location)
+            SkyBackdrop.shared.remember(code: r.current.weather_code)
         } catch {
             // Keep the last reading; the chip simply doesn't update.
             print("Weather refresh failed: \(error)")

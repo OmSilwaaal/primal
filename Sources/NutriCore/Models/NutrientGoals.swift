@@ -46,6 +46,7 @@ struct NutrientGoals {
         let male = profile.isMale
         let age  = profile.age
         let cal  = profile.dailyCalorieGoal
+        let macros = profile.macroTargets
         // Pregnancy and breastfeeding (NIH/DRI, ages 19-50). Postpartum takes the breastfeeding amounts, except iron,
         // which stays at the higher everyday amount in case they aren't. Energy needs change by trimester, which
         // the app doesn't ask, so calories stay as they are.
@@ -56,9 +57,9 @@ struct NutrientGoals {
 
         return NutrientGoals(
             calories:      cal,
-            protein:       cal * 0.15 / 4,
-            carbohydrates: cal * 0.50 / 4,
-            fat:           cal * 0.30 / 9,
+            protein:       macros.protein,
+            carbohydrates: macros.carbs,
+            fat:           macros.fat,
             fiber:         pick(male ? 38 : 25, 28, 29),
             sodium:        2300,
             vitaminA:      pick(male ? 900 : 700, teen ? 750 : 770, 1300),
@@ -121,8 +122,9 @@ struct NutrientInfo: Identifiable {
 
     var progress: Double { goal > 0 ? min(current / goal, 1.0) : 0 }
     var percentage: Int  { Int(progress * 100) }
-    var isDeficient: Bool { progress < 0.5 }
-    var isMet: Bool       { progress >= 0.9 }
+    /// No target (carbs on a carnivore diet) is nothing to fall short of.
+    var isDeficient: Bool { goal > 0 && progress < 0.5 }
+    var isMet: Bool       { goal <= 0 || progress >= 0.9 }
 }
 
 enum NutrientGroup: String, CaseIterable {
@@ -167,6 +169,8 @@ func buildNutrientList(from meals: [MealEntry], goals: NutrientGoals) -> [Nutrie
         NutrientInfo(id: "mn",   name: "Manganese", unit: "mg",   icon: "circle.fill",           group: .minerals, current: meals.totalManganese,  goal: goals.manganese),
         NutrientInfo(id: "iod",  name: "Iodine",    unit: "mcg",  icon: "drop.triangle",         group: .minerals, current: meals.reduce(0) { $0 + $1.iodine }, goal: goals.iodine),
     ]
+    // Nothing to reach (carbs on a carnivore diet): not listed, so it can't read as falling short.
+    .filter { $0.goal > 0 }
 }
 
 // MARK: - Nutrition score (0-1) used for character mood

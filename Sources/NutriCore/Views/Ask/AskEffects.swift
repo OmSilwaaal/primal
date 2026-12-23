@@ -5,13 +5,21 @@ import UIKit
 
 /// Blurs whatever is behind it by `amount` (0…1). The system's own blur, so its radius really grows frame by frame
 /// and the graphics chip does the work.
+///
+/// Two things keep the end of it soft. The eye sees far more change between slightly blurred and sharp than between
+/// blurred and very blurred, so the radius falls away gently as it nears nothing. And the system blurs a smaller copy
+/// of the page, which is never quite sharp: over the last stretch the whole layer fades, so the page itself comes
+/// through rather than the copy being whipped off.
 struct GrowingBlur: View, Animatable {
     var amount: Double
     var animatableData: Double {
         get { amount }
         set { amount = newValue }
     }
-    var body: some View { BlurSurface(amount: amount) }
+    var body: some View {
+        let a = min(1, max(0, amount)), t = min(1, a / 0.55)
+        BlurSurface(amount: a * a * (1.6 - 0.6 * a)).opacity(t * t * (3 - 2 * t))
+    }
 }
 
 private struct BlurSurface: UIViewRepresentable {
@@ -53,6 +61,46 @@ private struct BlurSurface: UIViewRepresentable {
             if let animator, animator.state == .active { animator.stopAnimation(true) }
             animator = nil
         }
+    }
+}
+
+extension Animation {
+    /// Coming back into focus: starts at once and glides to a stop, with no last step.
+    static let unblur = Animation.timingCurve(0.3, 0.1, 0.25, 1, duration: 0.8)
+}
+
+// MARK: - Staying clear of the keyboard
+
+/// Keeps a page's bottom edge above the keyboard, by the keyboard's own frame. The system does this by itself in most
+/// places, but not dependably in a clear full-screen cover, where the box being typed in could end up underneath.
+struct AboveKeyboard: ViewModifier {
+    /// The keyboard's top edge on screen; infinite while there's none.
+    @State private var top: CGFloat = .infinity
+    /// The bottom of the screen, and how much of it the home indicator keeps. Neither moves with the keyboard, so
+    /// nothing here is measured from something it moves.
+    @State private var bottom: CGFloat = 0
+    @State private var home: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.bottom, max(home, bottom - top))
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea(.all, edges: .bottom)
+            .onAppear {
+                let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+                bottom = window?.bounds.maxY ?? 0
+                home = window?.safeAreaInsets.bottom ?? 0
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { move($0) }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { move($0, hiding: true) }
+    }
+
+    private func move(_ note: Notification, hiding: Bool = false) {
+        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let to = hiding || frame.isEmpty ? .infinity : frame.minY
+        guard to != top else { return }
+        // The spring the keyboard itself moves on.
+        withAnimation(.interpolatingSpring(mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0)) { top = to }
     }
 }
 

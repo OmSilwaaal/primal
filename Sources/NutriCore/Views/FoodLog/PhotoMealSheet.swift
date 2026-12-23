@@ -3,9 +3,14 @@ import SwiftUI
 /// What a photo scan found, food by food: each with its own serving control, opening on what the model saw
 /// ("3 bananas", "2 egg yolks", "200 g" of steak), and the plate's total energy. A mixed dish's parts sit together
 /// under its name ("Chicken burrito bowl"); each can be ticked off if the model got it wrong, and likely-but-unseen
-/// extras (cooking oil, dressing) say so. "Add" logs each ticked food as its own meal entry.
+/// extras (cooking oil, dressing) say so. "Add" logs each ticked food as its own meal entry. A meal someone typed out
+/// (`TypedMeal`) is reviewed here too.
 struct PhotoMealSheet: View {
     let meal: PhotoMeal.Result
+    /// Typed rather than photographed: nothing to learn about portions from, and going back keeps the text.
+    var typed = false
+    /// The meal it's added to; now's when nil.
+    var slot: String?
     let onLog: ([MealEntry]) -> Void
     let onCancel: () -> Void
 
@@ -17,8 +22,10 @@ struct PhotoMealSheet: View {
     /// A tap outside asks first: the scan is already counted, and can't be brought back.
     @State private var confirmsDiscard = false
 
-    init(meal: PhotoMeal.Result, onLog: @escaping ([MealEntry]) -> Void, onCancel: @escaping () -> Void) {
+    init(meal: PhotoMeal.Result, typed: Bool = false, slot: String? = nil, onLog: @escaping ([MealEntry]) -> Void, onCancel: @escaping () -> Void) {
         self.meal = meal
+        self.typed = typed
+        self.slot = slot
         self.onLog = onLog
         self.onCancel = onCancel
         _grams = State(initialValue: meal.parts.map { $0.item.grams.rounded() })
@@ -52,13 +59,14 @@ struct PhotoMealSheet: View {
     /// Say how much of it is real USDA data, so an estimate never passes for a measurement.
     private var title: String {
         let n = meal.parts.count
+        if typed { return "Check the amounts" }
         return meal.matched == n ? "Detected · matched to USDA" : "Detected · \(meal.matched) of \(n) matched to USDA"
     }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.35).ignoresSafeArea()
-                .onTapGesture { confirmsDiscard = true }
+                .onTapGesture { if typed { onCancel() } else { confirmsDiscard = true } }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Dismiss")
             card.padding(10)
@@ -140,24 +148,27 @@ struct PhotoMealSheet: View {
             .frame(maxHeight: 360)
             .fixedSize(horizontal: false, vertical: meal.parts.count <= 2)
 
-            Toggle(isOn: $weighed) {
+            if !typed { Toggle(isOn: $weighed) {
                 HStack(spacing: 8) {
                     Image(systemName: "scalemass").font(.ui(size: 14)).foregroundColor(Mono.label)
                     Text("I weighed these on a scale").font(.ui(size: 14)).foregroundColor(Mono.text)
                 }
             }
             .tint(.white.opacity(0.85))
-            .padding(.top, 2)
+            .padding(.top, 2) }
 
             HStack(spacing: 10) {
-                Button("Retake", action: onCancel).buttonStyle(.bentoSecondary)
-                Button("Add to \(MealSlot.name())") {
+                Button(typed ? "Edit text" : "Retake", action: onCancel).buttonStyle(.bentoSecondary)
+                Button("Add to \(slot ?? MealSlot.name())") {
                     Haptics.success()
+                    if typed { onLog(entries()); return }
                     // What was logged against what the AI estimated, so later scans start closer (PortionLearning).
                     let logged = meal.parts.indices.filter { included[$0] }.map { (meal.parts[$0].item, grams[$0]) }
+                    if PhotoMeal.isServed(meal.photoKind) {
                     PortionLearning.record(logged, factorUsed: meal.portionFactor, weighed: weighed)
                     // And this meal's portions, for the next photo of it (MealMemory).
                     MealMemory.record(mealName: meal.mealName, logged: logged)
+                    }
                     onLog(entries())
                 }
                 .buttonStyle(.bentoPrimary)
@@ -275,6 +286,11 @@ struct PhotoMealSheet: View {
         meal.parts.indices.filter { included[$0] }.map { i in
             let entry = MealEntry(from: meal.parts[i].food, servingSize: grams[i])
             entry.unit = units[i]
+            if typed {
+                // Named as it was typed; the record it came from stays for editing.
+                entry.foodName = meal.parts[i].item.name
+                return entry
+            }
             // No USDA record behind it: say so, rather than pass the AI's own numbers off as USDA's.
             if meal.parts[i].match == nil { entry.source = "Photo estimate" }
             // The USDA record it matched, so editing it later can offer that food's sizes ("medium", "cup").

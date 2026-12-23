@@ -1,29 +1,25 @@
 import SwiftUI
 
-/// Someone's profile: who they are and what you are to each other, then (for friends) their trophies: last week's
-/// in 3D, the tiers they've won over the last twelve weeks, and each week's score. Their meals follow when they
-/// share them. Report and Block are always in the "…" menu.
+/// Someone's profile: who they are and what you are to each other, then (for friends) the day they've shared, with the
+/// goals they met and what they ate, and the meals you've sent each other. Report and Block are always in the "…" menu.
 struct FriendProfileView: View {
     let profile: BasicProfile
     @StateObject private var social = SocialService.shared
     @State private var full: PublicProfile?
     @State private var meals: [SharedMeal] = []
-    @State private var trophies: [WeeklyTrophy] = []
-    @State private var trophyScene: TrophyScene?
-    @State private var onScreen = false
+    @State private var goals: [SharedGoal] = []
+    @State private var sending = false
+    @State private var logging: TypedMealText?
     @State private var dayOffset = 0 // 0 = today, -1 = yesterday...
     @State private var isLoading = true
-    @State private var trophiesFailed = false
-    @State private var mealsFailed = false
+    @State private var dayFailed = false
     @State private var confirmRemove = false
     @State private var confirmBlock = false
     @State private var choosingReportReason = false
     @Environment(\.dismiss) private var dismiss
 
     private var day: Date { Calendar.current.date(byAdding: .day, value: dayOffset, to: .now) ?? .now }
-    private var summary: DaySummary { DaySummary(meals: meals) }
     private var isFriend: Bool { if case .friend = social.relation(to: profile.userId) { return true } else { return false } }
-    private var latest: WeeklyTrophy? { trophies.first }
 
     var body: some View {
         ZStack {
@@ -33,11 +29,17 @@ struct FriendProfileView: View {
                     header
                     actions
                     if isFriend {
-                        trophySection
-                        if let full, full.mealVisibility != .nobody { daySection }
+                        if let full, full.sharesMeals || full.sharesGoals {
+                            daySection(full)
+                        } else if !isLoading {
+                            EmptyState(icon: "fork.knife", title: "Nothing shared yet",
+                                       message: "\(profile.name) keeps their food and goals to themselves. You can still send each other meals.",
+                                       compact: true)
+                        }
+                        exchanged
                     } else if !isLoading {
-                        EmptyState(icon: "lock.fill", title: "Become friends to see their trophies",
-                                   message: "Once they accept, you'll see each other's weekly trophies.", compact: true)
+                        EmptyState(icon: "lock", title: "Become friends first",
+                                   message: "Then you can send each other meals, and see what you each choose to share.", compact: true)
                     }
                 }
                 .padding(.horizontal, Bento.margin)
@@ -48,10 +50,10 @@ struct FriendProfileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         // Each day cancels the last one's request, so quick taps can't end on the wrong day's meals.
-        .task(id: dayOffset) { await loadMeals() }
-        .task { if trophyScene == nil { trophyScene = await TrophyScene.load() } }
-        .onAppear { onScreen = true }
-        .onDisappear { onScreen = false }
+        .task(id: dayOffset) { await loadDay() }
+        .sheet(isPresented: $sending) { SendMealSheet(to: profile) }
+        .sheet(item: $logging) { TypedMealSheet(text: $0.text) }
+        .animation(Motion.page, value: social.sentMeals)
         .onChange(of: social.friends) { _, _ in Task { await load() } }
         .confirmationDialog("Remove \(profile.name) from your friends?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove friend", role: .destructive) { Task { await social.removeFriendship(with: profile.userId) } }
@@ -141,106 +143,37 @@ struct FriendProfileView: View {
                     .buttonStyle(BentoCapsuleButtonStyle(solid: true, height: 50))
             }
         case .friend:
-            Button { confirmRemove = true } label: {
-                Label("Friends", systemImage: "checkmark")
-            }
-            .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 46))
-            .accessibilityHint("Remove friend")
-        }
-    }
-
-    // MARK: - Trophies
-
-    @ViewBuilder
-    private var trophySection: some View {
-        if let latest {
-            VStack(spacing: 6) {
-                ZStack {
-                    // The tier's metal as a soft light behind the cup.
-                    RadialGradient(colors: [latest.award.colors.light.opacity(0.22), .clear], center: .center,
-                                   startRadius: 10, endRadius: 170)
-                    if let trophyScene {
-                        TrophyView(scene: trophyScene, tier: latest.award, active: onScreen)
-                            .transition(.opacity)
-                    }
+            HStack(spacing: 10) {
+                Button { confirmRemove = true } label: {
+                    Label("Friends", systemImage: "checkmark")
                 }
-                .frame(height: 250)
-                .animation(.easeOut(duration: 0.5), value: trophyScene != nil)
-                .accessibilityHidden(true)
-
-                Text(latest.award == .none ? "No trophy" : "\(latest.award.title) week")
-                    .font(.mono(12, .semibold)).tracking(2.4).textCase(.uppercase)
-                    .foregroundStyle(LinearGradient(colors: [latest.award.colors.light, latest.award.colors.dark],
-                                                    startPoint: .top, endPoint: .bottom))
-                Text("Scored \(latest.score)").font(.ui(size: 28, weight: .bold)).foregroundColor(Mono.text)
-                Text(weekCaption(latest)).font(.ui(size: 14)).foregroundColor(Mono.label)
-            }
-            .accessibilityElement(children: .combine)
-            cabinet
-        } else if trophiesFailed {
-            VStack(spacing: 14) {
-                EmptyState(icon: "wifi.exclamationmark", title: "Couldn't load trophies",
-                           message: "Check your connection and try again.", compact: true)
-                Button("Try again") { Task { await load() } }
-                    .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 46))
-            }
-        } else if !isLoading {
-            EmptyState(icon: "trophy", title: "No trophies yet",
-                       message: "\(profile.name)'s trophies show here after their first full week of logging.", compact: true)
-        }
-    }
-
-    private func weekCaption(_ t: WeeklyTrophy) -> String {
-        let when = t.monday.map { "Week of \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? "Last week"
-        return "\(when) · \(t.loggedDays) of 7 days logged"
-    }
-
-    /// The tiers won over the weeks shown, then each week's trophy and score, oldest on the left.
-    private var cabinet: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Trophy cabinet").font(.ui(size: 17, weight: .semibold)).foregroundColor(Mono.text)
-                Spacer()
-                Text("Last \(trophies.count) weeks").font(.mono(11, .semibold)).tracking(0.8).textCase(.uppercase)
-                    .foregroundColor(Mono.label)
-            }
-            HStack(spacing: 0) {
-                ForEach([AwardTier.diamond, .gold, .silver, .bronze], id: \.self) { tier in
-                    let n = trophies.filter { $0.award == tier }.count
-                    VStack(spacing: 6) {
-                        TrophyBadge(tier: tier, size: 26).opacity(n == 0 ? 0.35 : 1)
-                        Text("\(n)").font(.ui(size: 18, weight: .bold).monospacedDigit()).foregroundColor(Mono.text)
-                        Text(tier.title).font(.mono(10, .semibold)).tracking(0.6).textCase(.uppercase)
-                            .foregroundColor(Mono.label)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(n) \(tier.title.lowercased())")
-                }
-            }
-            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
-            HStack(alignment: .bottom, spacing: 0) {
-                ForEach(trophies.reversed()) { week in
-                    VStack(spacing: 5) {
-                        TrophyBadge(tier: week.award, size: 15)
-                        Text("\(week.score)").font(.ui(size: 12, weight: .semibold).monospacedDigit())
-                            .foregroundColor(week.award == .none ? Mono.label : Mono.text)
-                        Text(week.monday.map { $0.formatted(.dateTime.day()) } ?? "")
-                            .font(.mono(9)).foregroundColor(Mono.label)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(week.monday.map { "Week of \($0.formatted(.dateTime.month().day()))" } ?? "A week"), \(week.award == .none ? "no trophy" : week.award.title.lowercased()), scored \(week.score)")
+                .buttonStyle(BentoCapsuleButtonStyle(solid: false, height: 50))
+                .accessibilityHint("Remove friend")
+                if social.canSend {
+                    Button { Haptics.tap(); sending = true } label: { Label("Send a meal", systemImage: "paperplane") }
+                        .buttonStyle(BentoCapsuleButtonStyle(solid: true, height: 50))
                 }
             }
         }
-        .padding(18)
-        .vitalisGlass(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
-    // MARK: - Their meals (when they share them)
+    // MARK: - Meals sent between you
 
-    private var daySection: some View {
+    @ViewBuilder private var exchanged: some View {
+        let sent = social.sentMeals(with: profile.userId)
+        if !sent.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Between you").font(.mono(12, .semibold)).tracking(0.9).textCase(.uppercase).foregroundColor(Mono.label)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(sent.prefix(10)) { meal in SentMealCard(meal: meal) { logging = .init(text: $0) } }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: - Their day (what they share of it)
+
+    private func daySection(_ full: PublicProfile) -> some View {
         VStack(spacing: 14) {
             HStack {
                 Button { withAnimation(Motion.small) { dayOffset -= 1 } } label: {
@@ -261,24 +194,26 @@ struct FriendProfileView: View {
             .font(.ui(size: 14, weight: .semibold))
             .foregroundColor(Mono.text)
 
-            HStack(alignment: .lastTextBaseline, spacing: 4) {
-                Text("\(Int(summary.calories))")
-                    .font(.ui(size: 30, weight: .bold).monospacedDigit())
-                    .foregroundColor(Mono.text)
-                    .contentTransition(.numericText())
-                Text("kcal").font(.ui(size: 14)).foregroundColor(Mono.label)
-                Spacer()
-                macro("P", summary.protein)
-                macro("C", summary.carbs)
-                macro("F", summary.fat)
-            }
-            .animation(Motion.page, value: summary.calories)
-
-            if meals.isEmpty {
-                Text(isLoading ? "Loading…" : mealsFailed ? "Couldn't load this day" : "Nothing logged this day")
-                    .font(.ui(size: 13)).foregroundColor(Mono.label)
+            if meals.isEmpty && goals.isEmpty {
+                Text(isLoading ? "Loading…" : dayFailed ? "Couldn't load this day" : "Nothing shared for this day")
+                    .font(.ui(size: 14)).foregroundColor(Mono.label)
                     .frame(maxWidth: .infinity).padding(.vertical, 12)
             } else {
+                if !goals.isEmpty {
+                    FlowLayout(spacing: 8) {
+                        ForEach(goals) { goal in
+                            HStack(spacing: 7) {
+                                Image(systemName: goal.icon).font(.ui(size: 12, weight: .medium)).foregroundColor(.vitalisLime)
+                                Text(goal.title).font(.ui(size: 13, weight: .semibold)).foregroundColor(Mono.text)
+                            }
+                            .padding(.horizontal, 12).frame(minHeight: 34)
+                            .overlay { Capsule().strokeBorder(Color.vitalisLime.opacity(0.45), lineWidth: 1) }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Goal done: \(goal.title)")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 VStack(spacing: 0) {
                     ForEach(meals) { MealLine(meal: $0) }
                 }
@@ -286,11 +221,6 @@ struct FriendProfileView: View {
         }
         .padding(18)
         .vitalisGlass(RoundedRectangle(cornerRadius: 28, style: .continuous))
-    }
-
-    private func macro(_ letter: String, _ grams: Double) -> some View {
-        Text("\(letter) \(Int(grams))g").font(.ui(size: 13, weight: .medium).monospacedDigit()).foregroundColor(Mono.label)
-            .padding(.leading, 8)
     }
 
     private var dayLabel: String {
@@ -304,40 +234,35 @@ struct FriendProfileView: View {
     private func load() async {
         isLoading = true
         full = await social.fullProfile(profile.userId)
-        if isFriend {
-            let loaded = await social.trophies(for: profile.userId)
-            trophiesFailed = loaded == nil
-            if let loaded { trophies = loaded }
-        } else {
-            trophies = []; trophiesFailed = false
-        }
-        await loadMeals()
+        await loadDay()
         isLoading = false
     }
 
-    private func loadMeals() async {
-        guard isFriend, let full, full.mealVisibility != .nobody else { meals = []; return }
+    private func loadDay() async {
+        guard isFriend, let full else { meals = []; goals = []; return }
         let asked = dayOffset
-        let loaded = await social.meals(for: profile.userId, on: day)
+        async let ate = full.sharesMeals ? social.meals(for: profile.userId, on: day) : []
+        async let met = full.sharesGoals ? social.goals(for: profile.userId, on: day) : []
+        let (loadedMeals, loadedGoals) = (await ate, await met)
         guard !Task.isCancelled, asked == dayOffset else { return }
-        meals = loaded ?? []
-        mealsFailed = loaded == nil
+        withAnimation(Motion.small) {
+            meals = loadedMeals ?? []
+            goals = loadedGoals ?? []
+            dayFailed = loadedMeals == nil || loadedGoals == nil
+        }
     }
 }
 
 private struct MealLine: View {
     let meal: SharedMeal
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(meal.foodName.capitalized).font(.ui(size: 14, weight: .semibold)).foregroundColor(Mono.text).lineLimit(1)
-                Text("\(meal.eatenAt.formatted(date: .omitted, time: .shortened)) · P \(Int(meal.protein))g · C \(Int(meal.carbohydrates))g · F \(Int(meal.totalFat))g")
-                    .font(.ui(size: 12)).foregroundColor(Mono.label)
-            }
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(meal.foodName).font(.ui(size: 15, weight: .medium)).foregroundColor(Mono.text).lineLimit(2)
             Spacer()
-            Text("\(Int(meal.calories)) kcal").font(.ui(size: 13, weight: .bold)).foregroundColor(Mono.text)
+            Text(meal.eatenAt.formatted(date: .omitted, time: .shortened)).font(.ui(size: 13)).foregroundColor(Mono.label)
         }
         .padding(.vertical, 12)
         .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1) }
+        .accessibilityElement(children: .combine)
     }
 }

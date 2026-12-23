@@ -11,7 +11,7 @@ struct ShareCard<Content: View>: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Image(Backdrop.current.assetName).resizable().scaledToFill()
+            Image(Backdrop.shareCard.assetName).resizable().scaledToFill()
                 .frame(width: 360, height: 450).clipped()
             LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.15), .black.opacity(0.75)],
                            startPoint: .top, endPoint: .bottom)

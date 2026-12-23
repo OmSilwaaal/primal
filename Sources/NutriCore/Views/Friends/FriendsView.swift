@@ -1,19 +1,22 @@
 import SwiftUI
 import SwiftData
 
-/// Friends, in the app's glass: the ᛉ and "Friends" with Add beside it, last week's trophies ranked (you included),
-/// requests waiting for you, everyone you're friends with and their latest trophy, then requests you've sent.
-/// Tap anyone to see their trophies.
+/// Friends, in the app's glass: requests waiting for you, a button to send someone what you're eating, meals friends
+/// have sent you, then everyone with what they've shared today (foods and goals met) and what they can see of yours.
+/// No scores, calories or rankings: this page is for food, not for comparing bodies.
 struct FriendsView: View {
     @StateObject private var social = SocialService.shared
-    @Query private var profiles: [UserProfile]
     @Query private var recentMeals: [MealEntry]
     @State private var showAdd = false
-    /// Opened without a tap (the debug screenshots' `-uiTestFriend <username>`).
+    @State private var sending = false
+    /// Foods from a sent meal, being logged as mine.
+    @State private var logging: TypedMealText?
+    /// The friend whose page is pushed. Not `NavigationLink(value:)`: this page is itself pushed by an item, and
+    /// SwiftUI can't find a value's destination from there (it showed a warning sign and came straight back).
     @State private var opened: BasicProfile?
 
     init() {
-        let start = Calendar.current.date(byAdding: .day, value: -21, to: Calendar.current.startOfDay(for: .now)) ?? .now
+        let start = Calendar.current.date(byAdding: .day, value: -7, to: Calendar.current.startOfDay(for: .now)) ?? .now
         _recentMeals = Query(filter: #Predicate<MealEntry> { $0.date >= start })
     }
 
@@ -30,22 +33,35 @@ struct FriendsView: View {
                     } else {
                         if !social.incoming.isEmpty {
                             section("Requests") {
-                                ForEach(social.incoming) { RequestRow(request: $0) }
+                                ForEach(social.incoming) { request in RequestRow(request: request) { opened = request.profile } }
                             }
                         }
-                        if !ranking.isEmpty { leaderboard }
+                        if social.canSend, !social.friends.isEmpty {
+                            Button { Haptics.tap(); sending = true } label: {
+                                Label("Send a meal", systemImage: "paperplane").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bentoPrimary)
+                        }
+                        if !social.inbox.isEmpty {
+                            section("Sent to you") {
+                                ForEach(social.inbox.prefix(3)) { meal in
+                                    SentMealCard(meal: meal, friend: social.friend(meal.senderId)) { logging = .init(text: $0) }
+                                }
+                            }
+                        }
                         section("Friends") {
                             if social.friends.isEmpty {
                                 emptyFriends
                             } else {
                                 ForEach(social.friends) { friend in
-                                    NavigationLink(value: friend) {
-                                        FriendRow(friend: friend, trophy: social.friendTrophies[friend.userId])
+                                    Button { Haptics.tap(); opened = friend } label: {
+                                        FriendRow(friend: friend, day: social.friendDays[friend.userId])
                                     }
                                     .buttonStyle(SmoothButtonStyle())
                                 }
                             }
                         }
+                        if let profile = social.myProfile { sharing(profile) }
                         if !social.outgoing.isEmpty {
                             section("Sent") {
                                 ForEach(social.outgoing) { SentRow(request: $0) }
@@ -62,9 +78,12 @@ struct FriendsView: View {
             }
             .refreshable { await social.refreshFriends() }
         }
-        .navigationDestination(for: BasicProfile.self) { FriendProfileView(profile: $0) }
         .navigationDestination(item: $opened) { FriendProfileView(profile: $0) }
         .sheet(isPresented: $showAdd) { AddFriendView() }
+        .sheet(isPresented: $sending) { SendMealSheet() }
+        .sheet(item: $logging) { TypedMealSheet(text: $0.text) }
+        // Read once it's been on screen: the new dots stay for this visit's first look.
+        .onDisappear { Task { await social.markSeen() } }
         .task {
             if social.myId != nil { await social.refreshFriends() }
             #if DEBUG
@@ -73,11 +92,13 @@ struct FriendsView: View {
                 opened = (social.friends + social.incoming.map(\.profile)).first { $0.username == args[i + 1] }
             }
             if args.contains("-uiTestAddFriend") { showAdd = true }
+            if args.contains("-uiTestSendMeal") { sending = true }
             #endif
         }
         .animation(Motion.page, value: social.friends)
         .animation(Motion.page, value: social.incoming.count)
         .animation(Motion.page, value: social.outgoing.count)
+        .animation(Motion.page, value: social.sentMeals)
     }
 
     // MARK: Header
@@ -103,76 +124,46 @@ struct FriendsView: View {
         }
     }
 
-    // MARK: Last week, ranked
+    // MARK: What friends see
 
-    /// The week before this one, Monday as "yyyy-MM-dd".
-    private var lastMonday: String {
-        var cal = Calendar(identifier: .iso8601)
-        cal.timeZone = .current
-        let thisMonday = cal.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
-        return WeeklyTrophy.dayFormat.string(from: cal.date(byAdding: .day, value: -7, to: thisMonday) ?? thisMonday)
-    }
-
-    /// Your own last week, scored here from your meals (so it shows even before it's been sent).
-    private var myLastWeek: WeeklyTrophy? {
-        guard let me = social.myId else { return nil }
-        let goals = profiles.first.map(NutrientGoals.from) ?? .default
-        guard let week = WeeklyTrophy.finishedWeeks(meals: recentMeals, goals: goals, userId: me, count: 1).first,
-              week.week_start == lastMonday else { return nil }
-        return WeeklyTrophy(userId: me, weekStart: week.week_start, score: week.score, loggedDays: week.logged_days,
-                            tier: WeeklyTrophy.tier(forScore: week.score).rawValue)
-    }
-
-    private struct Entry: Identifiable {
-        let id: UUID
-        let name: String
-        let avatarUrl: String?
-        let trophy: WeeklyTrophy
-        let isMe: Bool
-    }
-
-    private var ranking: [Entry] {
-        var entries = social.friends.compactMap { f -> Entry? in
-            guard let t = social.friendTrophies[f.userId], t.weekStart == lastMonday else { return nil }
-            return Entry(id: f.userId, name: f.name, avatarUrl: f.avatarUrl, trophy: t, isMe: false)
-        }
-        guard !entries.isEmpty else { return [] }
-        if let mine = myLastWeek, let me = social.myId {
-            entries.append(Entry(id: me, name: "You", avatarUrl: social.myProfile?.avatarUrl, trophy: mine, isMe: true))
-        }
-        return entries.sorted { $0.trophy.score > $1.trophy.score }
-    }
-
-    private var leaderboard: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Last week").font(.ui(size: 17, weight: .semibold)).foregroundColor(Mono.text)
-                Spacer()
-                Text(weekRange).font(.mono(11, .semibold)).tracking(0.8).textCase(.uppercase).foregroundColor(Mono.label)
+    /// Two switches, both off until you turn them on.
+    private func sharing(_ profile: PublicProfile) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("What friends see").font(.ui(size: 17, weight: .semibold)).foregroundColor(Mono.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Never your calories, amounts, weight or targets.").font(.ui(size: 13)).foregroundColor(Mono.label)
             }
-            .padding(.bottom, 6)
-            ForEach(Array(ranking.enumerated()), id: \.element.id) { i, entry in
-                HStack(spacing: 12) {
-                    Text("\(i + 1)").font(.mono(13, .semibold)).foregroundColor(Mono.label).frame(width: 18)
-                    AvatarView(url: entry.avatarUrl, name: entry.isMe ? (social.myProfile?.name ?? "You") : entry.name, size: 34)
-                    Text(entry.name).font(.ui(size: 15, weight: entry.isMe ? .bold : .medium)).foregroundColor(Mono.text)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    TrophyScoreLabel(trophy: entry.trophy)
+            toggle("What I eat", "Food names and times", isOn: profile.sharesMeals) { on in
+                await save(profile, meals: on ? .friends : .nobody)
+                if on { await social.backfill(recentMeals) }
+            }
+            if social.canSend {
+                toggle("Goals I hit", "Hide any single goal from its page", isOn: profile.sharesGoals) { on in
+                    await save(profile, goals: on ? .friends : .nobody)
                 }
-                .padding(.vertical, 7)
-                .accessibilityElement(children: .combine)
             }
         }
         .padding(18)
         .vitalisGlass(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
-    private var weekRange: String {
-        guard let monday = WeeklyTrophy.dayFormat.date(from: lastMonday),
-              let sunday = Calendar.current.date(byAdding: .day, value: 6, to: monday) else { return "" }
-        let f = Date.FormatStyle().month(.abbreviated).day()
-        return "\(monday.formatted(f)) – \(sunday.formatted(f))"
+    private func toggle(_ title: String, _ detail: String, isOn: Bool, _ set: @escaping (Bool) async -> Void) -> some View {
+        Toggle(isOn: Binding(get: { isOn }, set: { on in Haptics.selection(); Task { await set(on) } })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
+                Text(detail).font(.ui(size: 12)).foregroundColor(Mono.label)
+            }
+        }
+        .tint(.ncMoss)
+    }
+
+    private func save(_ profile: PublicProfile, meals: MealVisibility? = nil, goals: GoalVisibility? = nil) async {
+        if let error = await social.saveProfile(.init(
+            displayName: profile.displayName, username: profile.username, bio: profile.bio, isPrivate: profile.isPrivate,
+            mealVisibility: meals ?? profile.mealVisibility, goalVisibility: goals)) {
+            ToastCenter.shared.show(error)
+        }
     }
 
     // MARK: Empty and signed-out
@@ -180,7 +171,7 @@ struct FriendsView: View {
     private var emptyFriends: some View {
         VStack(spacing: 14) {
             Text("No friends yet").font(.ui(size: 17, weight: .semibold)).foregroundColor(Mono.text)
-            Text("Find someone by their name or @username, and you'll see each other's trophies every week.")
+            Text("Find someone by their name or @username, then send each other what you're eating.")
                 .font(.ui(size: 14)).foregroundColor(Mono.label).multilineTextAlignment(.center)
             Button("Add a friend") { showAdd = true }
                 .buttonStyle(BentoCapsuleButtonStyle(solid: true, height: 48))
@@ -193,9 +184,9 @@ struct FriendsView: View {
 
     private var signedOut: some View {
         VStack(spacing: 12) {
-            TrophyBadge(tier: .gold, size: 40).padding(.bottom, 4)
+            Image(systemName: "person.2").font(.ui(size: 34, weight: .light)).foregroundColor(Mono.text).padding(.bottom, 4)
             Text("Sign in to add friends").font(.ui(size: 19, weight: .bold)).foregroundColor(Mono.text)
-            Text("Friends need an account, so you can see each other's weekly trophies. Sign in from Settings.")
+            Text("With an account you can send each other meals and share the goals you hit. Sign in from Settings.")
                 .font(.ui(size: 14)).foregroundColor(Mono.label).multilineTextAlignment(.center)
         }
         .padding(26)
@@ -206,7 +197,7 @@ struct FriendsView: View {
 
     private var notReady: some View {
         VStack(spacing: 12) {
-            TrophyBadge(tier: .silver, size: 40).padding(.bottom, 4)
+            Image(systemName: "person.2").font(.ui(size: 34, weight: .light)).foregroundColor(Mono.text).padding(.bottom, 4)
             Text("Friends is almost here").font(.ui(size: 19, weight: .bold)).foregroundColor(Mono.text)
             Text("We're switching it on. Check back soon, or pull down to try again.")
                 .font(.ui(size: 14)).foregroundColor(Mono.label).multilineTextAlignment(.center)
@@ -228,35 +219,48 @@ struct FriendsView: View {
 
 // MARK: - Rows
 
+/// A friend, with what they've shared today; just their username when that's nothing.
 private struct FriendRow: View {
     let friend: BasicProfile
-    let trophy: WeeklyTrophy?
+    let day: FriendDay?
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarView(url: friend.avatarUrl, name: friend.name, size: 46)
-            VStack(alignment: .leading, spacing: 2) {
+            AvatarView(url: friend.avatarUrl, name: friend.name, size: 46).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(friend.name).font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text).lineLimit(1)
-                Text("@\(friend.username)").font(.ui(size: 13)).foregroundColor(Mono.label).lineLimit(1)
+                if let foods = day?.foodsText { line("fork.knife", foods) }
+                if let goals = day?.goalsText { line("checkmark.circle", goals) }
+                if day?.foodsText == nil, day?.goalsText == nil {
+                    Text("@\(friend.username)").font(.ui(size: 13)).foregroundColor(Mono.label).lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
-            TrophyScoreLabel(trophy: trophy)
             Image(systemName: "chevron.right").font(.ui(size: 12, weight: .semibold)).foregroundColor(Mono.label)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .vitalisGlass(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: true)
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .accessibilityHint("Shows their trophies")
+        .accessibilityHint("Shows what they've shared")
+    }
+
+    private func line(_ icon: String, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.ui(size: 11, weight: .medium)).frame(width: 14)
+            Text(text).font(.ui(size: 13)).lineLimit(1)
+        }
+        .foregroundColor(Mono.label)
     }
 }
 
 private struct RequestRow: View {
     let request: FriendRequest
+    let onOpen: () -> Void
     @StateObject private var social = SocialService.shared
 
     var body: some View {
         HStack(spacing: 12) {
-            NavigationLink(value: request.profile) {
+            Button(action: onOpen) {
                 HStack(spacing: 12) {
                     AvatarView(url: request.profile.avatarUrl, name: request.profile.name, size: 46)
                     VStack(alignment: .leading, spacing: 2) {

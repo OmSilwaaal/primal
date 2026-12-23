@@ -23,7 +23,7 @@ final class LocalStore: ObservableObject {
         "goalCalendarIdentifier", "goalsToCalendar", "sunGoalMinutes", "sunTimerStart", "sunTimerExposure",
         "dietMode", "dietStartDate", "fatPctMin", "fatPctMax", "healthPrimingPending",
         "dailyBriefLastShown", "dailyBriefSeenDay", "targetHitDay", "carefulFoodTips",
-        "pendingUnpublish", "pendingMealPurge", "tourSeen",
+        "goalsLinkedToLog.v1", "foodShelf.v1", "pendingUnpublish", "pendingMealPurge", "pendingGoalPurge", "tourSeen",
     ]
 
     /// Which account has which database file, by lowercase account id (or `guest`).
@@ -90,6 +90,9 @@ final class LocalStore: ObservableObject {
             forgetInMemory()
             container = Self.open(owners.currentFile)
             file = owners.currentFile
+            GoalNudge.cancel()
+            // The last person's goal reminders stop, and this person's start.
+            Reminders.replaceAll(with: (try? container.mainContext.fetch(FetchDescriptor<Goal>())) ?? [])
         }
         if owner != previous { UserDefaults.standard.set(try? JSONEncoder().encode(owners), forKey: Self.ownersKey) }
     }
@@ -97,11 +100,13 @@ final class LocalStore: ObservableObject {
     /// Erases the current person's data from this phone: every model, their settings and the widgets' copy of today.
     func eraseCurrent() {
         let context = container.mainContext
-        for goal in (try? context.fetch(FetchDescriptor<Goal>())) ?? [] { GoalCalendar.remove(goal) }
+        for goal in (try? context.fetch(FetchDescriptor<Goal>())) ?? [] { GoalCalendar.remove(goal); Reminders.cancel(goal) }
         for model in Self.models { try? context.delete(model: model) }
         try? context.save()
         for key in Self.personalKeys { UserDefaults.standard.removeObject(forKey: key) }
         for kind in Reminders.Kind.allCases { Task { await Reminders.set(kind, on: false) } }
+        GoalNudge.cancel()
+        Task { await PlaceHoursLoader.shared.clear() }
         forgetInMemory()
         // The emptied store is free for whoever comes next, unless a guest already has one of their own.
         if let current = owners.current, current != Self.guest {
@@ -137,6 +142,7 @@ final class LocalStore: ObservableObject {
 
     private func forgetInMemory() {
         AskChat.shared.clear()
+        FoodShelf.shared.reload()
         AIService.shared.cancel()
         SocialService.shared.reset()
         WidgetSnapshot.clear()

@@ -43,3 +43,75 @@ enum Reminders {
         return true
     }
 }
+
+// MARK: - Goals
+
+extension Reminders {
+    private static func prefix(_ goal: Goal) -> String { "goal.\(goal.id.uuidString)." }
+
+    /// When a goal's reminder goes off: every day, its weekdays, or once on its date. Empty when it has none.
+    static func triggers(for goal: Goal, now: Date = .now) -> [DateComponents] {
+        guard goal.reminderMinutes >= 0 else { return [] }
+        let hour = goal.reminderMinutes / 60, minute = goal.reminderMinutes % 60
+        let cal = Calendar.current
+        if let end = goal.end, end < cal.startOfDay(for: now) { return [] }
+        if goal.isOneOff {
+            var c = cal.dateComponents([.year, .month, .day], from: goal.start)
+            c.hour = hour; c.minute = minute
+            return [c]
+        }
+        if goal.weekdays.isEmpty { return [DateComponents(hour: hour, minute: minute)] }
+        return goal.weekdays.map { DateComponents(hour: hour, minute: minute, weekday: $0) }
+    }
+
+    /// Schedules (or clears) a goal's reminder. Returns false when notifications aren't allowed.
+    @discardableResult
+    static func schedule(_ goal: Goal) async -> Bool {
+        let key = prefix(goal), title = goal.title, triggers = triggers(for: goal), repeats = !goal.isOneOff
+        await clear(prefix: key)
+        guard !triggers.isEmpty else { return true }
+        let center = UNUserNotificationCenter.current()
+        guard (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false else { return false }
+        for (i, when) in triggers.enumerated() {
+            let content = UNMutableNotificationContent()
+            content.title = "ᛉ \(title)"
+            content.body = String(localized: "One of your goals for today.")
+            content.sound = .default
+            try? await center.add(UNNotificationRequest(identifier: "\(key)\(i)", content: content,
+                trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: repeats)))
+        }
+        return true
+    }
+
+    static func cancel(_ goal: Goal) {
+        let key = prefix(goal)
+        Task { await clear(prefix: key) }
+    }
+
+    /// Clears reminders for goals that have ended (a repeating notification can't end by itself), and any left by
+    /// goals that are gone.
+    static func tidy(_ goals: [Goal]) {
+        let live = goals.filter { !triggers(for: $0).isEmpty }.map(prefix)
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let stale = await center.pendingNotificationRequests().map(\.identifier)
+                .filter { id in id.hasPrefix("goal.") && !live.contains { id.hasPrefix($0) } }
+            if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
+        }
+    }
+
+    /// Another account's goals are on this phone now: only theirs may remind.
+    @MainActor
+    static func replaceAll(with goals: [Goal]) {
+        Task {
+            await clear(prefix: "goal.")
+            for goal in goals where goal.reminderMinutes >= 0 { await schedule(goal) }
+        }
+    }
+
+    private static func clear(prefix: String) async {
+        let center = UNUserNotificationCenter.current()
+        let ids = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
+        if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) }
+    }
+}

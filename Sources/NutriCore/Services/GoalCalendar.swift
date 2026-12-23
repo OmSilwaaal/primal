@@ -27,6 +27,7 @@ enum GoalCalendar {
 
     /// Adds the goal's events (replacing any it already had) and remembers the event on the goal.
     static func add(_ goal: Goal) async throws {
+        guard !goal.isFlexible else { return }   // no set days to put it on
         guard await requestAccess() else { throw Failure.denied }
         remove(goal)
         let event = EKEvent(eventStore: store)

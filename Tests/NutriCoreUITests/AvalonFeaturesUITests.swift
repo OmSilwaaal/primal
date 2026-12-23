@@ -199,6 +199,7 @@ final class AvalonFeaturesUITests: XCTestCase {
         let addFood = app.buttons["Add food"].firstMatch
         XCTAssertTrue(addFood.waitForExistence(timeout: 15))
         addFood.tap()
+        app.textFields.firstMatch.tap()
         app.textFields.firstMatch.typeText("colostrum powder")
         let row = element(app, labelBeginsWith: "Colostrum Powder")
         XCTAssertTrue(row.waitForExistence(timeout: 8))
@@ -384,6 +385,7 @@ final class AvalonFeaturesUITests: XCTestCase {
         app.buttons["Add food"].firstMatch.tap()
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
         field.typeText("eggs"); sleep(2)
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
         field.typeText("colostrum"); sleep(2)
@@ -411,11 +413,13 @@ final class AvalonFeaturesUITests: XCTestCase {
         addFood.tap()
 
         // Before typing: what you've logged recently.
-        XCTAssertTrue(app.staticTexts["Recent"].waitForExistence(timeout: 5), "no recent foods")
+        XCTAssertTrue(app.buttons.matching(identifier: "recentFood").firstMatch
+            .waitForExistence(timeout: 5), "no recent foods")
         XCTAssertTrue(app.buttons["Talk to search"].exists, "no microphone in search")
         shot(app, "search-recent")
 
         let field = app.textFields.firstMatch
+        field.tap()
         field.typeText("colostrum")
         let colostrum = element(app, labelBeginsWith: "Colostrum")
         XCTAssertTrue(colostrum.waitForExistence(timeout: 8), "colostrum isn't found")
@@ -432,6 +436,7 @@ final class AvalonFeaturesUITests: XCTestCase {
         app.buttons["Add food"].firstMatch.tap()
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
         field.typeText("eggs")
         XCTAssertTrue(app.staticTexts["Foods"].waitForExistence(timeout: 12), "no plain foods for eggs")
         sleep(2)
@@ -444,6 +449,7 @@ final class AvalonFeaturesUITests: XCTestCase {
         app.buttons["Add food"].firstMatch.tap()
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
         field.typeText("ribeye")
         XCTAssertTrue(app.staticTexts["Your foods"].waitForExistence(timeout: 5), "your own ribeye isn't on top")
         shot(app, "search-your-foods")

@@ -6,7 +6,6 @@ enum SocialRules {
     static let maxDisplayName = 40
     static let maxBio = 160
     static let maxFoodName = 120
-    static let maxSource = 40
 
     /// Control characters, zero-width characters, direction overrides and byte-order marks: hidden text that can
     /// disguise a name (an "Alice" that reads backwards, two lookalike usernames).
@@ -32,17 +31,11 @@ enum SocialRules {
         return url.query.map { $0.range(of: "^v=[0-9]{1,12}$", options: .regularExpression) != nil } ?? true
     }
 
-    /// A meal as it may be shared: cleaned name and values inside the server's limits.
+    /// A meal as it may be shared: its name cleaned and inside the server's limit.
     static func shareable(_ meal: SharedMeal) -> SharedMeal {
         var m = meal
         let name = String(plain(m.foodName).prefix(maxFoodName))
         m.foodName = name.isEmpty ? "Food" : name
-        m.source = String(plain(m.source).prefix(maxSource))
-        m.calories = min(max(m.calories, 0), 20_000)
-        m.protein = min(max(m.protein, 0), 5_000)
-        m.carbohydrates = min(max(m.carbohydrates, 0), 5_000)
-        m.totalFat = min(max(m.totalFat, 0), 5_000)
-        m.servingSize = min(max(m.servingSize, 0), 10_000)
         return m
     }
 }

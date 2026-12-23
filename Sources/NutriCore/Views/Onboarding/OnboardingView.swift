@@ -8,12 +8,13 @@ struct OnboardingView: View {
     @State private var isSignUp = true
     @State private var email = ""
     @State private var password = ""
+    @State private var showsPassword = false
     @FocusState private var focus: Field?
     @State private var wordmarkShown = false
     @State private var showLanguages = false
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.system.rawValue
 
-    private enum Field { case email, password }
+    private enum Field { case email, password, shownPassword }
     #if DEBUG
     private let debugEmail = ProcessInfo.processInfo.arguments.contains("-uiTestLoginEmail")
     #endif
@@ -66,15 +67,7 @@ struct OnboardingView: View {
                         .disabled(authManager.isLoading)
                         .opacity(authManager.isLoading ? 0.6 : 1)
 
-                        if let error = authManager.authError {
-                            Text(error).font(.ui(size: 13)).foregroundColor(.ncEmber)
-                                .multilineTextAlignment(.center)
-                                .padding(.top, 14)
-                        } else if let notice = authManager.authNotice {
-                            Text(notice).font(.ui(size: 13)).foregroundColor(.ncPrimary.opacity(0.85))
-                                .multilineTextAlignment(.center)
-                                .padding(.top, 14)
-                        }
+                        if !emailMode { message.padding(.top, 14) }
 
                         footer
                             .padding(.top, emailMode ? 12 : 28)
@@ -183,13 +176,36 @@ struct OnboardingView: View {
         .buttonStyle(CapsuleAuthButtonStyle(filled: false))
     }
 
+    /// What went wrong or what happens next; in the email form, how long a new password must be until then.
+    @ViewBuilder
+    private var message: some View {
+        Group {
+            if let error = authManager.authError {
+                Text(error).foregroundColor(.ncEmber)
+            } else if let notice = authManager.authNotice {
+                Text(notice).foregroundColor(.ncPrimary.opacity(0.85))
+            } else if emailMode && isSignUp {
+                Text("At least \(AuthManager.minimumPasswordLength) characters.").foregroundColor(.ncPrimary.opacity(0.6))
+            }
+        }
+        .font(.ui(size: 13))
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("loginMessage")
+    }
+
     @ViewBuilder
     private var emailForm: some View {
         authField("Email", text: $email, field: .email)
         authField("Password", text: $password, field: .password, secure: true)
+        message
 
         Button(action: submit) {
-            Text(isSignUp ? "Create account" : "Log in").frame(maxWidth: .infinity)
+            HStack(spacing: 10) {
+                if authManager.isLoading { ProgressView().tint(.ncOnPrimary) }
+                Text(isSignUp ? "Create account" : "Log in")
+            }
+            .frame(maxWidth: .infinity)
         }
         .buttonStyle(CapsuleAuthButtonStyle(filled: true))
         .opacity(canSubmit ? 1 : 0.45)
@@ -236,10 +252,20 @@ struct OnboardingView: View {
         .frame(minHeight: 44)
     }
 
+    /// Lets iPhone suggest a strong password for a new account, or fill in the saved one.
+    private var passwordKind: UITextContentType? {
+        #if DEBUG
+        // The simulator's suggestion panel swallows what a test types.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestLogin") { return nil }
+        #endif
+        return isSignUp ? .newPassword : .password
+    }
+
     private func openEmail(signUp: Bool) {
         authManager.authError = nil
         authManager.authNotice = nil
         isSignUp = signUp
+        showsPassword = false
         emailMode = true
         focus = .email
     }
@@ -247,15 +273,29 @@ struct OnboardingView: View {
     private func authField(_ placeholder: String, text: Binding<String>, field: Field, secure: Bool = false) -> some View {
         Group {
             if secure {
-                SecureField("", text: text).textContentType(isSignUp ? .newPassword : .password)
-                    .submitLabel(.go)
+                // Both stay in place, so the keyboard doesn't drop and come back when the eye is tapped.
+                ZStack {
+                    SecureField("", text: text)
+                        .focused($focus, equals: .password)
+                        .opacity(showsPassword ? 0 : 1).accessibilityHidden(showsPassword)
+                        .accessibilityLabel(placeholder)
+                    TextField("", text: text).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($focus, equals: .shownPassword)
+                        .opacity(showsPassword ? 1 : 0).accessibilityHidden(!showsPassword)
+                        .allowsHitTesting(showsPassword)
+                        .accessibilityLabel(placeholder)
+                }
+                .textContentType(passwordKind)
+                .submitLabel(.go)
+                .padding(.trailing, 34)
             } else {
                 TextField("", text: text).textContentType(.emailAddress).keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .submitLabel(.next)
+                    .focused($focus, equals: field)
+                    .accessibilityLabel(placeholder)
             }
         }
-        .focused($focus, equals: field)
         .font(.ui(size: 16)).foregroundColor(.ncPrimary)
         .placeholder(when: text.wrappedValue.isEmpty) {
             Text(placeholder).font(.ui(size: 16)).foregroundColor(.ncPrimary.opacity(0.55))
@@ -264,6 +304,22 @@ struct OnboardingView: View {
         .frame(minHeight: 50)
         .background(Capsule().fill(Color.black.opacity(0.25)))
         .overlay(Capsule().strokeBorder(Color.ncPrimary.opacity(0.85), lineWidth: 1))
+        .overlay(alignment: .trailing) {
+            if secure {
+                Button {
+                    let typing = focus == .password || focus == .shownPassword
+                    showsPassword.toggle()
+                    // Once it's on screen: a field that's still invisible can't take the keyboard.
+                    if typing { DispatchQueue.main.async { focus = showsPassword ? .shownPassword : .password } }
+                } label: {
+                    Image(systemName: showsPassword ? "eye.slash" : "eye")
+                        .font(.system(size: 15, weight: .light)).foregroundColor(.ncPrimary.opacity(0.75))
+                        .frame(width: 50, height: 50).contentShape(Rectangle())
+                }
+                .padding(.trailing, 4)
+                .accessibilityLabel(showsPassword ? "Hide password" : "Show password")
+            }
+        }
     }
 
     private func submit() {
@@ -277,6 +333,7 @@ struct OnboardingView: View {
             }
             if authManager.isAuthenticated {
                 password = ""
+                showsPassword = false
                 ToastCenter.shared.show(isSignUp ? "Welcome" : "Welcome back", branded: true)
             }
         }

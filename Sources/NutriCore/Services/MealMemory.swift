@@ -32,7 +32,7 @@ enum MealMemory {
     /// The remembered food a scanned one is (most similar name, at least 60% of words shared).
     private static func food(for item: PhotoMeal.Item, in meal: Meal) -> String? {
         let k = key(item.name)
-        return meal.foods.keys.map { ($0, overlap($0, k)) }.filter { $0.1 >= 0.6 }.max { $0.1 < $1.1 }?.0
+        return meal.foods.keys.map { ($0, overlap(key($0), k)) }.filter { $0.1 >= 0.6 }.max { $0.1 < $1.1 }?.0
     }
 
     /// The remembered meal a scan is, if any: half its name agreeing, half its foods.
@@ -47,7 +47,10 @@ enum MealMemory {
             let found = eligible.filter { food(for: $0, in: meal) != nil }.count
             guard found >= needed else { continue }
             let foodShare = Double(found) / Double(eligible.count)
-            let score: Double = 0.5 * overlap(name, key(meal.name)) + 0.5 * foodShare
+            let named = overlap(name, key(meal.name))
+            // Under another name it must be most of the same plate: rice on its own isn't last week's burrito bowl.
+            if named < 0.3, Double(found) / Double(max(meal.foods.count, 1)) < 0.6 { continue }
+            let score: Double = 0.5 * named + 0.5 * foodShare
             guard score >= minimumScore else { continue }
             if let b = best, b.score > score || (b.score == score && b.meal.lastLogged >= meal.lastLogged) { continue }
             best = (meal, score)

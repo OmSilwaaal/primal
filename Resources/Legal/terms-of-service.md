@@ -1,6 +1,6 @@
 # Terms of Service
 
-Effective date: December 22, 2026
+Effective date: December 23, 2026
 
 These Terms of Service ("Terms") are an agreement between you and Vitalis LLC, a [STATE] limited liability company ("we", "us"), for your use of the Avalon app (the "App"). Before you can use the App you must tap "I agree", which confirms that you accept these Terms, our Privacy Policy and our Health & Safety Policy (together, the "Policies"); the Health & Safety Policy and Privacy Policy are incorporated into these Terms by reference. Continuing to use the App also means you accept them. If you do not agree, do not use the App.
 
@@ -13,6 +13,11 @@ You must be at least 13 years old (or 16 where a higher age applies) to use the 
 Vitalis LLC and its staff are not doctors, dietitians or other licensed health professionals, and the App does not create any professional relationship. Our Health & Safety Policy explains this in full and forms part of these Terms.
 
 The App provides general nutrition information and estimates for educational purposes only. It is not medical, dietary or health advice, and it does not diagnose, treat, cure or prevent any condition. Calorie and nutrient targets, food recognition results, nutrient data and other information may be incomplete or inaccurate. Always consult a qualified healthcare professional before changing your diet, especially if you are pregnant or breastfeeding, have a medical condition, or take medication. Never ignore professional advice or delay seeking it because of something in the App. If you think you have a medical emergency, call your local emergency number.
+
+## Goals, reminders and place information
+
+- **Goals:** the App can mark a goal as done from what you log, for example by recognizing a kind of food from its name. This is automatic and can be wrong. Goals and reminders are for motivation only; do not rely on them for medication, medical diets or anything else where a missed or mistaken reminder could cause harm.
+- **Places:** farms, butchers, markets and shops on the map, and their opening hours, come from Apple Maps and the places' own websites. They may be wrong, out of date or different on holidays, so check with the place before you travel. Showing a place is not a recommendation, and we are not affiliated with it unless we say so.
 
 ## Raw and minimally processed foods
 
@@ -44,11 +49,11 @@ You agree not to:
 - access another user's account or data without permission; or
 - use the App to promote or sell products without our consent.
 
-We may remove content or suspend or close accounts that violate these Terms. You can report a user or content by contacting [CONTACT EMAIL].
+We may remove content or suspend or close accounts that violate these Terms. You can report a user or content by contacting team@avalon.net.
 
 ## Third-party services and data
 
-The App uses services and data from third parties, including Apple, Google, Supabase, USDA, FDA, Open Food Facts and Open-Meteo. We are not responsible for third-party services or the accuracy of their data, and your use of them may be subject to their own terms.
+The App uses services and data from third parties, including Apple, Google, Supabase, Anthropic, the websites of places shown on the map, USDA, FDA, Open Food Facts and Open-Meteo. We are not responsible for third-party services or the accuracy of their data, and your use of them may be subject to their own terms.
 
 ## Our intellectual property
 
@@ -72,7 +77,7 @@ You may stop using the App and delete your account at any time in Settings. We m
 
 ## Disputes
 
-These Terms are governed by the laws of the State of [STATE], without regard to its conflict-of-law rules. Before filing a claim, you agree to contact us at [CONTACT EMAIL] and try to resolve the dispute informally for at least 30 days. Any claim that is not resolved will be brought only in the state or federal courts located in [COUNTY], [STATE], and you and we consent to their jurisdiction, except that either party may bring an individual claim in small claims court. Nothing in this section limits rights you have under the mandatory laws of the country where you live.
+These Terms are governed by the laws of the State of [STATE], without regard to its conflict-of-law rules. Before filing a claim, you agree to contact us at team@avalon.net and try to resolve the dispute informally for at least 30 days. Any claim that is not resolved will be brought only in the state or federal courts located in [COUNTY], [STATE], and you and we consent to their jurisdiction, except that either party may bring an individual claim in small claims court. Nothing in this section limits rights you have under the mandatory laws of the country where you live.
 
 ## Apple App Store terms
 
@@ -94,5 +99,9 @@ We may update these Terms. If we make material changes, we will notify you in th
 ## Contact
 
 Vitalis LLC
+
 [BUSINESS ADDRESS]
-[CONTACT EMAIL]
+
+team@avalon.net
+
+(608) 471-3559

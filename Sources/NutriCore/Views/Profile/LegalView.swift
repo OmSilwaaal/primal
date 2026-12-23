@@ -141,7 +141,8 @@ struct LegalLinks: View {
 enum LegalAcceptance {
     /// 2: AI moved to Anthropic's Claude (through our server) and usage limits were added to the Privacy Policy.
     /// 3: the app is called Avalon; voice input, trophies and account privacy defaults are described.
-    static let currentVersion = 3
+    /// 4: contact details, opening hours read from places' websites, and reminders worked out from goals.
+    static let currentVersion = 4
     private static let versionKey = "legalAcceptedVersion"
     private static let dateKey = "legalAcceptedAt"
 

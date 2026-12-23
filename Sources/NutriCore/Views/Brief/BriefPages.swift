@@ -2,8 +2,8 @@ import SwiftUI
 
 // MARK: - What the brief says
 
-/// The brief's three pages, worked out once when it opens: the week's score and what's going well, what ran short,
-/// and one thing for today. Each is a short title and a line or two under it.
+/// The brief's three pages, worked out once when it opens: the week's score and what's going well,
+/// yesterday's goals (hit or not), and one thing for today. Each is a short title and a line or two under it.
 struct BriefModel {
     struct Page {
         /// A small line over the title (the trophy's tier), or nil.
@@ -16,19 +16,24 @@ struct BriefModel {
     let week: WeekReview
     /// The one trophy: the week's eating-well score, in tiers.
     let tier: AwardTier
-    let pages: [Page]
+    var pages: [Page]
+    /// Yesterday's goals, each hit or not (the second page).
+    var goalResults: [GoalResult] {
+        didSet { pages[1] = Self.goalsPage(goalResults) }
+    }
     /// One small fact per page, under its text: a different one on each page, drawn fresh each time the brief opens.
     let facts: [String]
 
-    static func make(meals: [MealEntry], goals: NutrientGoals, profile: UserProfile?, now: Date = .now) -> BriefModel {
+    static func make(meals: [MealEntry], goals: NutrientGoals, profile: UserProfile?, results: [GoalResult],
+                     now: Date = .now) -> BriefModel {
         let week = WeekReview.lastSevenDays(meals: meals, goals: goals, now: now)
         let tier = week.awards.first { $0.id == "week" }?.tier ?? .none
         let pages = [
             scorePage(week, tier: tier),
-            shortPage(week, meals: meals),
+            goalsPage(results),
             todayPage(week, meals: meals, profile: profile),
         ]
-        return BriefModel(week: week, tier: tier, pages: pages, facts: HealthFacts.draw(pages.count))
+        return BriefModel(week: week, tier: tier, pages: pages, goalResults: results, facts: HealthFacts.draw(pages.count))
     }
 
     // MARK: 1. The score and what's going well
@@ -72,46 +77,55 @@ struct BriefModel {
         }
     }
 
-    // MARK: 2. What ran short
+    // MARK: 2. Yesterday's goals
 
-    private static func shortPage(_ week: WeekReview, meals: [MealEntry]) -> Page {
-        guard !week.isEmpty else {
-            return Page(eyebrow: nil, title: "Nothing to read yet",
-                        body: "Log a few days of meals and this shows what you're short on.")
+    /// One of yesterday's goals: hit, or not. No part marks.
+    struct GoalResult: Identifiable, Equatable {
+        let id: UUID
+        let title: String
+        let icon: String
+        let hit: Bool
+    }
+
+    /// The goals that counted yesterday, in the order they were made. A "3 days a week" goal only counts on a day it
+    /// was done, so it's never called a miss. With no goals set, the everyday targets stand in.
+    static func results(goals: [Goal], targets: NutrientGoals, log: GoalLog, now: Date = .now) -> [GoalResult] {
+        let cal = Calendar.current
+        guard let yesterday = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now)) else { return [] }
+        let own = goals.sorted { $0.created < $1.created }
+        let all = own.isEmpty ? everyday(targets, from: yesterday) : own
+        return all.filter { $0.isDue(on: yesterday) }.compactMap { goal in
+            let hit = log.isDone(goal, on: yesterday)
+            return hit || !goal.isFlexible ? GoalResult(id: goal.id, title: goal.title, icon: goal.icon, hit: hit) : nil
         }
-        if let worst = week.missed.first {
-            let fix = FoodFinder.fixes(for: worst.id, goal: worst.goal, in: meals, limit: 1).first
-            var body = fix.map { "\($0.name), which you already eat, covers \(Int(($0.share * 100).rounded()))% in one portion." }
-                ?? NutrientExtras.quick(worst.id).map { "Try \($0)." }
-                ?? "It averaged \(Int((worst.average * 100).rounded()))% of your target."
-            let others = week.missed.dropFirst().prefix(2).map { NutrientWeek.inSentence($0.name) }
-            if !others.isEmpty {
-                let more = week.missed.count - 1 - others.count
-                body += " Also low: " + others.joined(separator: " and ") + (more > 0 ? " and \(more) more." : ".")
-            }
-            return Page(eyebrow: nil, title: "Low on \(NutrientWeek.inSentence(worst.name))", body: body)
+    }
+
+    private static func everyday(_ t: NutrientGoals, from day: Date) -> [Goal] {
+        [Goal(title: "Calories", icon: "flame", start: day, metric: GoalMetric.calories, target: t.calories),
+         Goal(title: "Protein", icon: "bolt", start: day, metric: "pro", target: t.protein),
+         Goal(title: "Fiber", icon: "leaf", start: day, metric: "fib", target: t.fiber),
+         Goal(title: "Water", icon: "drop", start: day, metric: GoalMetric.water, target: WaterSheet.goalMl / 1000)]
+    }
+
+    static func goalsPage(_ results: [GoalResult]) -> Page {
+        let hit = results.filter(\.hit).count
+        guard !results.isEmpty else {
+            return Page(eyebrow: nil, title: "No goals yesterday", body: "Nothing was due. Today's goals are on Home.")
         }
-        // No vitamin or mineral ran low: the weakest part of the score instead, if it's short.
-        if let weakest = week.scoreParts.filter({ $0.id != "log" }).min(by: { $0.value < $1.value }), weakest.value < 0.85 {
-            let title: String
-            switch weakest.id {
-            case "cal": title = "Calories were off target"
-            case "pro": title = "Protein ran short"
-            case "fib": title = "Fiber ran short"
-            default: title = "\(weakest.title) ran short"
-            }
-            return Page(eyebrow: nil, title: title, body: weakest.detail + ".")
+        if hit == results.count {
+            return Page(eyebrow: nil, title: hit == 1 ? "You hit your goal" : hit == 2 ? "You hit both goals" : "You hit all \(hit) goals", body: "A full day yesterday. Same again today.")
         }
-        return Page(eyebrow: nil, title: "Nothing ran low",
-                    body: "Every vitamin and mineral averaged at least 70% of its target this week.")
+        if hit == 0 {
+            return Page(eyebrow: nil, title: results.count == 1 ? "You didn't hit your goal" : "You didn't hit your goals", body: "That was yesterday. Today starts fresh.")
+        }
+        return Page(eyebrow: nil, title: "You hit \(hit) of \(results.count) goals", body: "That was yesterday. Today starts fresh.")
     }
 
     // MARK: 3. One thing for today
 
     private static func todayPage(_ week: WeekReview, meals: [MealEntry], profile: UserProfile?) -> Page {
-        // The second page already covers the vitamin or mineral that ran lowest.
-        let focus = week.focus(history: meals, direction: WeightDirection(profile: profile))
-        if let item = focus.first(where: { !$0.id.hasPrefix("micro-") }) {
+        // First of all the vitamin or mineral that ran lowest, if one did.
+        if let item = week.focus(history: meals, direction: WeightDirection(profile: profile)).first {
             return Page(eyebrow: nil, title: item.title, body: item.detail)
         }
         let goals = week.goals
@@ -162,88 +176,49 @@ struct BriefScoreCard: View {
     }
 }
 
-// MARK: - What ran short (the second page's graphic)
+// MARK: - Yesterday's goals (the second page's graphic)
 
-/// "Ran short this week": the vitamins and minerals that averaged under 70% of their target, lowest first, each as a
-/// bar of its weekly average against the target. With nothing under 70%, the lowest few instead. Drawn in when its
-/// page comes up.
-struct BriefShortCard: View {
-    let week: WeekReview
-    let drawn: Bool
+/// Yesterday's goals, one to a row, each simply hit or not.
+struct BriefGoalsCard: View {
+    let results: [BriefModel.GoalResult]
 
-    private var rows: [NutrientWeek] {
-        let missed = week.missed
-        if !missed.isEmpty { return Array(missed.prefix(4)) }
-        return Array(week.micros.sorted { $0.average < $1.average }.prefix(4))
-    }
+    /// As many rows as the space takes; the rest are counted underneath.
+    private static let most = 6
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            card(details: true)
-            card(details: false)
-        }
-    }
-
-    private func card(details: Bool) -> some View {
-        VStack(alignment: .leading, spacing: details ? 12 : 16) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(week.missed.isEmpty && !week.isEmpty ? "Lowest this week" : "Ran short this week")
-                    .font(.ui(size: 15, weight: .semibold)).foregroundColor(.white.opacity(0.7))
-                Spacer()
-                if !week.isEmpty {
-                    Text(verbatim: "\(week.missed.count) under 70%")
-                        .font(.ui(size: 12, weight: .semibold)).monospacedDigit()
-                        .foregroundColor(.white.opacity(0.7))
-                        .padding(.horizontal, 9).padding(.vertical, 3)
-                        .background(Capsule().fill(Color.white.opacity(0.1)))
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Yesterday's goals").font(.ui(size: 15, weight: .semibold)).foregroundColor(.white.opacity(0.7))
+                .padding(.bottom, 6)
+            if results.isEmpty {
+                Text("None were due.").font(.ui(size: 16)).foregroundColor(.white.opacity(0.62)).padding(.vertical, 10)
             }
-            if week.isEmpty {
-                // Nothing logged yet: the same rows, empty, so the page keeps its shape.
-                ForEach(rows) { n in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(n.name).font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text.opacity(0.5))
-                            Spacer()
-                            Text(verbatim: "–").font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text.opacity(0.5))
-                        }
-                        Bar(value: 0, color: .clear, drawn: drawn)
-                    }
-                }
-                .accessibilityHidden(true)
-                Text("Log a few days of meals to fill this in.")
-                    .font(.ui(size: 12)).foregroundColor(.white.opacity(0.55))
-            } else {
-                ForEach(rows) { n in
-                    let pct = Int((n.average * 100).rounded())
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(n.name).font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text)
-                                .lineLimit(1)
-                            Spacer()
-                            Text("\(pct)%").font(.ui(size: 16, weight: .semibold))
-                                .foregroundColor(Mono.text).monospacedDigit()
-                        }
-                        Bar(value: n.average, color: partColor(n.average), drawn: drawn)
-                        if details {
-                            Text(verbatim: "Averaged \(amount(n.averageAmount)) of \(amount(n.goal)) \(n.unit) a day")
-                                .font(.ui(size: 12)).foregroundColor(.white.opacity(0.55))
-                                .lineLimit(1).minimumScaleFactor(0.85)
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(n.name), \(pct) percent of target. Averaged \(amount(n.averageAmount)) of \(amount(n.goal)) \(n.unit) a day")
-                }
+            ForEach(results.prefix(Self.most)) { row($0) }
+            if results.count > Self.most {
+                Text("and \(results.count - Self.most) more").font(.ui(size: 13)).foregroundColor(.white.opacity(0.62))
+                    .padding(.top, 4)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
         .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.white.opacity(0.06)) }
         .overlay { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1) }
     }
 
-    /// Whole numbers, with one decimal for small amounts (2.4 mg, not 2 mg).
-    private func amount(_ v: Double) -> String {
-        v < 10 ? v.formatted(.number.precision(.fractionLength(0...1))) : Int(v.rounded()).formatted()
+    private func row(_ r: BriefModel.GoalResult) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: r.icon).font(.system(size: 16, weight: .light))
+                .foregroundColor(Mono.text).frame(width: 24)
+            Text(r.title).font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text)
+                .lineLimit(1).minimumScaleFactor(0.85)
+            Spacer(minLength: 8)
+            Text(r.hit ? "Hit" : "Didn't hit").font(.ui(size: 15, weight: .semibold))
+                .foregroundColor(r.hit ? .ncMoss : .white.opacity(0.62))
+            Image(systemName: r.hit ? "checkmark" : "xmark").font(.system(size: 13, weight: .semibold))
+                .foregroundColor(r.hit ? .ncMoss : .white.opacity(0.62)).frame(width: 16)
+        }
+        .frame(height: 42)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(r.title), \(r.hit ? "hit" : "didn't hit")")
     }
 }
 

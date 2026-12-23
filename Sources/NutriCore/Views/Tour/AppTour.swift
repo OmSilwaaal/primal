@@ -61,7 +61,7 @@ struct TourStep: Equatable {
                  text: "Each card is a group of nutrients. Later, tap a card to open it.",
                  hint: "Swipe to the next card", action: .turnedWheel, radius: 34),
         TourStep(target: .tab(.profile), tab: .data, title: "Your profile",
-                 text: "Goals, history, friends and settings live here.",
+                 text: "Goals, history and settings live here.",
                  hint: "Tap Profile", action: .openedTab(.profile), radius: 30),
         TourStep(target: .trophy, tab: .profile, title: "Earn a weekly trophy",
                  text: "Your score for the week, and what to work on. Go through its pages, then come back.",
@@ -248,8 +248,11 @@ struct TourOverlay: View {
 
     private func ring(_ hole: CGRect, radius: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: min(radius, hole.height / 2), style: .continuous)
-            .strokeBorder(Color.vitalisLime, lineWidth: 2)
-            .opacity(pulsing ? 1 : 0.45)
+            .strokeBorder(Color.tourBloom, lineWidth: 2)
+            // Light spilling off the line, close and then wide.
+            .shadow(color: .tourBloom.opacity(0.7), radius: 5)
+            .shadow(color: .tourBloom.opacity(0.4), radius: 16)
+            .opacity(pulsing ? 1 : 0.5)
             .frame(width: hole.width, height: hole.height)
             .keyframeAnimator(initialValue: 1.0, trigger: nudges) { view, scale in
                 view.scaleEffect(reduceMotion ? 1 : scale)
@@ -267,7 +270,7 @@ struct TourOverlay: View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                AlgizMark().fill(Color.vitalisLime).frame(width: 13, height: 17).accessibilityHidden(true)
+                AlgizMark().fill(Color.tourBloom).frame(width: 13, height: 17).bloom(5).accessibilityHidden(true)
                 LineGauge(value: Double(index) / Double(last), height: 2).accessibilityHidden(true)
                 if index > 0, index < last {
                     Button("End tour") { Haptics.selection(); tour.finish() }
@@ -295,7 +298,7 @@ struct TourOverlay: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Skip this step")
                 }
-                .foregroundColor(.vitalisLime)
+                .foregroundColor(.tourBloom)
             } else {
                 Button { Haptics.selection(); if index == 0 { tour.choose(tour: true) } else { tour.advance() } } label: { Text(step.button) }
                     .buttonStyle(.bentoPrimary)
@@ -309,7 +312,7 @@ struct TourOverlay: View {
             }
         }
         .padding(18)
-        .background(shape.fill(Color(red: 0.09, green: 0.11, blue: 0.09)))
+        .background(shape.fill(Color(red: 0.1, green: 0.1, blue: 0.105)))
         .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
         .contentShape(shape)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -323,6 +326,11 @@ struct TourOverlay: View {
         tour.advance()
         if case .openedTab(let tab)? = step.action { onTab(tab) }
     }
+}
+
+private extension Color {
+    /// The tour's own colour: a soft, slightly warm white that glows.
+    static let tourBloom = Color(hex: "#FBF8F2")
 }
 
 /// The whole screen with a rounded opening in it, which glides from one feature to the next.

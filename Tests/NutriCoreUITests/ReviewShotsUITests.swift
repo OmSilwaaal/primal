@@ -3,6 +3,7 @@ import XCTest
 /// Screens to look at after a change: the nutrient Guide, the Map filters, the goal editor.
 final class ReviewShotsUITests: XCTestCase {
     private func shot(_ app: XCUIApplication, _ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot()); a.name = "tour-" + name; a.lifetime = .keepAlways; add(a)
         guard let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] else { return }
         try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
     }

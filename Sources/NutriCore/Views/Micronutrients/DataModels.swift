@@ -28,7 +28,7 @@ enum NutrientStatus {
     }
 }
 
-/// The wheel's cards, each with its own drawing and its own scene behind the whole screen.
+/// The wheel's cards, each with its own drawing.
 enum DataGroupKind: String, CaseIterable, Identifiable, Hashable {
     /// Its line drawing, faint in the card's bottom-right corner like the Home tiles'.
     var art: LineArt {
@@ -38,17 +38,6 @@ enum DataGroupKind: String, CaseIterable, Identifiable, Hashable {
         case .minerals: .mountain
         case .guide: .leaf
         case .seasonal: .seasonalSprig
-        }
-    }
-
-    /// The photo behind the whole screen while this card is centred (blurred, like every backdrop).
-    var scene: Backdrop {
-        switch self {
-        case .macros: .desert
-        case .vitamins: .forest
-        case .minerals: .fog
-        case .guide: .night
-        case .seasonal: .ocean
         }
     }
 

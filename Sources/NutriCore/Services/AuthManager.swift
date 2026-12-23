@@ -152,7 +152,7 @@ class AuthManager: ObservableObject {
             authError = "Apple sign-in couldn't start. Make sure you're signed in to an Apple Account in Settings."
             print("Apple SignIn Error: \(error)")
         } catch {
-            authError = error.localizedDescription
+            authError = Self.friendly(error)
             print("Apple SignIn Error: \(error)")
         }
         isLoading = false
@@ -171,7 +171,7 @@ class AuthManager: ObservableObject {
         } catch {
             // Cancelling the sheet is not an error worth surfacing.
             if (error as NSError).code != 1 {
-                authError = error.localizedDescription
+                authError = Self.friendly(error)
             }
             print("Google SignIn Error: \(error)")
         }

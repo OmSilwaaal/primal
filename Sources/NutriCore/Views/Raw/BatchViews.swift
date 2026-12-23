@@ -220,6 +220,7 @@ struct SafetyView: View {
     @Query(sort: \MealEntry.date, order: .reverse) private var meals: [MealEntry]
     @StateObject private var recalls = RecallService.shared
     @State private var showNew = false
+    @State private var showLog = false
 
     private var highRisk: [MealEntry] {
         let cutoff = Calendar.current.date(byAdding: .day, value: -3, to: Date()) ?? Date()
@@ -228,6 +229,8 @@ struct SafetyView: View {
 
     var body: some View {
         RawScreen(title: "Food safety") {
+            Button { showLog = true } label: { Label("Log raw food", systemImage: "plus") }
+                .buttonStyle(.vitalis)
             RawCard(title: "Recall check", trailing: recalls.lastChecked.map { "Checked \($0.formatted(date: .omitted, time: .shortened))" }) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Compares your logged lot numbers with USDA FSIS and openFDA recall data. No match found is not a clearance.")
@@ -272,7 +275,7 @@ struct SafetyView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if batches.isEmpty {
                         Text("No batches yet. Add a pack to track its lot number, freezer history and cost.")
-                            .font(.serif(16)).italic().foregroundColor(.ncSecondary).padding(.bottom, 16)
+                            .font(.ui(size: 15)).foregroundColor(.ncSecondary).padding(.bottom, 16)
                     }
                     ForEach(batches) { b in
                         NavigationLink { BatchEditView(batch: b) } label: { BatchRow(batch: b, meals: meals) }.buttonStyle(.plain)
@@ -283,6 +286,7 @@ struct SafetyView: View {
             }
 
         }
+        .sheet(isPresented: $showLog) { NavigationStack { RawLogView() } }
         .sheet(isPresented: $showNew) { NavigationStack { BatchEditView(batch: nil) } }
         .task { await recalls.refreshFSIS() }
     }

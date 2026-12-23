@@ -53,7 +53,7 @@ struct Tag: View {
             .font(.ui(size: 11, weight: .semibold)).tracking(0.8).textCase(.uppercase)
             .foregroundColor(color)
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .overlay(Rectangle().stroke(color.opacity(0.45), lineWidth: 1))
+            .overlay(Capsule().stroke(color.opacity(0.45), lineWidth: 1))
             .lineLimit(1)
     }
 }
@@ -79,13 +79,13 @@ struct Chip: View {
         } label: {
             HStack(spacing: 6) {
                 if let icon { Image(systemName: icon).font(.ui(size: 12, weight: .medium)) }
-                Text(label).font(.mono(11, .semibold)).tracking(0.9).textCase(.uppercase)
+                Text(label).font(.ui(size: 14, weight: .medium))
             }
             .foregroundColor(selected ? .ncOnPrimary : .ncPrimary)
             .padding(.horizontal, 14).frame(minHeight: 44)
-            .background(selected ? Color.ncPrimary : Color.clear)
-            .overlay(Rectangle().strokeBorder(Color.ncPrimary.opacity(selected ? 0 : 0.3), lineWidth: 1))
-            .contentShape(Rectangle())
+            .background(selected ? Color.ncPrimary : Color.white.opacity(0.06), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.16), lineWidth: 1))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }

@@ -334,11 +334,11 @@ struct LocationStep: View {
 struct DietStep: View {
     @Binding var selected: String
     let onFinish: () -> Void
-    let options = ["No preference", "Omnivore", "Vegetarian", "Vegan", "Pescatarian", "Mediterranean", "Keto", "Paleo", "Carnivore"]
+    static let diets = ["No preference", "Omnivore", "Vegetarian", "Vegan", "Pescatarian", "Mediterranean", "Keto", "Paleo", "Carnivore"]
     
     var body: some View {
-        StepContainer(title: "Diet", subtitle: "Do you follow a particular way of eating? This is just for your profile.") {
-            OptionList(options: options, selected: $selected)
+        StepContainer(title: "Diet", subtitle: "Do you follow a particular way of eating? It sets your protein, carbs and fat.") {
+            OptionList(options: Self.diets, selected: $selected)
             
             Button(action: onFinish) { Text("Finish setup") }
                 .buttonStyle(.vitalis)

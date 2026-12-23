@@ -1,6 +1,6 @@
 # Health & Safety Policy
 
-Effective date: December 22, 2026
+Effective date: December 23, 2026
 
 This Health & Safety Policy is part of the agreement between you and Vitalis LLC, a [STATE] limited liability company ("Avalon", "we", "us"), for your use of the Avalon app (the "App"). It is incorporated into our Terms of Service. You must read and accept it before using the App. If you do not agree, do not use the App.
 
@@ -55,5 +55,9 @@ By tapping "I agree" in the App, you confirm that you have read and understood t
 ## Contact
 
 Vitalis LLC
+
 [BUSINESS ADDRESS]
-[CONTACT EMAIL]
+
+team@avalon.net
+
+(608) 471-3559

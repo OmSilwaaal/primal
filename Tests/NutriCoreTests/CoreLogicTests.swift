@@ -118,7 +118,6 @@ final class CoreLogicTests: XCTestCase {
         XCTAssertEqual(summaries[3].items.count, all.count, "the Guide carries every nutrient")
         XCTAssertTrue(summaries[4].isSeasonal)
         XCTAssertEqual(summaries[4].seasonName, "Fall")
-        XCTAssertEqual(Set(DataGroupKind.allCases.map(\.scene)).count, 5, "every card has its own scene")
     }
 
     // MARK: Seasonal
@@ -194,31 +193,6 @@ final class CoreLogicTests: XCTestCase {
         }
         let draws = Set((0..<20).map { _ in HealthFacts.draw(3) })
         XCTAssertGreaterThan(draws.count, 1, "facts never change")
-    }
-
-    func testTrophyTiersMatchTheServerAndTheBrief() {
-        // The server's generated column (20261216000000_trophies.sql) and the brief's "week" award use these steps.
-        XCTAssertEqual(WeeklyTrophy.tier(forScore: 39), .none)
-        XCTAssertEqual(WeeklyTrophy.tier(forScore: 40), .bronze)
-        XCTAssertEqual(WeeklyTrophy.tier(forScore: 60), .silver)
-        XCTAssertEqual(WeeklyTrophy.tier(forScore: 75), .gold)
-        XCTAssertEqual(WeeklyTrophy.tier(forScore: 89), .gold)
-        XCTAssertEqual(WeeklyTrophy.tier(forScore: 90), .diamond)
-    }
-
-    func testFinishedWeeksAreMondaysAndSkipEmptyWeeks() {
-        let me = UUID()
-        var cal = Calendar(identifier: .iso8601); cal.timeZone = .current
-        let thisMonday = cal.dateInterval(of: .weekOfYear, for: .now)!.start
-        let meal = MealEntry(); meal.calories = 2000; meal.protein = 120
-        meal.date = cal.date(byAdding: .day, value: -9, to: thisMonday)!.addingTimeInterval(12 * 3600) // last week but one
-        let weeks = WeeklyTrophy.finishedWeeks(meals: [meal], goals: .default, userId: me)
-        XCTAssertEqual(weeks.count, 1)
-        let monday = WeeklyTrophy.dayFormat.date(from: weeks[0].week_start)!
-        XCTAssertEqual(cal.component(.weekday, from: monday), 2) // Monday
-        XCTAssertEqual(monday, cal.date(byAdding: .day, value: -14, to: thisMonday))
-        XCTAssertEqual(weeks[0].logged_days, 1)
-        XCTAssertTrue((0...100).contains(weeks[0].score))
     }
 
     @MainActor

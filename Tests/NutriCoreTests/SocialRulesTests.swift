@@ -37,18 +37,49 @@ final class SocialRulesTests: XCTestCase {
         let m = MealEntry(); m.foodName = name; m.calories = kcal; return m
     }
 
-    func testSharedMealsFitTheServerLimits() {
-        var meal = SharedMeal(entry("Ribeye\u{200B} " + String(repeating: "x", count: 300), kcal: 1e9), userId: UUID())
-        meal.protein = -5
-        let shared = SocialRules.shareable(meal)
+    func testSharedMealsAreNamesAndTimesOnly() throws {
+        let shared = SocialRules.shareable(SharedMeal(entry("Ribeye\u{200B} " + String(repeating: "x", count: 300), kcal: 900), userId: UUID()))
         XCTAssertEqual(shared.foodName.count, SocialRules.maxFoodName)
         XCTAssertFalse(shared.foodName.contains("\u{200B}"))
-        XCTAssertEqual(shared.calories, 20_000)
-        XCTAssertEqual(shared.protein, 0)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(shared)) as? [String: Any])
+        XCTAssertEqual(Set(sent.keys), ["id", "user_id", "food_name", "eaten_at"], "no calories, macros or amounts leave the phone")
         XCTAssertEqual(SocialRules.shareable(SharedMeal(entry("\u{200B}"), userId: UUID())).foodName, "Food")
+    }
+
+    func testSharedGoalsAreThisWeeksMetOnesUnlessHidden() throws {
+        let cal = Calendar.current, today = cal.startOfDay(for: .now)
+        let old = cal.date(byAdding: .day, value: -20, to: today)!
+        let walk = Goal(title: "Walk", icon: "figure.walk", start: old), secret = Goal(title: "Secret", icon: "heart", start: old)
+        secret.hiddenFromFriends = true
+        for g in [walk, secret] { g.toggle(on: today); g.toggle(on: cal.date(byAdding: .day, value: -10, to: today)!) }
+        let met = SharedGoal.met([walk, secret], log: GoalLog(meals: []), userId: UUID())
+        XCTAssertEqual(met.map(\.title), ["Walk"])
+        XCTAssertEqual(met.first?.day, SharedGoal.dayFormat.string(from: today))
+        XCTAssertEqual(walk.goalKeysSent(met), ["user_id", "goal_id", "day", "title", "icon"], "never the amount")
+    }
+
+    func testAProfileFromAnOlderServerStillReadsAndSendsNoNewColumn() throws {
+        let row = #"{"user_id":"0f8fad5b-d9cb-469f-a165-70867728950e","username":"om","display_name":"Om","bio":"","avatar_url":null,"is_private":true,"meal_visibility":"nobody"}"#
+        let profile = try JSONDecoder().decode(PublicProfile.self, from: Data(row.utf8))
+        XCTAssertFalse(profile.sharesGoals); XCTAssertFalse(profile.sharesMeals)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(profile), as: UTF8.self).contains("goal_visibility"))
+    }
+
+    func testAFriendsDayInAFewWords() {
+        XCTAssertNil(FriendDay().foodsText)
+        XCTAssertEqual(FriendDay(foods: ["Chicken breast, roasted", "Rice", "Kale", "Tea"]).foodsText, "Chicken breast, Rice +2")
+        XCTAssertEqual(FriendDay(goals: ["Walk"]).goalsText, "Walk")
+        XCTAssertEqual(FriendDay(goals: ["Walk", "Sun"]).goalsText, "2 goals done")
     }
 
     func testReportReasonsMatchTheServer() {
         XCTAssertEqual(ReportReason.allCases.map(\.rawValue), ["spam", "harassment", "inappropriate", "impersonation", "other"])
+    }
+}
+
+private extension Goal {
+    func goalKeysSent(_ goals: [SharedGoal]) -> Set<String> {
+        let data = try! JSONEncoder().encode(goals[0])
+        return Set((try! JSONSerialization.jsonObject(with: data) as! [String: Any]).keys)
     }
 }

@@ -4,7 +4,7 @@ import HealthKit
 @MainActor
 class HealthKitManager: ObservableObject {
     static let shared = HealthKitManager()
-    private let healthStore = HKHealthStore()
+    let healthStore = HKHealthStore()
     private static let requestedKey = "healthKitAuthorizationRequested.v2"
     
     @Published var isAuthorized = false
@@ -29,6 +29,8 @@ class HealthKitManager: ObservableObject {
             HKObjectType.quantityType(forIdentifier: .restingHeartRate)!,
             HKObjectType.quantityType(forIdentifier: .heartRateVariabilitySDNN)!,
             HKObjectType.quantityType(forIdentifier: .bloodGlucose)!,
+            HKCategoryType(.sleepAnalysis),
+            HKObjectType.workoutType(),
         ]
     }
     
@@ -46,6 +48,7 @@ class HealthKitManager: ObservableObject {
         
         try await healthStore.requestAuthorization(toShare: typesToWrite, read: typesToRead)
         UserDefaults.standard.set(true, forKey: Self.requestedKey)
+        UserDefaults.standard.set(true, forKey: Self.askedForSleepKey)   // the same request covers sleep and workouts
         checkAuthorizationStatus()
         
         if isAuthorized {
@@ -61,6 +64,9 @@ class HealthKitManager: ObservableObject {
     
     // MARK: - Read Data
     func fetchTodayData() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demoHealth") { todaySteps = HealthDay.demo.steps; todayActiveEnergy = 986; return }
+        #endif
         guard isAuthorized else { return }
         
         async let steps = fetchQuantity(for: .stepCount, unit: HKUnit.count())

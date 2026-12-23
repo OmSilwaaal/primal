@@ -67,7 +67,7 @@ final class PortionTests: XCTestCase {
 
     func testUnitOptionsListOwnUnitsThenWeightsWithoutDuplicates() {
         let options = ServingUnit.options([banana, banana, .gram])
-        XCTAssertEqual(options.map(\.name), ["banana", "g", "oz"])
+        XCTAssertEqual(options.map(\.name), ["banana", "g", "oz", "lb"])
         XCTAssertEqual(ServingUnit.preferred(in: [cup, ServingUnit(name: "medium", plural: "medium", grams: 118)])?.name, "medium")
         XCTAssertNil(ServingUnit.preferred(in: [cup]))
     }

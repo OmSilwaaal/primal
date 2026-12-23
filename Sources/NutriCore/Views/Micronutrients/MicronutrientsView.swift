@@ -410,6 +410,8 @@ struct DataWheel: View {
 
     @State private var physics = WheelPhysics()
     @State private var dragStart: Double?
+    /// How far the finger had already gone when the swipe was recognised: left out, so the cards don't jump to catch up.
+    @State private var dragSlack: CGFloat = 0
     @GestureState private var dragActive = false
     @State private var lastDragEnd = Date.distantPast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -421,7 +423,7 @@ struct DataWheel: View {
 
     var body: some View {
         WheelStage(position: position, count: count, card: card, still: reduceMotion) { i in
-            CarouselCard(summary: summaries[i], size: card) { tapped(i) }
+            CarouselCard(summary: summaries[i], size: card) { tapped(i) }.equatable()
                 .opacity(summaries[i].kind == hidden ? 0 : 1)
         }
         .contentShape(Rectangle())
@@ -429,15 +431,9 @@ struct DataWheel: View {
         .onChange(of: dragActive) { _, on in if !on { DispatchQueue.main.async { dragCancelled() } } }
         .onAppear {
             if let k = centred, let i = summaries.firstIndex(where: { $0.kind == k }) { physics.jump(to: Double(i)) }
-            let scenes = summaries.map(\.kind.scene)
-            if SceneMixer.shared.scenes != scenes { SceneMixer.shared.scenes = scenes }
-            // The scene and the cards' dot numbers ride the same motion, frame by frame.
+            // The cards' dot numbers ride the wheel's own motion, frame by frame.
             DotWheel.shared.count = summaries.count
-            physics.onFrame = { p in
-                SceneMixer.shared.position = p
-                DotWheel.shared.position = p
-            }
-            if SceneMixer.shared.position != physics.position { SceneMixer.shared.position = physics.position }
+            physics.onFrame = { DotWheel.shared.position = $0 }
             if DotWheel.shared.position != physics.position { DotWheel.shared.position = physics.position }
             #if DEBUG
             // Screenshots: `-uiTestWheelAt 3.3` holds the wheel part way between cards.
@@ -473,8 +469,8 @@ struct DataWheel: View {
             .onChanged { value in
                 // Grabbing mid-glide starts from where the cards are now, not from where they were heading.
                 let start = dragStart ?? physics.grab()
-                if dragStart == nil { dragStart = start }
-                physics.follow(start - Double(value.translation.width / step))
+                if dragStart == nil { dragStart = start; dragSlack = value.translation.width }
+                physics.follow(start - Double((value.translation.width - dragSlack) / step))
             }
             .onEnded { value in
                 let start = dragStart ?? physics.position
@@ -560,12 +556,23 @@ final class WheelPhysics {
         dragging = false
         target = newTarget
         if instant { jump(to: newTarget); return }
-        // After a drag, the measured speed over its last 0.1 s is steadier than one gesture event's.
-        if wasDragging, samples.count >= 2, let a = samples.first, let b = samples.last, b.t - a.t > 0.008 {
+        // After a drag, the measured speed over its last 0.1 s is steadier than one gesture event's. A finger that
+        // stopped before lifting has no speed, however fast it was going before that.
+        let now = CACurrentMediaTime()
+        let moved = !samples.isEmpty
+        samples.removeAll { now - $0.t > 0.1 }
+        if wasDragging, moved, samples.count < 2 {
+            velocity = 0
+        } else if wasDragging, samples.count >= 2, let a = samples.first, let b = samples.last, b.t - a.t > 0.008 {
             velocity = (b.p - a.p) / (b.t - a.t)
         } else {
             velocity = v
         }
+        // Any faster than this and the spring would carry past the card and come back, taking its number apart and
+        // together again on the way.
+        let left = newTarget - position
+        let limit = omega * abs(left)
+        if left != 0, velocity * left > 0, abs(velocity) > limit { velocity = left > 0 ? limit : -limit }
         samples = []
         startLink()
     }
@@ -660,9 +667,9 @@ private struct WheelStage<Card: View>: View, Animatable {
         let w = Double(card.width)
         // A neighbour's centre, so its outer edge sits `peek` past the centred card's.
         let side = w * (1 - sideScale) / 2 + peek
-        // How far a moving card swings out at the halfway point, so the two passing cards clear each other
-        // when they swap which one is in front.
-        let swing = w * 0.3
+        // How far a moving card swings out at the halfway point: just enough for the two passing cards to clear each
+        // other when they swap which one is in front (overlapping there, the swap showed as a jump).
+        let swing = w * (1 + sideScale) / 4 - side / 2 + 1
         let rel = Self.wrap(Double(i) - position, count)
         let a = abs(rel), sign: Double = rel < 0 ? -1 : 1
         if still { return Place(rel: rel, x: rel * (w + 16), scale: 1, opacity: a < 0.5 ? 1 : 0) }

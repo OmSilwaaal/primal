@@ -8,7 +8,7 @@ import SwiftData
 /// into a slot, and what's inside a tile never moves). Letting go places it and ends rearranging. The header with the
 /// date stays on top. Settings → Home layout puts the original order back.
 enum HomeSection: String, CaseIterable, Identifiable {
-    case dates, calories, addFood, waterSun, meals
+    case dates, calories, addFood, waterSun, goals, meals
 
     var id: String { rawValue }
 
@@ -19,6 +19,7 @@ enum HomeSection: String, CaseIterable, Identifiable {
         case .calories: String(localized: "Calories")
         case .addFood: String(localized: "Add food")
         case .waterSun: String(localized: "Water and sun")
+        case .goals: String(localized: "Goals")
         case .meals: String(localized: "Meals")
         }
     }
@@ -27,7 +28,7 @@ enum HomeSection: String, CaseIterable, Identifiable {
 enum HomeLayout {
     static let storageKey = "homeLayout"
     /// The original order: Add food sits right under the calorie ring.
-    static let standard: [HomeSection] = [.dates, .calories, .addFood, .waterSun, .meals]
+    static let standard: [HomeSection] = [.dates, .calories, .addFood, .waterSun, .goals, .meals]
 
     /// The saved order, keeping every tile exactly once even if the app gained or lost one since it was saved.
     static func order(from stored: String) -> [HomeSection] {
@@ -109,7 +110,7 @@ struct AddFoodBar: View {
                         .background(Circle().fill(Mono.text))
                     Text("Add food").font(.ui(size: 16, weight: .semibold)).foregroundColor(Mono.text)
                         .lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
-                    Text("Search or scan").font(.ui(size: 14)).foregroundColor(Mono.label)
+                    Text("Search, scan or type").font(.ui(size: 14)).foregroundColor(Mono.label)
                         .lineLimit(1).minimumScaleFactor(0.5)
                     Spacer(minLength: 0)
                 }

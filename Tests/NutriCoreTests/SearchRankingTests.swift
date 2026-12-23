@@ -160,8 +160,8 @@ final class SearchRankingTests: XCTestCase {
         XCTAssertEqual(HomeLayout.order(from: ""), HomeLayout.standard)
         // "ask" was a tile once (Ask is the header's button now): a saved order that has it drops it.
         XCTAssertEqual(HomeLayout.order(from: "meals,ask,dates,meals,bogus"),
-                       [.meals, .dates, .calories, .addFood, .waterSun])
-        let moved: [HomeSection] = [.calories, .addFood, .dates, .waterSun, .meals]
+                       [.meals, .dates, .calories, .addFood, .waterSun, .goals])
+        let moved: [HomeSection] = [.calories, .addFood, .dates, .waterSun, .goals, .meals]
         XCTAssertEqual(HomeLayout.order(from: HomeLayout.encode(moved)), moved)
         XCTAssertEqual(HomeLayout.standard.firstIndex(of: .addFood), HomeLayout.standard.firstIndex(of: .calories)! + 1,
                        "Add food sits right under the calorie ring")

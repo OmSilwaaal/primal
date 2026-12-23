@@ -5,7 +5,7 @@ import SwiftData
 //
 // The opener, on the first launch of each day: black, with a slow light moving behind, one trophy for the week in
 // the middle with a short title and a line or two under it, and Continue at the bottom. Three pages, swiped
-// sideways: the week's score and what's going well (the trophy), what ran short (the nutrients under target), and
+// sideways: the week's score and what's going well (the trophy), yesterday's goals (each hit or not), and
 // one thing for today (the score's parts). Nothing scrolls; Continue turns to the next page, and on the last one it reads Done and
 // lifts the brief away while Home fades in.
 // Profile can open it again, and Settings turns it off.
@@ -26,8 +26,6 @@ import SwiftData
 enum DailyBriefGate {
     /// Settings ▸ Daily brief.
     static let enabledKey = "dailyBriefEnabled"
-    /// Demo: tap the trophy to try it in each tier.
-    static let tierPreview = true
     static let openRequest = Notification.Name("AvalonOpenDailyBrief")
     private static var claimed = false
     private static let lastShownKey = "dailyBriefLastShown"
@@ -105,6 +103,9 @@ struct DailyBrief: View {
 
     @Query private var meals: [MealEntry]
     @Query private var profiles: [UserProfile]
+    @Query private var goals: [Goal]
+    @Query private var hydrations: [DailyHydration]
+    @Query private var suns: [SunSession]
     @State private var model: BriefModel?
     @State private var scene: TrophyScene?
     @State private var shown = false
@@ -115,11 +116,8 @@ struct DailyBrief: View {
     @State private var axis: DragAxis?
     @GestureState private var swiping = false
     @State private var dismissing = false
-    /// The cards' bars, drawn in the first time their page comes up.
-    @State private var shortDrawn = false
+    /// The score's bars, drawn in the first time their page comes up.
     @State private var drawn = false
-    /// Demo: the tier the trophy is being tried in (nil: the one earned).
-    @State private var previewTier: AwardTier?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum DragAxis { case horizontal, vertical }
@@ -131,9 +129,11 @@ struct DailyBrief: View {
         // The week before today, plus two more for food ideas from the log.
         let start = Calendar.current.date(byAdding: .day, value: -22, to: Calendar.current.startOfDay(for: .now)) ?? .now
         _meals = Query(filter: #Predicate<MealEntry> { $0.date >= start }, sort: \.date)
+        _hydrations = Query(filter: #Predicate<DailyHydration> { $0.date >= start })
+        _suns = Query(filter: #Predicate<SunSession> { $0.start >= start })
     }
 
-    private var tier: AwardTier { previewTier ?? model?.tier ?? .none }
+    private var tier: AwardTier { model?.tier ?? .none }
 
     var body: some View {
         GeometryReader { geo in
@@ -187,7 +187,6 @@ struct DailyBrief: View {
         }
         .task { await enter() }
         .onChange(of: page) { _, now in
-            if now == 1, !shortDrawn { withAnimation(Motion.draw.delay(0.15)) { shortDrawn = true } }
             if now == 2, !drawn { withAnimation(Motion.draw.delay(0.15)) { drawn = true } }
         }
         .accessibilityAction(named: "Continue") { advance() }
@@ -214,7 +213,7 @@ struct DailyBrief: View {
         }
     }
 
-    // MARK: The graphic: the trophy, what ran short, then the score's parts
+    // MARK: The graphic: the trophy, yesterday's goals, then the score's parts
 
     private func graphic(height: CGFloat, width: CGFloat) -> some View {
         ZStack {
@@ -224,13 +223,11 @@ struct DailyBrief: View {
                     .opacity(shown ? 1 : 0)
                     .animation(.easeOut(duration: 0.5), value: shown)
                     .modifier(GraphicSwap(page: page, width: width, index: 0, sinks: true))
-                    .contentShape(Rectangle())
-                    .onTapGesture { tryNextTier() }
                     .accessibilityElement()
                     .accessibilityLabel(tier == .none ? "Trophy, not earned yet" : "\(tier.title) trophy")
             }
             if let model {
-                BriefShortCard(week: model.week, drawn: shortDrawn)
+                BriefGoalsCard(results: model.goalResults)
                     .padding(.horizontal, Bento.margin)
                     .frame(maxHeight: height)
                     .modifier(GraphicSwap(page: page, width: width, index: 1))
@@ -240,14 +237,6 @@ struct DailyBrief: View {
                     .modifier(GraphicSwap(page: page, width: width, index: 2))
             }
         }
-    }
-
-    /// Demo: each tap on the trophy turns it to the next tier (and back to the one earned after diamond).
-    private func tryNextTier() {
-        guard DailyBriefGate.tierPreview, shown, page == 0 else { return }
-        Haptics.selection()
-        let next = AwardTier(rawValue: (tier.rawValue + 1) % AwardTier.allCases.count) ?? .none
-        withAnimation(Motion.small) { previewTier = next == model?.tier ? nil : next }
     }
 
     /// The trophy's tier; in debug builds `-briefTier bronze|silver|gold|diamond|none` shows that one, for screenshots.
@@ -303,8 +292,17 @@ struct DailyBrief: View {
         let cue = LaunchCue.shared
         if fromLaunch { cue.briefWaiting = true }
         // Work out the brief and build the trophy while the launch animation plays.
-        let goals = profiles.first.map(NutrientGoals.from) ?? .default
-        model = BriefModel.make(meals: meals, goals: goals, profile: profiles.first)
+        let targets = profiles.first.map(NutrientGoals.from) ?? .default
+        func results(_ daylight: [Date: Double] = [:]) -> [BriefModel.GoalResult] {
+            BriefModel.results(goals: goals, targets: targets,
+                               log: GoalLog(meals: meals, hydrations: hydrations, sun: suns, daylight: daylight))
+        }
+        model = BriefModel.make(meals: meals, goals: targets, profile: profiles.first, results: results())
+        // Time outside can also come from an Apple Watch, by way of Health: in well before the second page is.
+        Task { @MainActor in
+            let daylight = await HealthKitManager.shared.dailyDaylightMinutes(days: 3)
+            if !daylight.isEmpty { model?.goalResults = results(daylight) }
+        }
         Task { @MainActor in
             let built = await TrophyScene.takeSpare()
             scene = built
@@ -444,7 +442,7 @@ private struct BriefLift: ViewModifier {
     }
 }
 
-/// Each page's graphic (the trophy, what ran short, the score's parts) trading places with the next, following the
+/// Each page's graphic (the trophy, yesterday's goals, the score's parts) trading places with the next, following the
 /// finger: the trophy sinks back and fades, a card rises in from below and lifts away as the next one comes.
 private struct GraphicSwap: ViewModifier {
     let page: Int

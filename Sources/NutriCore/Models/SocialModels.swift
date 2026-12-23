@@ -12,6 +12,8 @@ enum MealVisibility: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum GoalVisibility: String, Codable { case friends, nobody }
+
 /// Full profile row (the owner's own, or a friend's / public one).
 struct PublicProfile: Codable, Identifiable, Equatable {
     var userId: UUID
@@ -21,12 +23,18 @@ struct PublicProfile: Codable, Identifiable, Equatable {
     var avatarUrl: String?
     var isPrivate: Bool
     var mealVisibility: MealVisibility
+    /// Whether friends see the goals they meet. Nil on a server that doesn't know about goals yet (and then left out
+    /// of what's sent).
+    var goalVisibility: GoalVisibility?
 
     var id: UUID { userId }
     var name: String { displayName.isEmpty ? "@\(username)" : displayName }
+    var sharesMeals: Bool { mealVisibility != .nobody }
+    var sharesGoals: Bool { goalVisibility == .friends }
 
     enum CodingKeys: String, CodingKey {
         case userId = "user_id", username, bio
+        case goalVisibility = "goal_visibility"
         case displayName = "display_name"
         case avatarUrl = "avatar_url"
         case isPrivate = "is_private"
@@ -74,76 +82,44 @@ struct FriendRequest: Identifiable {
     var id: UUID { friendship.id }
 }
 
+/// Something a friend ate, as others see it: its name and when. Never calories, macros or amounts.
 struct SharedMeal: Codable, Identifiable, Equatable {
     var id: UUID
     var userId: UUID
     var foodName: String
-    var calories: Double
-    var protein: Double
-    var carbohydrates: Double
-    var totalFat: Double
-    var servingSize: Double
-    var source: String
     var eatenAt: Date
 
     enum CodingKeys: String, CodingKey {
-        case id, calories, protein, carbohydrates, source
+        case id
         case userId = "user_id"
         case foodName = "food_name"
-        case totalFat = "total_fat"
-        case servingSize = "serving_size"
         case eatenAt = "eaten_at"
     }
 
+    init(id: UUID, userId: UUID, foodName: String, eatenAt: Date) {
+        self.id = id; self.userId = userId; self.foodName = foodName; self.eatenAt = eatenAt
+    }
+
     init(_ meal: MealEntry, userId: UUID) {
-        id = meal.id
-        self.userId = userId
-        foodName = meal.foodName
-        calories = meal.calories
-        protein = meal.protein
-        carbohydrates = meal.carbohydrates
-        totalFat = meal.totalFat
-        servingSize = meal.servingSize
-        source = meal.source
-        eatenAt = meal.date
+        self.init(id: meal.id, userId: userId, foodName: meal.foodName, eatenAt: meal.date)
     }
 }
 
-/// One day of a friend's eating.
-struct DaySummary {
-    let meals: [SharedMeal]
-    var calories: Double { meals.reduce(0) { $0 + $1.calories } }
-    var protein: Double { meals.reduce(0) { $0 + $1.protein } }
-    var carbs: Double { meals.reduce(0) { $0 + $1.carbohydrates } }
-    var fat: Double { meals.reduce(0) { $0 + $1.totalFat } }
-}
-
-/// One finished week's trophy (Monday to Sunday), as friends see it. The server works out the tier from the score,
-/// with the same steps as the daily brief (bronze 40, silver 60, gold 75, diamond 90).
-struct WeeklyTrophy: Codable, Identifiable, Equatable {
+/// A goal someone met on a day: its name and icon, never the amount.
+struct SharedGoal: Codable, Identifiable, Equatable {
     var userId: UUID
-    /// The week's Monday, "yyyy-MM-dd".
-    var weekStart: String
-    var score: Int
-    var loggedDays: Int
-    var tier: Int
+    var goalId: UUID
+    /// "yyyy-MM-dd", the day where they are.
+    var day: String
+    var title: String
+    var icon: String
 
-    var id: String { "\(userId.uuidString)-\(weekStart)" }
-    var award: AwardTier { AwardTier(rawValue: tier) ?? .none }
-    var monday: Date? { Self.dayFormat.date(from: weekStart) }
+    var id: String { goalId.uuidString + day }
 
     enum CodingKeys: String, CodingKey {
-        case userId = "user_id", score, tier
-        case weekStart = "week_start"
-        case loggedDays = "logged_days"
-    }
-
-    /// What the app sends: never the tier, which is the server's to work out.
-    struct Upload: Encodable {
-        let user_id: UUID
-        let week_start: String
-        let score: Int
-        let logged_days: Int
+        case title, icon, day
+        case userId = "user_id"
+        case goalId = "goal_id"
     }
 
     static let dayFormat: DateFormatter = {
@@ -155,31 +131,81 @@ struct WeeklyTrophy: Codable, Identifiable, Equatable {
         return f
     }()
 
-    /// The tier the server will give a score (kept in step with `20261216000000_trophies.sql`).
-    static func tier(forScore score: Int) -> AwardTier {
-        switch score {
-        case 90...: .diamond
-        case 75..<90: .gold
-        case 60..<75: .silver
-        case 40..<60: .bronze
-        default: .none
+    /// The goals met this week that may be shared.
+    static func met(_ goals: [Goal], log: GoalLog, userId: UUID, now: Date = .now) -> [SharedGoal] {
+        let today = Calendar.current.startOfDay(for: now)
+        return log.week(of: today).filter { $0 <= today }.flatMap { day in
+            goals.filter { !$0.hiddenFromFriends && $0.isDue(on: day) && log.isDone($0, on: day) }.compactMap { goal in
+                let title = String(SocialRules.plain(goal.title).prefix(80))
+                return title.isEmpty ? nil : SharedGoal(userId: userId, goalId: goal.id, day: dayFormat.string(from: day),
+                                                        title: title, icon: goal.icon)
+            }
         }
     }
+}
 
-    /// The finished weeks to publish: up to `count` Monday-to-Sunday weeks before this one that have anything
-    /// logged, each scored exactly as the daily brief scores a week.
-    static func finishedWeeks(meals: [MealEntry], goals: NutrientGoals, userId: UUID, count: Int = 8,
-                              now: Date = .now) -> [Upload] {
-        var cal = Calendar(identifier: .iso8601)
-        cal.timeZone = .current
-        guard let thisMonday = cal.dateInterval(of: .weekOfYear, for: now)?.start else { return [] }
-        return (1...count).compactMap { back -> Upload? in
-            guard let monday = cal.date(byAdding: .day, value: -7 * back, to: thisMonday),
-                  let sunday = cal.date(byAdding: .day, value: 6, to: monday) else { return nil }
-            let week = WeekReview.make(meals: meals, goals: goals, ending: sunday)
-            guard !week.isEmpty else { return nil }
-            return Upload(user_id: userId, week_start: dayFormat.string(from: monday),
-                          score: max(0, min(100, week.score)), logged_days: week.loggedDays)
+/// What the reader of a sent meal can answer with.
+enum MealReaction: String, Codable, CaseIterable, Identifiable {
+    case love, nice, want
+    var id: Self { self }
+    var icon: String {
+        switch self {
+        case .love: "heart"
+        case .nice: "hand.thumbsup"
+        case .want: "fork.knife"
+        }
+    }
+    var title: String {
+        switch self {
+        case .love: "Love it"
+        case .nice: "Nice"
+        case .want: "Save me some"
+        }
+    }
+}
+
+/// A meal one friend sent another: the foods, a short note, and the reader's reaction.
+struct SentMeal: Codable, Identifiable, Equatable {
+    var id: UUID
+    var senderId: UUID
+    var recipientId: UUID
+    /// "Scrambled eggs, sourdough toast".
+    var foods: String
+    var note: String
+    var createdAt: Date
+    var seenAt: Date?
+    var reaction: MealReaction?
+
+    enum CodingKeys: String, CodingKey {
+        case id, foods, note, reaction
+        case senderId = "sender_id"
+        case recipientId = "recipient_id"
+        case createdAt = "created_at"
+        case seenAt = "seen_at"
+    }
+
+    func other(than me: UUID) -> UUID { senderId == me ? recipientId : senderId }
+
+    static let maxFoods = 400, maxNote = 160
+    static let columns = "id, sender_id, recipient_id, foods, note, created_at, seen_at, reaction"
+}
+
+/// Today, for a friend who shares it: what they ate and the goals they met.
+struct FriendDay: Equatable {
+    var foods: [String] = []
+    var goals: [String] = []
+
+    /// "Oatmeal, latte +2" (the newest last, as eaten).
+    var foodsText: String? {
+        guard !foods.isEmpty else { return nil }
+        let names = foods.map { $0.components(separatedBy: ",").first ?? $0 }
+        return names.prefix(2).joined(separator: ", ") + (names.count > 2 ? " +\(names.count - 2)" : "")
+    }
+    var goalsText: String? {
+        switch goals.count {
+        case 0: nil
+        case 1: goals[0]
+        default: "\(goals.count) goals done"
         }
     }
 }

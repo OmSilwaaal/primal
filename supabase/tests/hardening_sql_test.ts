@@ -36,7 +36,7 @@ async function db() {
     alter default privileges in schema public grant execute on functions to anon, authenticated;
   `);
   for (const name of ["20261016000000_social.sql", "20261106000000_ai_limits.sql", "20261207000000_hardening.sql",
-                      "20261216000000_trophies.sql", "20261222000000_audit_fixes.sql"]) {
+                      "20261216000000_trophies.sql", "20261222000000_audit_fixes.sql", "20261223000000_sharing.sql"]) {
     await pg.exec(await Deno.readTextFile(new URL(`../migrations/${name}`, import.meta.url)));
   }
   // Profiles for the three real accounts, written as the service role would.
@@ -191,9 +191,10 @@ Deno.test("shared meals: sane values, no hidden text, at most 200 a day", async 
   await meal("Beef liver, raw");
   await assertRejects(() => meal("x".repeat(121)));
   await assertRejects(() => meal("Eggs​"));
-  await assertRejects(() => meal("Eggs", 999999));
+  await meal("Eggs", 999999);   // any number is blanked, not stored
+  assertEquals(await count(pg, `select count(*)::int as n from shared_meals where calories > 0`), 0);
   await assertRejects(() => meal("Eggs", 100, "now() + interval '30 days'"));
-  for (let i = 0; i < 199; i++) await meal(`Meal ${i}`);
+  for (let i = 0; i < 198; i++) await meal(`Meal ${i}`);
   await assertRejects(() => meal("one too many"));
   // Re-sending a meal that's already shared (the app's backfill) still works.
   await as(pg, A, `insert into shared_meals (id, user_id, food_name, eaten_at)
@@ -309,13 +310,14 @@ Deno.test("trophies: only Mondays, nothing in the future, nothing over a year ol
   await ins(await monday(pg, 0), 70);                          // this week's Monday is fine
 });
 
-Deno.test("trophies: friends see them; strangers, the blocked and the signed-out don't", async () => {
+Deno.test("trophies: only their owner sees them, not even friends", async () => {
   const pg = await db();
   const week = await monday(pg, 1);
   await pg.exec(`insert into weekly_trophies (user_id, week_start, score) values ('${C}', '${week}', 80)`);
   assertEquals((await as(pg, B, `select * from weekly_trophies where user_id = $1`, [C])).length, 0);
   await befriend(pg, B, C);
-  assertEquals((await as(pg, B, `select * from weekly_trophies where user_id = $1`, [C])).length, 1);
+  assertEquals((await as(pg, B, `select * from weekly_trophies where user_id = $1`, [C])).length, 0);
+  assertEquals((await as(pg, C, `select * from weekly_trophies where user_id = $1`, [C])).length, 1);
   assertEquals((await as(pg, A, `select * from weekly_trophies where user_id = $1`, [C])).length, 0);
   await assertRejects(() => as(pg, null, `select * from weekly_trophies`));   // signed out: no access at all
   // C blocks B: the friendship ends and the trophies are hidden.
@@ -353,4 +355,66 @@ Deno.test("the word filter lets foods and animals through, not slurs; avalon is 
   for (const ok of ["Beef aspic", "Raccoon", "Tycoon", "Rapeseed oil", "Grapes", "Shiitake", "Cockles"]) assertEquals(await clean(ok), true, ok);
   for (const bad of ["spic", "a coon", "raped", "sh1t"]) assertEquals(await clean(bad), false, bad);
   await assertRejects(() => pg.exec(`update public_profiles set username = 'avalon_help' where user_id = '${A}'`));
+});
+
+Deno.test("shared meals carry no numbers, whatever the app sends", async () => {
+  const pg = await db();
+  await as(pg, A, `insert into shared_meals (id, user_id, food_name, calories, protein, serving_size, source, eaten_at)
+                   values (gen_random_uuid(), $1, 'Eggs', 300, 20, 150, 'USDA', now())`, [A]);
+  await as(pg, A, `update shared_meals set calories = 500 where user_id = $1`, [A]);
+  const [m] = await as<{ calories: number; protein: number; serving_size: number; source: string; food_name: string }>(
+    pg, A, `select * from shared_meals where user_id = $1`, [A]);
+  assertEquals([m.calories, m.protein, m.serving_size, m.source, m.food_name], [0, 0, 0, "", "Eggs"]);
+});
+
+Deno.test("goals: friends see them only once the owner shares them", async () => {
+  const pg = await db();
+  const add = (who: string, owner: string, title = "Morning sun") => as(pg, who,
+    `insert into shared_goals (user_id, goal_id, day, title, icon) values ($1, gen_random_uuid(), current_date, $2, 'sunrise')`, [owner, title]);
+  await add(C, C);
+  await assertRejects(() => add(B, C));                      // not as someone else
+  await assertRejects(() => add(C, C, "sh1t"));              // word filter
+  await assertRejects(() => as(pg, C, `insert into shared_goals (user_id, goal_id, day, title) values ($1, gen_random_uuid(), current_date - 60, 'Old')`, [C]));
+  const seen = async (who: string) => (await as(pg, who, `select * from shared_goals where user_id = $1`, [C])).length;
+  await befriend(pg, B, C);
+  assertEquals(await seen(B), 0, "off by default");
+  await as(pg, C, `update public_profiles set goal_visibility = 'friends' where user_id = $1`, [C]);
+  assertEquals(await seen(B), 1);
+  assertEquals(await seen(A), 0, "not a friend");
+  await assertRejects(() => as(pg, null, `select * from shared_goals`));
+  await as(pg, C, `insert into blocks (blocker_id, blocked_id) values ($1, $2)`, [C, B]);
+  assertEquals(await seen(B), 0);
+});
+
+Deno.test("sending a meal: friends only, and only the reader can react", async () => {
+  const pg = await db();
+  const send = (from: string, to: string, foods = "Eggs, toast", as_ = from) => as(pg, as_,
+    `insert into sent_meals (sender_id, recipient_id, foods, note) values ($1, $2, $3, 'So good')`, [from, to, foods]);
+  await assertRejects(() => send(A, B));                     // strangers
+  await befriend(pg, A, B);
+  await send(A, B);
+  await assertRejects(() => send(A, B, "Eggs", B));          // pretending to be someone else
+  await assertRejects(() => send(A, B, ""));
+  await assertRejects(() => send(A, B, "sh1t"));
+  const all = async (who: string) => (await as(pg, who, `select * from sent_meals`)).length;
+  assertEquals([await all(A), await all(B), await all(C)], [1, 1, 0]);
+  await as(pg, B, `update sent_meals set reaction = 'love', seen_at = now()`);
+  await as(pg, A, `update sent_meals set reaction = 'nice'`);                    // the sender's touches nothing
+  const [m] = await as<{ reaction: string }>(pg, A, `select reaction from sent_meals`);
+  assertEquals(m.reaction, "love");
+  await assertRejects(() => as(pg, B, `update sent_meals set foods = 'Something else'`));
+  await assertRejects(() => as(pg, B, `update sent_meals set reaction = 'rude'`));
+  await as(pg, C, `delete from sent_meals`);
+  assertEquals(await all(A), 1);
+  // A block hides it from both.
+  await as(pg, B, `insert into blocks (blocker_id, blocked_id) values ($1, $2)`, [B, A]);
+  assertEquals([await all(A), await all(B)], [0, 0]);
+});
+
+Deno.test("sending meals is rate limited", async () => {
+  const pg = await db();
+  await befriend(pg, A, B);
+  const one = () => as(pg, A, `insert into sent_meals (sender_id, recipient_id, foods) values ($1, $2, 'Eggs')`, [A, B]);
+  for (let i = 0; i < 60; i++) await one();
+  await assertRejects(one);
 });

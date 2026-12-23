@@ -4,12 +4,19 @@ import SwiftUI
 /// "/ 100", a decorative expand button, and the group's nutrients along the bottom as progress bars (Seasonal: the
 /// season as a pill; "coming soon" is said once, under the wheel), all on clear Liquid Glass with the
 /// moving glass light. The whole card is the button.
-struct CarouselCard: View {
+struct CarouselCard: View, Equatable {
     let summary: DataGroupSummary
     let size: CGSize
     /// Off for the face drawn inside an opening card, which brings its own glass.
     var chrome = true
     let onOpen: () -> Void
+
+    /// The same card, so turning the wheel only moves it instead of building it again on every frame.
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.size == b.size && a.chrome == b.chrome && a.summary == b.summary && a.summary.pills == b.summary.pills
+            && a.summary.seasonName == b.summary.seasonName
+            && zip(a.summary.items, b.summary.items).allSatisfy { $0.id == $1.id && $0.current == $1.current && $0.goal == $1.goal }
+    }
 
     private var kind: DataGroupKind { summary.kind }
     private var radius: CGFloat { 58 * size.width / 270 }

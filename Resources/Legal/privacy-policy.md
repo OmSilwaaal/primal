@@ -1,8 +1,8 @@
 # Privacy Policy
 
-Effective date: December 22, 2026
+Effective date: December 23, 2026
 
-This policy explains what information Avalon (the "App") collects, how it is used, who it is shared with, and the choices you have. The App is operated by Vitalis LLC, a [STATE] limited liability company ("we", "us"). Contact us at [CONTACT EMAIL].
+This policy explains what information Avalon (the "App") collects, how it is used, who it is shared with, and the choices you have. The App is operated by Vitalis LLC, a [STATE] limited liability company ("we", "us"). Contact us at team@avalon.net or (608) 471-3559.
 
 ## Summary
 
@@ -18,12 +18,12 @@ This policy explains what information Avalon (the "App") collects, how it is use
 
 - **Account:** your email address and password (passwords are stored hashed by our authentication provider), or the identifier and name provided by Sign in with Apple or Google.
 - **Profile:** age, sex, pregnancy or postpartum status, weight, height, activity level, the location you type in (such as a city), and diet type. We use this to calculate your calorie and nutrient targets. It stays on your device.
-- **Social features:** username, display name, bio, profile photo, friend requests and friendships, people you block, reports you send, the meals you share, and your weekly trophies (each week's score, tier and number of days logged).
+- **Social features:** username, display name, bio, profile photo, friend requests and friendships, people you block, reports you send, the meals and goals you choose to share, and the meals, notes and reactions you send to friends.
 - **Support messages:** anything you send us by email.
 
 ### Information stored only on your device
 
-Meal logs, water and salt intake, raw-food batches and suppliers, biomarker readings, check-ins and sun sessions are stored locally on your device. They are not uploaded to our servers, except meals you share as described below.
+Meal logs, goals and the progress the App works out from what you log, water and salt intake, raw-food batches and suppliers, biomarker readings, check-ins and sun sessions are stored locally on your device. They are not uploaded to our servers, except meals and goals you share as described below.
 
 ### Information from your device
 
@@ -33,7 +33,9 @@ Meal logs, water and salt intake, raw-food batches and suppliers, biomarker read
 - **Ask:** when you ask Avalon a question (Avalon Pro), your question and a summary of the foods you logged in the last 30 days (names, amounts, nutrients and how many days ago you ate them), with the earlier questions and answers in that chat, are sent through our server to Anthropic's Claude service to write the answer. We do not store questions or answers.
 - **Usage limits:** to keep the AI features fair and prevent abuse, our server counts how many AI requests each account and network address makes each day, and records each request's size and outcome. These counts contain no photos, questions or answers, are kept for no more than 90 days, and are deleted with your account.
 - **Location:** with your permission, your precise location is used on your device to show nearby butchers and farms (map searches are handled by Apple Maps) and to show local weather and calculate sun position (your coordinates are sent to Open-Meteo). We do not store your precise location on our servers.
-- **Apple Health:** with your permission, the App reads steps, active energy, time in daylight, body mass, body fat, waist circumference, blood pressure, resting heart rate, heart rate variability and blood glucose, and writes dietary energy, protein and water. Health data is used only to provide features in the App. It is not uploaded to our servers, not used for advertising or marketing, not sold, and not shared with third parties.
+- **Places on the map:** to show whether a farm, butcher or market is open, the App opens that place's own website from your device and reads the opening hours published there. As with any website visit, the site receives your network (IP) address; we do not send it your location, account or anything you log, and we do not keep its cookies.
+- **Notifications:** if you allow them, the App schedules reminders on your device, including an evening check-in that lists goals you have not reached that day. They are worked out on your device from your goals and logs, are not sent through our servers, and can be turned off in Settings. Depending on your iPhone's settings, their text may show on your lock screen.
+- **Apple Health:** with your permission, the App reads steps, active energy, workouts, sleep, time in daylight, body mass, body fat, waist circumference, blood pressure, resting heart rate, heart rate variability and blood glucose, and writes dietary energy, protein and water. Health data is used only to provide features in the App. It is not uploaded to our servers, not used for advertising or marketing, not sold, and not shared with third parties.
 
 ### Payment information
 
@@ -41,7 +43,11 @@ Subscriptions are sold and billed by Apple through the App Store. Apple handles 
 
 ## Sharing with friends
 
-Creating an account makes a social profile. It is private by default: other people can find your username, name and photo, and only friends you accept can see more. Your meals and your weekly trophies are visible to your friends by default. You can change who sees your meals to "Nobody" or "Everyone" in Settings at any time; friends still see your trophies. Shared meals include the food name, calories, macronutrients, serving size and time eaten. Turning meal sharing off removes the meals already shared and stops future ones from being shared.
+The current version of the App has no friends or sharing features, and nothing you log is shared with other people. If you used them in an earlier version, what you shared then stays on our servers until you delete it or your account, or ask us to remove it. The rest of this section describes how these features work where they are available.
+
+Creating an account makes a social profile. It is private by default: other people can find your username, name and photo, and only friends you accept can see more. Nothing you log is shared until you turn it on. You can let friends (or, for meals, everyone) see the foods you log, shown as names and times, and let friends see the goals you meet, shown as the goal's name; you can hide any single goal. Calories, nutrients, amounts, weight and targets are never shared. Turning sharing off removes what was already shared and stops anything new from being shared.
+
+You can also send a friend a meal: the foods you type or pick, and a note. Only you and that friend can see it, and either of you can remove it.
 
 ## How we use information
 
@@ -70,11 +76,11 @@ We keep account and profile data while your account is active. You can delete yo
 
 ## Your rights
 
-Depending on where you live, you may have the right to access, correct, delete or receive a copy of your personal information, to withdraw consent, and to object to or restrict certain processing. To make a request, email [CONTACT EMAIL]. We will respond within the time required by law and will not discriminate against you for exercising your rights. You may also appeal a decision we make about your request by replying to our response. If you are in the European Economic Area or the United Kingdom, you may lodge a complaint with your local data protection authority.
+Depending on where you live, you may have the right to access, correct, delete or receive a copy of your personal information, to withdraw consent, and to object to or restrict certain processing. To make a request, email team@avalon.net or call (608) 471-3559. We will respond within the time required by law and will not discriminate against you for exercising your rights. You may also appeal a decision we make about your request by replying to our response. If you are in the European Economic Area or the United Kingdom, you may lodge a complaint with your local data protection authority.
 
 ## Consumer health data
 
-Some information you provide (such as pregnancy status, weight and biomarkers) may be considered consumer health data under laws such as Washington's My Health My Data Act. We collect it only to provide the features you request, as described above. We do not sell it, and we share it only with the service providers listed above. You may request access to or deletion of this data, and the list of third parties it was shared with, by emailing [CONTACT EMAIL].
+Some information you provide (such as pregnancy status, weight and biomarkers) may be considered consumer health data under laws such as Washington's My Health My Data Act. We collect it only to provide the features you request, as described above. We do not sell it, and we share it only with the service providers listed above. You may request access to or deletion of this data, and the list of third parties it was shared with, by emailing team@avalon.net.
 
 ## Children
 
@@ -95,5 +101,9 @@ We may update this policy. If we make material changes, we will notify you in th
 ## Contact
 
 Vitalis LLC
+
 [BUSINESS ADDRESS]
-[CONTACT EMAIL]
+
+team@avalon.net
+
+(608) 471-3559

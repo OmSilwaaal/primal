@@ -32,7 +32,8 @@ final class DataDetailUITests: XCTestCase {
         let history = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'History'")).firstMatch
         XCTAssertTrue(history.waitForExistence(timeout: 10))
         history.tap()
-        let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS 'kcal'")).firstMatch
+        // The panel's own rows start with the food; Home, loaded behind Profile, starts its rows with the meal.
+        let meal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ribeye' AND label CONTAINS 'kcal'")).firstMatch
         XCTAssertTrue(meal.waitForExistence(timeout: 5))
         meal.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Vitamins and minerals'")).firstMatch.waitForExistence(timeout: 5))

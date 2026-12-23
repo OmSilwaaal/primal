@@ -48,6 +48,7 @@ struct AskChatView: View {
                 answer
                 controls
             }
+            .modifier(AboveKeyboard())
             .opacity(focus * focus)
             .offset(y: reduceMotion ? 0 : 26 * (1 - focus))
         }
@@ -308,7 +309,7 @@ struct AskChatView: View {
         sendsWhenHeard = false
         dictation.stop()
         typing = false
-        withAnimation(reduceMotion ? Motion.small : .smooth(duration: 0.55)) { focus = 0 } completion: {
+        withAnimation(reduceMotion ? Motion.small : .unblur, completionCriteria: .removed) { focus = 0 } completion: {
             var still = Transaction(); still.disablesAnimations = true
             withTransaction(still) { isPresented = false }
         }
@@ -344,7 +345,11 @@ struct AskChatView: View {
 }
 
 /// Blurs out of existence, or in.
-private struct OutOfFocus: ViewModifier {
+struct OutOfFocus: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View { content.blur(radius: on ? 14 : 0).opacity(on ? 0 : 1) }
+}
+
+extension AnyTransition {
+    static var outOfFocus: AnyTransition { .modifier(active: OutOfFocus(on: true), identity: OutOfFocus(on: false)) }
 }

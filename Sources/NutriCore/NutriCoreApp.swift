@@ -18,6 +18,7 @@ struct NutriCoreApp: App {
                            .appendingPathComponent("Library/Application Support"),
                        fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first]
         for case let folder? in folders { try? fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        WatchBridge.shared.start()
     }
 
     var body: some Scene {
@@ -51,10 +52,17 @@ struct NutriCoreApp: App {
             .modelContainer(store.container)
             .preferredColorScheme(.dark)
             .onOpenURL { url in
+                if url.host == WidgetSnapshot.addFoodURL.host { AppLink.shared.wantsAddFood = true; return }
                 Task { await AuthManager.shared.handle(url: url) }
             }
             .modifier(PasswordResetPresenter())
     }
+}
+
+/// Asked for from outside the app (the widget's button); ContentView opens it once it's on screen.
+@MainActor final class AppLink: ObservableObject {
+    static let shared = AppLink()
+    @Published var wantsAddFood = false
 }
 
 #if DEBUG

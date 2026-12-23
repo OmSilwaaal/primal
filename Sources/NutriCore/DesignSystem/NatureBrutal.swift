@@ -108,22 +108,31 @@ extension View {
     }
 }
 
-/// The photographs behind every screen. One is picked each time the app launches, never the same as last time,
-/// and used on every screen for that session. All are from Unsplash under the Unsplash License (free for
-/// commercial use, no attribution required), cropped to 2:3 and darkened the same way.
-enum Backdrop: String, CaseIterable {
-    case forest, desert, ocean, fog, night
+/// A photograph behind the app. Which one shows is up to `SkyBackdrop` (season, weather and time of day); the ones
+/// named here are the share cards'. These are from Unsplash under the Unsplash License
+/// and the rest are public domain (CC0); every one is free for commercial use. Sources: `Background photos/Sources and licences.md`.
+struct Backdrop: Hashable, Sendable {
+    let rawValue: String
 
-    var assetName: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() + "Dark" }
-    /// The same photo already blurred (40% size, radius 9), rendered once at build time so launch never waits on
-    /// Core Image: ~25 KB to decode instead of a full blur on the main thread.
+    static let forest = Backdrop(rawValue: "forest"), desert = Backdrop(rawValue: "desert"), ocean = Backdrop(rawValue: "ocean"),
+               fog = Backdrop(rawValue: "fog"), night = Backdrop(rawValue: "night")
+    /// The sharp photo behind this session's share cards (the only ones shipped unblurred).
+    static let shareCard = [forest, ocean, fog, night].randomElement() ?? .forest
+    static let named = [forest, desert, ocean, fog, night]
+
+    private var capitalised: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    var assetName: String { capitalised + "Dark" }
+    /// The photo already blurred, rendered once at build time so launch never waits on Core Image.
+    var blurredAssetName: String { Self.named.contains(self) ? capitalised + "Blur" : "Sky-" + rawValue }
+
     /// How strongly the glass light takes on this photo's colour. The night sky and the ocean are dark and cool, so
-    /// their light is pushed to a richer, more saturated tone; the others keep the photo's own.
+    /// their light is pushed to a richer, more saturated tone; snow, fog and grey skies stay close to white.
     var lightVibrance: (saturationBoost: Double, minimumSaturation: Double) {
         switch self {
         case .night: (2.4, 0.62)
         case .ocean: (2.1, 0.58)
-        default: (1.5, 0.2)
+        default:
+            if ["snow", "fog", "cloudy", "winter"].contains(where: rawValue.hasPrefix), self != .fog { (1.2, 0.04) } else { (1.5, 0.2) }
         }
     }
 
@@ -135,32 +144,11 @@ enum Backdrop: String, CaseIterable {
         default: 1
         }
     }
-
-    var blurredAssetName: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() + "Blur" }
-
-    static let current: Backdrop = {
-        let key = "lastBackdrop"
-        #if DEBUG
-        // UI tests and screenshots: a set scene (`-uiTestBackdrop desert`). Compiled out of release builds.
-        let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "-uiTestBackdrop"), i + 1 < args.count, let set = Backdrop(rawValue: args[i + 1]) {
-            return set
-        }
-        #endif
-        let last = UserDefaults.standard.string(forKey: key).flatMap(Backdrop.init(rawValue:))
-        let pick = allCases.filter { $0 != last }.randomElement() ?? .forest
-        UserDefaults.standard.set(pick.rawValue, forKey: key)
-        return pick
-    }()
 }
 
 extension Backdrop {
-    /// The session's photo, heavily blurred so it reads as soft colour and light behind the glass rather than a
-    /// picture, while keeping the photo's shapes readable. Blurred once at 40% size (the blur hides the lost
-    /// detail) and cached; nil if Core Image fails.
-    static var blurredImage: UIImage? { blurred(current) }
-
-    /// Any scene's photo, blurred the same way and cached (thread-safe), for the Data tab's per-card scenes.
+    /// The photo, heavily blurred so it reads as soft colour and light behind the glass rather than a picture, while
+    /// keeping its shapes readable. Cached (thread-safe); nil if there's no such photo.
     nonisolated static func blurred(_ scene: Backdrop) -> UIImage? {
         if let hit = blurCache.object(forKey: scene.rawValue as NSString) { return hit }
         if let ready = UIImage(named: scene.blurredAssetName) {
@@ -189,64 +177,15 @@ extension Backdrop {
     }
 
     nonisolated(unsafe) private static let blurCache = NSCache<NSString, UIImage>()
-
-    /// Blurs every scene in the background, so the first swipe on Data never waits on Core Image.
-    static func prewarm() {
-        Task.detached(priority: .utility) { for scene in Backdrop.allCases { _ = Backdrop.blurred(scene) } }
-    }
 }
 
-/// The Data tab's scenes: one photo per card, and the wheel's continuous position along them. ContentView's backdrop
-/// crossfades between them (animating with the wheel's own spring, since both change in the same transaction), and
-/// the glass light's colour follows. `active` is on while the Data tab is showing.
-@MainActor @Observable
-final class SceneMixer {
-    static let shared = SceneMixer()
-
-    var scenes: [Backdrop] = [] { didSet { pushLight() } }
-    var position: Double = 0 { didSet { pushLight() } }
-    var active = false { didSet { pushLight() } }
-
-    /// The two scenes either side of `position` and how far between them (0 = the first), wrapping round the wheel.
-    nonisolated static func pair(_ scenes: [Backdrop], at position: Double) -> (Backdrop, Backdrop, Double)? {
-        guard !scenes.isEmpty else { return nil }
-        let n = scenes.count
-        let f = position.rounded(.down)
-        let i = ((Int(f) % n) + n) % n
-        return (scenes[i], scenes[(i + 1) % n], position - f)
-    }
-
-    private func pushLight() {
-        if active, let (a, b, t) = Self.pair(scenes, at: position) {
-            GlassLight.shared.setScene(a, b, mix: t)
-        } else {
-            GlassLight.shared.setScene(nil, nil, mix: 0)
-        }
-    }
-}
-
-/// The blurred photo for the backdrop: the session's own, or — while Data is showing — the centred card's scene,
-/// crossfading frame by frame with the wheel. Animatable on the position and on how far Data's scenes are faded in,
-/// so a snap, a tap on a neighbour and switching tabs all glide.
-private struct SceneLayers: View, Animatable {
-    var position: Double
-    var amount: Double
-    let scenes: [Backdrop]
+/// The photo behind the app, crossfading when `SkyBackdrop` moves on to another.
+private struct BackdropPhoto: View {
     let size: CGSize
 
-    var animatableData: AnimatablePair<Double, Double> {
-        get { AnimatablePair(position, amount) }
-        set { position = newValue.first; amount = newValue.second }
-    }
-
     var body: some View {
-        ZStack {
-            photo(Backdrop.current)
-            if amount > 0.001, let (a, b, t) = SceneMixer.pair(scenes, at: position) {
-                photo(a).opacity(amount)
-                if t > 0.001 { photo(b).opacity(amount * t) }
-            }
-        }
+        let now = SkyBackdrop.shared.current
+        ZStack { photo(now).id(now).transition(.opacity) }
     }
 
     private func photo(_ scene: Backdrop) -> some View {
@@ -264,29 +203,13 @@ private struct SceneLayers: View, Animatable {
 /// The session's darkened photograph (see `Backdrop`), blurred, behind every screen, with the design's top/bottom scrim.
 struct AppBackdrop: View {
     var intensity: Double = 1
-    /// ContentView's backdrop only: follows the Data tab's scenes (`SceneMixer`).
-    var followsScenes = false
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 Color.ncBg
-                if followsScenes {
-                    let mixer = SceneMixer.shared
-                    SceneLayers(position: mixer.position, amount: mixer.active ? 1 : 0, scenes: mixer.scenes, size: geo.size)
-                        .opacity(intensity)
-                } else {
-                    (Backdrop.blurredImage.map { Image(uiImage: $0) } ?? Image(Backdrop.current.assetName))
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        // Crop at 62% across rather than centred (the photo is 2:3, wider than a phone).
-                        .offset(x: -max(0, geo.size.height * 2 / 3 - geo.size.width) * 0.12)
-                        .saturation(Backdrop.blurredImage == nil ? Backdrop.current.photoSaturation : 1)
-                        .opacity(intensity)
-                        .clipped()
-                }
+                BackdropPhoto(size: geo.size).opacity(intensity)
                 LinearGradient(stops: [
                     .init(color: .black.opacity(0.55), location: 0),
                     .init(color: .black.opacity(0.25), location: 0.4),

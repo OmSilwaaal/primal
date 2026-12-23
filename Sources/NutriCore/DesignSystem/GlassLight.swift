@@ -59,34 +59,15 @@ final class GlassLight {
     private var lastTime: CFTimeInterval = 0
     private let surfaces = NSHashTable<SheenSurfaceView>.weakObjects()
     /// Left, centre and right strips of the background photo, lifted to light-like colours. White until sampled.
-    /// Eases towards `target` every frame, so a scene change on Data shifts the light's colour smoothly.
+    /// Eases towards `target` every frame, so a new photo shifts the light's colour smoothly.
     private var palette: [SIMD3<Double>] = [[1, 1, 1], [1, 1, 1], [1, 1, 1]]
     private var target: [SIMD3<Double>] = [[1, 1, 1], [1, 1, 1], [1, 1, 1]]
-    /// Every scene's palette, sampled once at launch; the session's is `sessionPalette`.
-    private var scenePalettes: [Backdrop: [SIMD3<Double>]] = [:]
-    private var sessionPalette: [SIMD3<Double>] = [[1, 1, 1], [1, 1, 1], [1, 1, 1]]
-    /// The scene blend asked for last (nil = the session's photo), kept so it applies once palettes arrive.
-    private var scene: (Backdrop, Backdrop, Double)?
 
     var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
 
     private init() {
-        Task.detached(priority: .utility) {
-            let all = Dictionary(uniqueKeysWithValues: Backdrop.allCases.compactMap { scene in
-                // The small pre-blurred photo has the same colours and decodes in a fraction of the time.
-                Self.samplePalette(assetName: scene.blurredAssetName, vibrance: scene.lightVibrance).map { (scene, $0) }
-            })
-            await MainActor.run {
-                let light = GlassLight.shared
-                light.scenePalettes = all
-                if let own = all[Backdrop.current] { light.sessionPalette = own; light.palette = own }
-                light.retarget()
-                light.palette = light.target
-                light.updateColors()
-                light.redrawAll()
-            }
-        }
         updateColors()
+        setSession(SkyBackdrop.shared.current)
     }
 
     // MARK: Surfaces
@@ -152,21 +133,19 @@ final class GlassLight {
         wakeIfMoved()
     }
 
-    // MARK: Scene
+    // MARK: The photo
 
-    /// Blend the light's colour between two scenes' palettes (`mix` 0 = `a`); nil, nil goes back to the session's.
-    func setScene(_ a: Backdrop?, _ b: Backdrop?, mix: Double) {
-        if let a, let b { scene = (a, b, min(1, max(0, mix))) } else { scene = nil }
-        retarget()
-        if reduceMotion || link == nil { palette = target; updateColors(); redrawAll() } else { wakeIfMoved() }
-    }
-
-    private func retarget() {
-        guard let (a, b, t) = scene, let pa = scenePalettes[a], let pb = scenePalettes[b] else {
-            target = sessionPalette
-            return
+    /// The photo behind the app has changed: its colours are read off the main thread, then the light eases to them.
+    func setSession(_ backdrop: Backdrop) {
+        Task.detached(priority: .utility) {
+            guard let own = Self.samplePalette(assetName: backdrop.blurredAssetName, vibrance: backdrop.lightVibrance) else { return }
+            await MainActor.run {
+                let light = GlassLight.shared
+                light.target = own
+                if light.reduceMotion || light.link == nil { light.palette = light.target; light.updateColors(); light.redrawAll() }
+                else { light.wakeIfMoved() }
+            }
         }
-        target = zip(pa, pb).map { $0 + ($1 - $0) * t }
     }
 
     // MARK: Frame

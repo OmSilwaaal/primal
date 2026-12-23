@@ -2,7 +2,8 @@ import Foundation
 import Supabase
 import UIKit
 
-/// Profile, friends and shared meals, backed by Supabase (see supabase/migrations/*_social.sql).
+/// Profile, friends, and what friends choose to share: the foods they ate, the goals they met, and meals they send each
+/// other. Backed by Supabase (see supabase/migrations). No scores, calories or rankings are ever shared.
 @MainActor
 final class SocialService: ObservableObject {
     static let shared = SocialService()
@@ -12,22 +13,28 @@ final class SocialService: ObservableObject {
     @Published private(set) var friends: [BasicProfile] = []
     @Published private(set) var incoming: [FriendRequest] = []
     @Published private(set) var outgoing: [FriendRequest] = []
-    @Published private(set) var friendCalories: [UUID: Double] = [:] // today, per friend
-    /// Each friend's latest finished week's trophy.
-    @Published private(set) var friendTrophies: [UUID: WeeklyTrophy] = [:]
+    /// Today, for each friend who shares it.
+    @Published private(set) var friendDays: [UUID: FriendDay] = [:]
+    /// Meals sent to me and by me over the last month, newest first.
+    @Published private(set) var sentMeals: [SentMeal] = []
+    /// The server can send meals and share goals (`20261223000000_sharing.sql`). Until it can, neither is offered.
+    @Published private(set) var canSend = false
     @Published private(set) var isLoading = false
     /// People I've blocked (hidden from me everywhere; I'm hidden from them).
     @Published private(set) var blocked: Set<UUID> = []
     @Published var errorMessage: String?
-    /// The server has the friends rules this app needs (the security fixes and trophies). Until it does, nothing is
-    /// read or sent: no profile, no meals, no trophies.
+    /// The server has the friends rules this app needs (the security fixes). Until it does, nothing is read or sent: no
+    /// profile, no meals.
     @Published private(set) var serverReady = false
     /// The check above has run at least once (so the screen doesn't flash "not ready" before it has).
     @Published private(set) var serverChecked = false
 
     private var friendships: [Friendship] = []
-    /// Meals handed over before the profile had loaded: shared (and scored into trophies) once it has.
-    private var pendingSync: (meals: [MealEntry], goals: NutrientGoals)?
+    /// Meals handed over before the profile had loaded: shared once it has.
+    private var pendingSync: [MealEntry]?
+    /// This week's met goals as last handed over, and as last sent.
+    private var metGoals: [SharedGoal]?
+    private var sentGoals: [SharedGoal]?
 
     /// The signed-in account. A guest's anonymous session (made for AI) isn't an account, so it isn't social.
     static var isDemo: Bool {
@@ -49,9 +56,18 @@ final class SocialService: ObservableObject {
     // MARK: - Bootstrap
 
     /// Loads (or creates) the signed-in user's profile and their friend graph. Off, nothing is read from or sent to
-    /// the social backend (no meals, no trophies). Needs `20261207000000_hardening.sql` and
+    /// the social backend. Needs `20261207000000_hardening.sql` and
     /// `20261216000000_trophies.sql` live on the server.
-    static let isEnabled = true
+    ///
+    /// Off for this release: friends come back in the next update. Turning this on brings back everything (the Friends
+    /// card and pages, sending meals, sharing goals, and their settings). `-demoFriends` still shows them, for tests.
+    static var isEnabled: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-demoFriends")
+        #else
+        false
+        #endif
+    }
 
     func bootstrap() async {
         #if DEBUG
@@ -63,14 +79,14 @@ final class SocialService: ObservableObject {
         await refreshFriends()
         if let pending = pendingSync, myProfile != nil {
             pendingSync = nil
-            await sync(meals: pending.meals, goals: pending.goals)
+            await sync(meals: pending)
         }
     }
 
     /// Whether the server has `weekly_trophies` (which comes with, and after, the security fixes). A missing table
     /// or no connection both mean wait: never share anything with a server that lacks the rules.
     private func checkServer() async -> Bool {
-        if serverReady { return true }
+        if serverReady && canSend { return true }
         do {
             try await supabase.from("weekly_trophies").select("week_start", head: true).limit(1).execute()
             serverReady = true
@@ -79,16 +95,19 @@ final class SocialService: ObservableObject {
             serverReady = false
         }
         serverChecked = true
+        if serverReady {
+            canSend = (try? await supabase.from("sent_meals").select("id", head: true).limit(1).execute()) != nil
+        }
         return serverReady
     }
 
-    /// Launch: catches up shared meals and this account's trophies. Waits for the profile if it isn't loaded yet.
-    func sync(meals: [MealEntry], goals: NutrientGoals) async {
+    /// Launch: catches up shared meals and goals. Waits for the profile if it isn't loaded yet.
+    func sync(meals: [MealEntry]) async {
         guard Self.isEnabled, myId != nil else { return }
-        guard myProfile != nil else { pendingSync = (meals, goals); return }
+        guard myProfile != nil else { pendingSync = meals; return }
         await retryRemovals()
         await backfill(meals)
-        await publishTrophies(meals: meals, goals: goals)
+        await sendGoals()
     }
 
     func reset() {
@@ -96,8 +115,10 @@ final class SocialService: ObservableObject {
         friends = []
         incoming = []
         outgoing = []
-        friendCalories = [:]
-        friendTrophies = [:]
+        friendDays = [:]
+        sentMeals = []
+        metGoals = nil
+        sentGoals = nil
         friendships = []
         blocked = []
         pendingSync = nil
@@ -134,7 +155,8 @@ final class SocialService: ObservableObject {
         for _ in 0..<5 {
             let candidate = PublicProfile(
                 userId: me, username: "\(stem)\(Int.random(in: 1000...9999))", displayName: fullName,
-                bio: "", avatarUrl: nil, isPrivate: true, mealVisibility: .friends)
+                bio: "", avatarUrl: nil, isPrivate: true,
+                mealVisibility: .nobody) // sharing is something people turn on
             do {
                 try await supabase.from("public_profiles").insert(candidate).execute()
                 return candidate
@@ -160,6 +182,8 @@ final class SocialService: ObservableObject {
         var bio: String
         var isPrivate: Bool
         var mealVisibility: MealVisibility
+        /// Nil leaves it as it is.
+        var goalVisibility: GoalVisibility? = nil
     }
 
     /// Returns an error message, or nil on success.
@@ -180,11 +204,20 @@ final class SocialService: ObservableObject {
         profile.bio = String(SocialRules.plain(edit.bio).prefix(SocialRules.maxBio))
         profile.isPrivate = edit.isPrivate
         profile.mealVisibility = edit.mealVisibility
+        let sharedGoals = profile.sharesGoals
+        if canSend, let goals = edit.goalVisibility { profile.goalVisibility = goals }
 
+        if Self.isDemo { myProfile = profile; return nil }
         do {
             try await supabase.from("public_profiles").update(profile).eq("user_id", value: profile.userId.uuidString).execute()
             myProfile = profile
             syncLocalName()
+            if sharedGoals && !profile.sharesGoals {
+                sentGoals = nil
+                if await !purgeSharedGoals() { UserDefaults.standard.set(true, forKey: Self.goalPurgeKey) }
+            } else if !sharedGoals && profile.sharesGoals {
+                await sendGoals()
+            }
             if edit.mealVisibility == .nobody && previousVisibility != .nobody {
                 guard await purgeSharedMeals() else {
                     UserDefaults.standard.set(true, forKey: Self.purgeKey)
@@ -275,8 +308,8 @@ final class SocialService: ObservableObject {
             outgoing = rows.filter { $0.status == "pending" && $0.requesterId == me }
                 .compactMap { f in byId[f.addresseeId].map { FriendRequest(friendship: f, profile: $0) } }
 
-            await loadFriendCalories()
-            await loadFriendTrophies()
+            await loadFriendDays()
+            await loadSentMeals()
         } catch {
             errorMessage = "Couldn't load friends."
             print("refreshFriends: \(error)")
@@ -288,66 +321,184 @@ final class SocialService: ObservableObject {
         return try await supabase.rpc("profiles_basic", params: ["ids": ids.map(\.uuidString)]).execute().value
     }
 
-    private func loadFriendCalories() async {
-        guard !friends.isEmpty else { friendCalories = [:]; return }
+    /// What each friend who shares has eaten and which goals they've met today. The server only returns what each
+    /// friend lets others see.
+    private func loadFriendDays() async {
+        guard !friends.isEmpty else { friendDays = [:]; return }
+        let ids = friends.map(\.userId.uuidString)
         let start = Calendar.current.startOfDay(for: .now)
-        do {
-            let meals: [SharedMeal] = try await supabase.from("shared_meals")
-                .select().in("user_id", values: friends.map(\.userId.uuidString))
-                .gte("eaten_at", value: start).execute().value
-            friendCalories = Dictionary(grouping: meals, by: \.userId).mapValues { $0.reduce(0) { $0 + $1.calories } }
-        } catch {
-            print("loadFriendCalories: \(error)")
-        }
+        async let ate: [SharedMeal]? = try? supabase.from("shared_meals")
+            .select("id, user_id, food_name, eaten_at").in("user_id", values: ids)
+            .gte("eaten_at", value: start).order("eaten_at", ascending: true).execute().value
+        async let met: [SharedGoal]? = canSend ? (try? supabase.from("shared_goals")
+            .select("user_id, goal_id, day, title, icon").in("user_id", values: ids)
+            .eq("day", value: SharedGoal.dayFormat.string(from: start)).execute().value) : nil
+        var days: [UUID: FriendDay] = [:]
+        for meal in await ate ?? [] { days[meal.userId, default: FriendDay()].foods.append(meal.foodName) }
+        for goal in await met ?? [] { days[goal.userId, default: FriendDay()].goals.append(goal.title) }
+        friendDays = days
     }
 
-    // MARK: - Trophies
+    // MARK: - Sending meals
 
-    /// Each friend's most recent trophy from the last few weeks, for the friends list.
-    private func loadFriendTrophies() async {
-        guard !friends.isEmpty else { friendTrophies = [:]; return }
-        let since = WeeklyTrophy.dayFormat.string(from: Date().addingTimeInterval(-35 * 86_400))
-        do {
-            let rows: [WeeklyTrophy] = try await supabase.from("weekly_trophies")
-                .select("user_id, week_start, score, logged_days, tier")
-                .in("user_id", values: friends.map(\.userId.uuidString))
-                .gte("week_start", value: since)
-                .order("week_start", ascending: false).execute().value
-            var latest: [UUID: WeeklyTrophy] = [:]
-            for row in rows where latest[row.userId] == nil { latest[row.userId] = row }
-            friendTrophies = latest
-        } catch {
-            print("loadFriendTrophies: \(error)")
-        }
+    /// Meals friends have sent me, newest first (only from people who are still friends).
+    var inbox: [SentMeal] {
+        let ids = Set(friends.map(\.userId))
+        return sentMeals.filter { $0.recipientId == myId && ids.contains($0.senderId) }
+    }
+    var unseenCount: Int { inbox.filter { $0.seenAt == nil }.count }
+
+    func sentMeals(with friend: UUID) -> [SentMeal] { sentMeals.filter { $0.senderId == friend || $0.recipientId == friend } }
+    func friend(_ id: UUID) -> BasicProfile? { friends.first { $0.userId == id } }
+
+    private func loadSentMeals() async {
+        guard canSend else { sentMeals = []; return }
+        let rows: [SentMeal]? = try? await supabase.from("sent_meals").select(SentMeal.columns)
+            .gte("created_at", value: Date().addingTimeInterval(-30 * 86_400))
+            .order("created_at", ascending: false).limit(100).execute().value
+        if let rows { sentMeals = rows }
     }
 
-    /// Someone's trophies, newest first: yours, or a friend's (the server shows nobody else's). Nil if they couldn't
-    /// be loaded.
-    func trophies(for userId: UUID, weeks: Int = 12) async -> [WeeklyTrophy]? {
+    /// Sends the foods (names only) and a note to each friend. Returns an error message, or nil once it's sent.
+    func sendMeal(_ foods: String, note: String, to recipients: [UUID]) async -> String? {
+        guard let me = myId, !recipients.isEmpty else { return "Choose a friend first." }
+        let foods = String(SocialRules.plain(foods).prefix(SentMeal.maxFoods))
+        let note = String(SocialRules.plain(note).prefix(SentMeal.maxNote))
+        guard !foods.isEmpty else { return "Add what you're eating first." }
         #if DEBUG
-        if let demo = Self.demo { return demo.trophies[userId] ?? [] }
+        if Self.demo != nil {
+            sentMeals.insert(contentsOf: recipients.map {
+                SentMeal(id: UUID(), senderId: me, recipientId: $0, foods: foods, note: note, createdAt: .now)
+            }, at: 0)
+            return nil
+        }
         #endif
-        let since = WeeklyTrophy.dayFormat.string(from: Date().addingTimeInterval(-Double(weeks) * 7 * 86_400))
-        let rows: [WeeklyTrophy]? = try? await supabase.from("weekly_trophies")
-            .select("user_id, week_start, score, logged_days, tier")
-            .eq("user_id", value: userId.uuidString)
-            .gte("week_start", value: since)
-            .order("week_start", ascending: false).execute().value
-        return rows
-    }
-
-    /// Sends your finished weeks' scores, so friends see your trophies. Re-sent each launch, so a meal logged late
-    /// into a past week still counts.
-    func publishTrophies(meals: [MealEntry], goals: NutrientGoals) async {
-        guard Self.isEnabled, myProfile != nil, let me = myId else { return }
-        let rows = WeeklyTrophy.finishedWeeks(meals: meals, goals: goals, userId: me)
-        guard !rows.isEmpty else { return }
+        struct Row: Encodable { let sender_id: UUID; let recipient_id: UUID; let foods: String; let note: String }
         do {
-            try await supabase.from("weekly_trophies").upsert(rows, onConflict: "user_id,week_start").execute()
+            let new: [SentMeal] = try await supabase.from("sent_meals")
+                .insert(recipients.map { Row(sender_id: me, recipient_id: $0, foods: foods, note: note) })
+                .select(SentMeal.columns).execute().value
+            sentMeals.insert(contentsOf: new, at: 0)
+            return nil
         } catch {
-            print("publishTrophies: \(error)")
+            return Self.isRateLimited(error) ? "You've sent a lot of meals today. Try again tomorrow."
+                : Self.isCheckViolation(error) ? "Something in that message isn't allowed. Try different words."
+                : "Couldn't send it. Check your connection and try again."
         }
     }
+
+    /// The inbox has been looked at.
+    func markSeen() async {
+        let new = inbox.filter { $0.seenAt == nil }.map(\.id)
+        guard !new.isEmpty else { return }
+        for i in sentMeals.indices where new.contains(sentMeals[i].id) { sentMeals[i].seenAt = .now }
+        if Self.isDemo { return }
+        struct Seen: Encodable { let seen_at: Date }
+        _ = try? await supabase.from("sent_meals").update(Seen(seen_at: .now)).in("id", values: new.map(\.uuidString)).execute()
+    }
+
+    /// Reacts to a meal I was sent; the same reaction again takes it back.
+    func react(_ reaction: MealReaction, to meal: SentMeal) async {
+        guard let i = sentMeals.firstIndex(where: { $0.id == meal.id }) else { return }
+        let before = sentMeals[i].reaction
+        let new = before == reaction ? nil : reaction
+        sentMeals[i].reaction = new
+        if Self.isDemo { return }
+        struct Mark: Encodable {
+            let reaction: MealReaction?
+            // Written out even when nil: leaving it out wouldn't clear it.
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(reaction, forKey: .reaction)
+            }
+            enum CodingKeys: String, CodingKey { case reaction }
+        }
+        do {
+            try await supabase.from("sent_meals").update(Mark(reaction: new)).eq("id", value: meal.id.uuidString).execute()
+        } catch {
+            if let i = sentMeals.firstIndex(where: { $0.id == meal.id }) { sentMeals[i].reaction = before }
+            errorMessage = "Couldn't send your reaction."
+        }
+    }
+
+    /// Removes a sent meal for both people.
+    func remove(_ meal: SentMeal) async {
+        guard !Self.isDemo else { sentMeals.removeAll { $0.id == meal.id }; return }
+        do {
+            try await supabase.from("sent_meals").delete().eq("id", value: meal.id.uuidString).execute()
+            sentMeals.removeAll { $0.id == meal.id }
+        } catch { errorMessage = "Couldn't remove it. Try again." }
+    }
+
+    // MARK: - Sharing the goals I meet
+
+    /// This week's met goals, handed over whenever they change; sent only while goal sharing is on.
+    func shareGoals(_ goals: [Goal], log: GoalLog) {
+        guard Self.isEnabled, let me = myProfile?.userId ?? (Self.isDemo ? myId : nil) else { return }
+        let met = SharedGoal.met(goals, log: log, userId: me)
+        guard met != metGoals else { return }
+        metGoals = met
+        Task { await sendGoals() }
+    }
+
+    /// Makes the server's copy of this week match: adds what's been met, takes back what's been unticked or hidden.
+    private func sendGoals() async {
+        guard canSend, !Self.isDemo, let me = myId, let met = metGoals else { return }
+        if UserDefaults.standard.bool(forKey: Self.goalPurgeKey), myProfile?.sharesGoals != true {
+            if await purgeSharedGoals() { UserDefaults.standard.removeObject(forKey: Self.goalPurgeKey) }
+        }
+        guard myProfile?.sharesGoals == true, met != sentGoals else { return }
+        UserDefaults.standard.removeObject(forKey: Self.goalPurgeKey)
+        let monday = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+        do {
+            let there: [SharedGoal] = try await supabase.from("shared_goals")
+                .select("user_id, goal_id, day, title, icon").eq("user_id", value: me.uuidString)
+                .gte("day", value: SharedGoal.dayFormat.string(from: monday)).execute().value
+            let wanted = Set(met.map(\.id))
+            for old in there where !wanted.contains(old.id) {
+                try await supabase.from("shared_goals").delete().eq("user_id", value: me.uuidString)
+                    .eq("goal_id", value: old.goalId.uuidString).eq("day", value: old.day).execute()
+            }
+            let new = met.filter { !there.contains($0) }
+            if !new.isEmpty {
+                do { try await supabase.from("shared_goals").upsert(new, onConflict: "user_id,goal_id,day").execute() } catch {
+                    // One title the server refuses fails them all: send them one at a time, as with meals.
+                    guard error is PostgrestError else { throw error }
+                    for goal in new { _ = try? await supabase.from("shared_goals").upsert(goal, onConflict: "user_id,goal_id,day").execute() }
+                }
+            }
+            sentGoals = met
+        } catch {
+            print("sendGoals: \(error)")
+        }
+    }
+
+    /// A goal that's been deleted or hidden from friends: every day of it goes.
+    func unshareGoal(_ id: UUID) {
+        guard canSend, !Self.isDemo, let me = myId else { return }
+        Task {
+            _ = try? await supabase.from("shared_goals").delete().eq("user_id", value: me.uuidString)
+                .eq("goal_id", value: id.uuidString).execute()
+        }
+    }
+
+    private func purgeSharedGoals() async -> Bool {
+        guard let me = myId else { return false }
+        return (try? await supabase.from("shared_goals").delete().eq("user_id", value: me.uuidString).execute()) != nil
+    }
+
+    /// Goals a friend met on a day. Nil if they couldn't be loaded.
+    func goals(for userId: UUID, on day: Date) async -> [SharedGoal]? {
+        #if DEBUG
+        if let demo = Self.demo { return demo.goals(for: userId, on: day) }
+        #endif
+        guard canSend else { return [] }
+        return try? await supabase.from("shared_goals").select("user_id, goal_id, day, title, icon")
+            .eq("user_id", value: userId.uuidString)
+            .eq("day", value: SharedGoal.dayFormat.string(from: day)).order("created_at", ascending: true).execute().value
+    }
+
+    // MARK: - Search and requests
 
     /// People matching a name or username (3 characters or more), or what went wrong.
     func search(_ query: String) async -> Result<[BasicProfile], SearchProblem> {
@@ -432,7 +583,9 @@ final class SocialService: ObservableObject {
         #if DEBUG
         if let demo = Self.demo, let card = (demo.friends + demo.strangers + demo.incoming).first(where: { $0.userId == userId }) {
             return PublicProfile(userId: card.userId, username: card.username, displayName: card.displayName, bio: "",
-                                 avatarUrl: nil, isPrivate: card.isPrivate, mealVisibility: .friends)
+                                 avatarUrl: nil, isPrivate: card.isPrivate,
+                                 mealVisibility: demo.sharing.contains(userId) ? .friends : .nobody,
+                                 goalVisibility: demo.sharing.contains(userId) ? .friends : .nobody)
         }
         #endif
         let rows: [PublicProfile]? = try? await supabase.from("public_profiles")
@@ -442,12 +595,12 @@ final class SocialService: ObservableObject {
 
     func meals(for userId: UUID, on day: Date) async -> [SharedMeal]? {
         #if DEBUG
-        if Self.demo != nil { return [] }
+        if let demo = Self.demo { return demo.meals(for: userId, on: day) }
         #endif
         let start = Calendar.current.startOfDay(for: day)
         let end = Calendar.current.date(byAdding: .day, value: 1, to: start)!
         let rows: [SharedMeal]? = try? await supabase.from("shared_meals")
-            .select().eq("user_id", value: userId.uuidString)
+            .select("id, user_id, food_name, eaten_at").eq("user_id", value: userId.uuidString)
             .gte("eaten_at", value: start).lt("eaten_at", value: end)
             .order("eaten_at", ascending: true).execute().value
         return rows
@@ -464,7 +617,8 @@ final class SocialService: ObservableObject {
     }
 
     func unpublish(mealId: UUID) {
-        guard Self.isEnabled, myId != nil else { return }
+        // Even with friends off: something shared from an earlier version still comes down with the meal.
+        guard myId != nil, !Self.isDemo else { return }
         Task {
             do { try await supabase.from("shared_meals").delete().eq("id", value: mealId.uuidString).execute() } catch {
                 // Offline: remembered and removed at the next launch, so friends don't keep seeing it.
@@ -474,7 +628,7 @@ final class SocialService: ObservableObject {
         }
     }
 
-    private static let unpublishKey = "pendingUnpublish", purgeKey = "pendingMealPurge"
+    private static let unpublishKey = "pendingUnpublish", purgeKey = "pendingMealPurge", goalPurgeKey = "pendingGoalPurge"
 
     /// Removals that failed before (no connection), tried again.
     private func retryRemovals() async {
@@ -521,7 +675,7 @@ final class SocialService: ObservableObject {
         (error as? PostgrestError)?.code == "23514"
     }
 
-    /// A server rate limit (friend requests, search, reports).
+    /// A server rate limit (friend requests, search, reports, sent meals).
     private static func isRateLimited(_ error: Error) -> Bool {
         (error as? PostgrestError)?.code == "P0001"
     }
@@ -570,14 +724,55 @@ final class SocialService: ObservableObject {
 
 #if DEBUG
 extension SocialService {
-    /// `-demoFriends`: made-up friends, a request and trophies, so the screens can be seen without two accounts.
+    /// `-demoFriends`: made-up friends, a request, their food and goals, and a few sent meals, so the screens can be
+    /// seen without two accounts.
     struct Demo {
         let me = UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!
         let friends: [BasicProfile]
         let strangers: [BasicProfile]
         let incoming: [BasicProfile]
-        let trophies: [UUID: [WeeklyTrophy]]
-        let calories: [UUID: Double]
+        /// The friends who share.
+        var sharing: Set<UUID> { Set(friends.prefix(3).map(\.userId)) }
+
+        private static let menus: [[(Int, String)]] = [
+            [(8, "Oatmeal with berries"), (12, "Salmon poke bowl"), (16, "Apple with peanut butter"), (19, "Lentil soup")],
+            [(7, "Scrambled eggs"), (7, "Sourdough toast"), (13, "Steak and rice"), (20, "Greek yogurt with honey")],
+            [(9, "Banana pancakes"), (13, "Falafel wrap"), (19, "Mushroom risotto")],
+        ]
+        private static let done: [[(String, String)]] = [
+            [("Drink water", "drop"), ("Eat vegetables", "carrot"), ("Morning sun", "sunrise")],
+            [("Hit protein", "bolt"), ("Walk 30 min", "figure.walk")],
+            [("Cook at home", "frying.pan")],
+        ]
+
+        private func index(_ id: UUID) -> Int? { sharing.contains(id) ? friends.firstIndex { $0.userId == id } : nil }
+
+        func meals(for id: UUID, on day: Date) -> [SharedMeal] {
+            guard let i = index(id) else { return [] }
+            let cal = Calendar.current
+            let ago = cal.dateComponents([.day], from: cal.startOfDay(for: day), to: cal.startOfDay(for: .now)).day ?? 0
+            let menu = Self.menus[(i + ago) % Self.menus.count]
+            return menu.compactMap { hour, name in
+                guard let at = cal.date(bySettingHour: hour, minute: 10, second: 0, of: day), at <= .now || hour == menu[0].0 else { return nil }
+                return SharedMeal(id: UUID(), userId: id, foodName: name, eatenAt: at)
+            }
+        }
+
+        func goals(for id: UUID, on day: Date) -> [SharedGoal] {
+            guard let i = index(id) else { return [] }
+            return Self.done[i].map {
+                SharedGoal(userId: id, goalId: UUID(), day: SharedGoal.dayFormat.string(from: day), title: $0.0, icon: $0.1)
+            }
+        }
+
+        var sent: [SentMeal] {
+            [SentMeal(id: UUID(), senderId: friends[0].userId, recipientId: me, foods: "Salmon poke bowl, edamame, green tea",
+                      note: "You have to try this place", createdAt: .now.addingTimeInterval(-25 * 60)),
+             SentMeal(id: UUID(), senderId: me, recipientId: friends[0].userId, foods: "Chicken burrito bowl",
+                      note: "", createdAt: .now.addingTimeInterval(-22 * 3600), seenAt: .now, reaction: .want),
+             SentMeal(id: UUID(), senderId: friends[1].userId, recipientId: me, foods: "Steak, rice, broccoli",
+                      note: "Post-gym", createdAt: .now.addingTimeInterval(-26 * 3600), seenAt: .now, reaction: .nice)]
+        }
     }
 
     static let demo: Demo? = {
@@ -586,37 +781,22 @@ extension SocialService {
             BasicProfile(userId: UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))!,
                          username: username, displayName: name, avatarUrl: nil, isPrivate: false)
         }
-        let friends = [person(1, "maya.eats", "Maya Chen"), person(2, "jordanlifts", "Jordan Reyes"),
-                       person(3, "sam_k", "Sam Kowalski"), person(4, "priya", "Priya Nair")]
-        let strangers = [person(5, "alex_runs", "Alex Morgan"), person(6, "alexis", "Alexis Park")]
-        let incoming = [person(7, "theo.b", "Theo Brooks")]
-        var cal = Calendar(identifier: .iso8601)
-        cal.timeZone = .current
-        let thisMonday = cal.dateInterval(of: .weekOfYear, for: .now)!.start
-        func weeks(_ id: UUID, _ scores: [Int]) -> [WeeklyTrophy] {
-            scores.enumerated().map { i, score in
-                let monday = cal.date(byAdding: .day, value: -7 * (i + 1), to: thisMonday)!
-                return WeeklyTrophy(userId: id, weekStart: WeeklyTrophy.dayFormat.string(from: monday), score: score,
-                                    loggedDays: 7, tier: WeeklyTrophy.tier(forScore: score).rawValue)
-            }
-        }
-        let scores = [[93, 88, 91, 79, 95, 84, 90, 72], [81, 77, 64, 85, 70, 92, 76, 80],
-                      [62, 55, 70, 48, 66, 59, 73, 61], [44, 38, 52, 61, 35, 47, 58, 41]]
-        var trophies: [UUID: [WeeklyTrophy]] = [:]
-        for (friend, s) in zip(friends, scores) { trophies[friend.userId] = weeks(friend.userId, s) }
-        trophies[strangers[0].userId] = []
-        return Demo(friends: friends, strangers: strangers, incoming: incoming, trophies: trophies,
-                    calories: [friends[0].userId: 1840, friends[1].userId: 2610, friends[2].userId: 1290])
+        return Demo(friends: [person(1, "maya.eats", "Maya Chen"), person(2, "jordanlifts", "Jordan Reyes"),
+                              person(3, "sam_k", "Sam Kowalski"), person(4, "priya", "Priya Nair")],
+                    strangers: [person(5, "alex_runs", "Alex Morgan"), person(6, "alexis", "Alexis Park")],
+                    incoming: [person(7, "theo.b", "Theo Brooks")])
     }()
 
     /// The demo's starting state, once; after that taps change it like the real thing would.
     fileprivate func apply(_ demo: Demo) {
         serverReady = true
         serverChecked = true
+        canSend = true
         if friendships.isEmpty {
             friendships = demo.friends.map {
                 Friendship(id: UUID(), requesterId: demo.me, addresseeId: $0.userId, status: "accepted")
             } + demo.incoming.map { Friendship(id: UUID(), requesterId: $0.userId, addresseeId: demo.me, status: "pending") }
+            sentMeals = demo.sent
         }
         rebuild(demo)
     }
@@ -629,13 +809,13 @@ extension SocialService {
             .compactMap { f in people[f.requesterId].map { FriendRequest(friendship: f, profile: $0) } }
         outgoing = friendships.filter { $0.status == "pending" && $0.requesterId == demo.me }
             .compactMap { f in people[f.addresseeId].map { FriendRequest(friendship: f, profile: $0) } }
-        friendCalories = demo.calories
-        friendTrophies = demo.trophies.compactMapValues(\.first)
+        friendDays = Dictionary(uniqueKeysWithValues: demo.sharing.map { id in
+            (id, FriendDay(foods: demo.meals(for: id, on: .now).map(\.foodName), goals: demo.goals(for: id, on: .now).map(\.title)))
+        })
         if myProfile == nil {
             myProfile = PublicProfile(userId: demo.me, username: "om", displayName: "Om", bio: "", avatarUrl: nil,
-                                      isPrivate: false, mealVisibility: .friends)
+                                      isPrivate: false, mealVisibility: .friends, goalVisibility: .nobody)
         }
     }
 }
 #endif
-

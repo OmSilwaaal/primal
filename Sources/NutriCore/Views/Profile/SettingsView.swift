@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage(DailyBriefGate.enabledKey) private var isBriefEnabled = true
     @State private var eveningReminder = Reminders.isOn(.eveningLog)
     @State private var morningReminder = Reminders.isOn(.morningSun)
+    @State private var goalCheckIn = GoalNudge.isOn
     @State private var reminderDenied = false
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
     @State private var legalDocument: LegalDocument?
@@ -105,7 +106,7 @@ struct SettingsView: View {
                         if auth.isGuest {
                             // A guest has no account to leave: this goes to the sign-in screen, keeping what's logged.
                             SettingsRow(icon: "person.crop.circle.badge.plus", title: "Sign in",
-                                        subtitle: "Log in or create an account for friends and trophies",
+                                        subtitle: "Log in or create an account",
                                         showsChevron: true) {
                                 Task { await auth.signOut() }
                             }
@@ -129,7 +130,7 @@ struct SettingsView: View {
                                 SettingsIcon(name: "fork.knife")
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Who can see my meals").font(.ui(size: 15, weight: .semibold)).foregroundColor(Mono.text)
-                                    Text("Calories and what you ate").font(.ui(size: 12)).foregroundColor(Mono.label)
+                                    Text("Food names and times, never calories").font(.ui(size: 12)).foregroundColor(Mono.label)
                                 }
                                 Spacer()
                                 Menu {
@@ -147,6 +148,13 @@ struct SettingsView: View {
                                 }
                             }
                             .padding(.vertical, 12)
+                            if social.canSend {
+                                SettingsDivider()
+                                SettingsToggleRow(icon: "target", title: "Share goals I hit",
+                                                  subtitle: "Friends see the goal's name, not the amount",
+                                                  isOn: Binding(get: { profile.sharesGoals },
+                                                                set: { update(profile, goals: $0 ? .friends : .nobody) }))
+                            }
                         }
                     }
 
@@ -190,13 +198,22 @@ struct SettingsView: View {
                         SettingsToggleRow(icon: "speaker.wave.1", title: "Sounds",
                                           subtitle: "A soft knock when you log or hit a goal", isOn: $isSoundEnabled)
                         SettingsDivider()
+                        SettingsToggleRow(icon: "target", title: "Goal check-in",
+                                          subtitle: "6:30 pm · only when goals are left, and which", isOn: $goalCheckIn)
+                        SettingsDivider()
                         SettingsToggleRow(icon: "fork.knife", title: "Evening log",
                                           subtitle: "8 pm · log today's meals and water", isOn: $eveningReminder)
                         SettingsDivider()
                         SettingsToggleRow(icon: "sun.horizon", title: "Morning light",
                                           subtitle: "8 am · a nudge to get outside", isOn: $morningReminder)
                     }
+                    // One alert an evening: turning either on turns the other off.
+                    .onChange(of: goalCheckIn) { _, on in
+                        if on, eveningReminder { eveningReminder = false }
+                        Task { if !(await GoalNudge.set(on: on)) { goalCheckIn = false; reminderDenied = true } }
+                    }
                     .onChange(of: eveningReminder) { _, on in
+                        if on, goalCheckIn { goalCheckIn = false }
                         Task { if !(await Reminders.set(.eveningLog, on: on)) { eveningReminder = false; reminderDenied = true } }
                     }
                     .onChange(of: morningReminder) { _, on in
@@ -325,7 +342,7 @@ struct SettingsView: View {
             Button(auth.isGuest ? "Erase" : "Delete forever", role: .destructive) { Task { await deleteAccount() } }
         } message: {
             Text(auth.isGuest ? "This permanently erases your meals, goals and settings from this iPhone. It can't be undone."
-                 : "This permanently erases your profile, friends, shared meals and everything logged on this iPhone. It can't be undone. An App Store subscription isn't cancelled by this; cancel it in your Apple ID settings.")
+                 : "This permanently erases your account and everything logged on this iPhone. It can't be undone. An App Store subscription isn't cancelled by this; cancel it in your Apple ID settings.")
         }
     }
 
@@ -387,19 +404,20 @@ struct SettingsView: View {
     private func privacyFooter(_ profile: PublicProfile) -> String {
         switch profile.mealVisibility {
         case .nobody: return "Friends can see your profile but none of your meals."
-        case .friends: return "Your friends can see the calories and meals you log."
+        case .friends: return "Your friends can see the foods you log."
         case .everyone: return profile.isPrivate
             ? "Only friends see your meals while your profile is private."
-            : "Anyone on Avalon can see the calories and meals you log."
+            : "Anyone on Avalon can see the foods you log."
         }
     }
 
-    private func update(_ profile: PublicProfile, isPrivate: Bool? = nil, visibility: MealVisibility? = nil) {
+    private func update(_ profile: PublicProfile, isPrivate: Bool? = nil, visibility: MealVisibility? = nil,
+                        goals: GoalVisibility? = nil) {
         Haptics.selection()
         Task {
             await social.saveProfile(.init(
                 displayName: profile.displayName, username: profile.username, bio: profile.bio,
-                isPrivate: isPrivate ?? profile.isPrivate, mealVisibility: visibility ?? profile.mealVisibility))
+                isPrivate: isPrivate ?? profile.isPrivate, mealVisibility: visibility ?? profile.mealVisibility, goalVisibility: goals))
         }
     }
 
@@ -569,7 +587,7 @@ struct LegalHubView: View {
                     }
                     SettingsSection(title: "Support") {
                         SettingsRow(icon: "questionmark.circle", title: "Contact support", subtitle: "Report issues and feedback") {
-                            if let url = URL(string: "mailto:support@vitalis.app") { UIApplication.shared.open(url) }
+                            if let url = URL(string: "mailto:team@avalon.net") { UIApplication.shared.open(url) }
                         }
                     }
                     if let date = LegalAcceptance.acceptedAt {
@@ -705,8 +723,8 @@ struct PaymentView: View {
                 }
             }
             .buttonStyle(.bentoPrimary)
-            .disabled(subManager.isWorking || (subManager.products.isEmpty && !subManager.productsFailed))
-            .opacity(subManager.products.isEmpty && !subManager.productsFailed ? 0.5 : 1)
+            .disabled(subManager.isWorking || (!subManager.hasPrices && !subManager.productsFailed))
+            .opacity(!subManager.hasPrices && !subManager.productsFailed ? 0.5 : 1)
             }
 
             if subManager.productsFailed && !subManager.isSubscribed {

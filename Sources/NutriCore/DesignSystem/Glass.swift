@@ -148,22 +148,11 @@ struct GlassGroup<Content: View>: View {
 }
 
 extension View {
-    /// Sheets: a frosted ink glass background, edge to edge. (iOS 26's default glass floats partial-height sheets
-    /// inset from the screen's sides and bottom, which left them looking off-centre and short of the bottom edge.)
-    func glassSheetBackground() -> some View {
-        self
-            .environment(\.glassNested, true)
-            .presentationBackground {
-                Mono.sheetInk.opacity(0.62).background(.ultraThinMaterial).environment(\.colorScheme, .dark)
-            }
-    }
-}
-
-extension View {
-    /// A sheet on the app's own frosted backdrop (the blurred photo behind Home and Data), with a glass rim and top
+    /// Every sheet's background, edge to edge (iOS 26's default glass floats partial-height sheets inset from the
+    /// screen's sides and bottom, which left them looking off-centre and short of the bottom edge). A sheet on the app's own frosted backdrop (the blurred photo behind Home and Data), with a glass rim and top
     /// highlight: opaque, so the page doesn't show through, but the same glass look as the pages. Solid with Reduce
     /// Transparency.
-    func liquidGlassSheetBackground() -> some View {
+    func glassSheetBackground() -> some View {
         self
             .environment(\.glassNested, true)
             .presentationBackground { LiquidGlassSheetFill() }
@@ -241,9 +230,7 @@ private struct BottomPanelModifier<Panel: View>: ViewModifier {
         .frame(maxWidth: .infinity)
         .frame(height: UIScreen.main.bounds.height * fraction)
         .background {
-            shape.fill(Mono.sheetInk.opacity(0.62)).background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 1))
-                .environment(\.colorScheme, .dark)
+            LiquidGlassSheetFill().clipShape(shape)
                 .ignoresSafeArea(edges: .bottom)
         }
         .offset(y: max(0, drag))
@@ -460,7 +447,7 @@ struct NutrientRow: View {
 
 // MARK: - Toast
 
-/// App-wide confirmation shown at the top in a tinted glass capsule ("LOGGED — RIBEYE 250 G").
+/// App-wide confirmation shown at the top in a tinted glass capsule ("Logged Ribeye 250 g").
 @MainActor
 final class ToastCenter: ObservableObject {
     static let shared = ToastCenter()
@@ -471,7 +458,7 @@ final class ToastCenter: ObservableObject {
 
     func show(_ text: String, branded: Bool = false) {
         withAnimation(Motion.small) {
-            message = text.uppercased()
+            message = text
             self.branded = branded
         }
         if branded { BrandSound.play() }
@@ -494,8 +481,8 @@ struct ToastOverlay: View {
                         AlgizMark().fill(Color.ncPrimary).frame(width: 11, height: 14).accessibilityHidden(true)
                     }
                     Text(message)
-                        .font(.mono(12)).tracking(0.96)
-                        .lineLimit(1)
+                        .font(.display(14))
+                        .lineLimit(2).multilineTextAlignment(.center)
                 }
                     .foregroundColor(.ncPrimary)
                     .padding(.horizontal, 20).padding(.vertical, 12)

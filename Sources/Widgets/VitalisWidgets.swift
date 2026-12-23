@@ -1,30 +1,49 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
-// Home Screen and Lock Screen widgets. Content first: the system already labels widgets with the app's name, so
-// the ᛉ appears only where it carries meaning (the centre of the Lock Screen ring), never as a header.
+// Home Screen and Lock Screen widgets. What they show is the person's choice: touch and hold, then Edit Widget.
 
-private let paper = Color(red: 242 / 255, green: 241 / 255, blue: 236 / 255)
-private let ink = Color(red: 10 / 255, green: 11 / 255, blue: 10 / 255)
-private let mute = Color(red: 157 / 255, green: 161 / 255, blue: 155 / 255)
+extension TodayStat: AppEnum {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Number"
+    static let caseDisplayRepresentations: [TodayStat: DisplayRepresentation] = [
+        .calories: "Calories", .protein: "Protein", .carbs: "Carbs", .fat: "Fat", .water: "Water", .sun: "Sunlight", .burned: "Burned",
+    ]
+}
+
+extension TodayLook: AppEnum {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Background"
+    static let caseDisplayRepresentations: [TodayLook: DisplayRepresentation] = [.aurora: "Aurora", .ink: "Ink", .paper: "Paper"]
+}
+
+struct TodayOptions: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "Today"
+    static let description = IntentDescription("Choose what the widget shows.")
+
+    @Parameter(title: "In the ring", default: .calories) var main: TodayStat
+    @Parameter(title: "First", default: .protein) var first: TodayStat
+    @Parameter(title: "Second", default: .water) var second: TodayStat
+    @Parameter(title: "Third", default: .sun) var third: TodayStat
+    @Parameter(title: "Background", default: .aurora) var look: TodayLook
+}
 
 struct TodayEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot
+    let options: TodayOptions
 }
 
-struct TodayProvider: TimelineProvider {
-    func placeholder(in context: Context) -> TodayEntry { TodayEntry(date: .now, snapshot: .placeholder) }
+struct TodayProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> TodayEntry { TodayEntry(date: .now, snapshot: .placeholder, options: TodayOptions()) }
 
-    func getSnapshot(in context: Context, completion: @escaping (TodayEntry) -> Void) {
-        completion(TodayEntry(date: .now, snapshot: context.isPreview ? .placeholder : (WidgetSnapshot.load() ?? .empty)))
+    func snapshot(for options: TodayOptions, in context: Context) async -> TodayEntry {
+        TodayEntry(date: .now, snapshot: context.isPreview ? .placeholder : (WidgetSnapshot.load() ?? .empty), options: options)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<TodayEntry>) -> Void) {
-        let entry = TodayEntry(date: .now, snapshot: WidgetSnapshot.load() ?? .empty)
+    func timeline(for options: TodayOptions, in context: Context) async -> Timeline<TodayEntry> {
         // The app reloads timelines when numbers change; also refresh just after midnight to start the new day.
         let midnight = Calendar.current.startOfDay(for: .now.addingTimeInterval(86_400)).addingTimeInterval(60)
-        completion(Timeline(entries: [entry], policy: .after(midnight)))
+        return Timeline(entries: [TodayEntry(date: .now, snapshot: WidgetSnapshot.load() ?? .empty, options: options)], policy: .after(midnight))
     }
 }
 
@@ -36,7 +55,7 @@ struct TodayWidgetView: View {
     var body: some View {
         switch family {
         case .accessoryCircular:
-            Gauge(value: s.progress) {
+            Gauge(value: entry.options.main.share(s)) {
                 EmptyView()
             } currentValueLabel: {
                 AlgizMark().fill(.primary).padding(13)
@@ -54,66 +73,22 @@ struct TodayWidgetView: View {
                 Gauge(value: s.progress) { EmptyView() }.gaugeStyle(.accessoryLinearCapacity)
             }
         default:
-            if s.isEmpty { start } else { small }
+            let o = entry.options
+            TodayFace(snapshot: s, main: o.main, rows: [o.first, o.second, o.third], look: o.look, wide: family == .systemMedium,
+                      addURL: family == .systemMedium ? WidgetSnapshot.addFoodURL : nil)
         }
-    }
-
-    private var start: some View {
-        VStack(spacing: 10) {
-            AlgizMark().fill(paper).frame(width: 26, height: 34)
-            Text("Open Avalon to see today").font(.system(size: 12, weight: .semibold)).foregroundColor(paper)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .containerBackground(for: .widget) { ink }
-    }
-
-    private var small: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                Circle().stroke(paper.opacity(0.15), lineWidth: 8)
-                Circle().trim(from: 0, to: s.progress)
-                    .stroke(paper, style: StrokeStyle(lineWidth: 8, lineCap: .butt))
-                    .rotationEffect(.degrees(-90))
-                VStack(spacing: 0) {
-                    Text(Int(s.caloriesLeft).formatted()).font(.system(size: 22, weight: .heavy, design: .default))
-                        .minimumScaleFactor(0.6).lineLimit(1)
-                    Text("KCAL LEFT").font(.system(size: 8, weight: .semibold, design: .monospaced)).foregroundColor(mute)
-                }
-                .foregroundColor(paper)
-            }
-            .frame(width: 92, height: 92)
-            .frame(maxWidth: .infinity)
-            HStack {
-                Label(String(format: "%.1f L", s.waterLitres), systemImage: "drop.fill")
-                Spacer()
-                Label("\(Int(s.sunMinutes))m", systemImage: "sun.max.fill")
-            }
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .labelStyle(CompactLabel())
-            .foregroundColor(paper)
-        }
-        .containerBackground(for: .widget) {
-            LinearGradient(colors: [Color(red: 24 / 255, green: 30 / 255, blue: 22 / 255), ink], startPoint: .top, endPoint: .bottom)
-        }
-    }
-}
-
-private struct CompactLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) { configuration.icon.font(.system(size: 9)); configuration.title }
     }
 }
 
 struct TodayWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "VitalisToday", provider: TodayProvider()) { entry in
+        AppIntentConfiguration(kind: "VitalisToday", intent: TodayOptions.self, provider: TodayProvider()) { entry in
             TodayWidgetView(entry: entry)
-                .containerBackground(for: .widget) { ink }
+                .containerBackground(for: .widget) { entry.options.look.background }
         }
         .configurationDisplayName("Today")
-        .description("Calories left, water and sunlight.")
-        .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
+        .description("Your day at a glance. Touch and hold to choose what it shows.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }
 

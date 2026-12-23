@@ -162,6 +162,18 @@ extension MealEntry {
         \.purines, \.costUSD,
     ]
 
+    /// A new entry with everything about the food and portion, on another date.
+    func copied(to date: Date) -> MealEntry {
+        let e = MealEntry()
+        e.date = date
+        for field in Self.scaledFields { e[keyPath: field] = self[keyPath: field] }
+        for field in [\MealEntry.foodName, \.source, \.unitName, \.unitPlural, \.species, \.cutCategory, \.organType, \.prep, \.rearing] as [ReferenceWritableKeyPath<MealEntry, String>] {
+            e[keyPath: field] = self[keyPath: field]
+        }
+        e.fdcId = fdcId; e.servingSize = servingSize; e.unitGrams = unitGrams; e.isGround = isGround
+        return e
+    }
+
     /// Changes the portion to `grams`, scaling every nutrient with it (all are per-portion, linear in weight).
     func resize(to grams: Double) {
         guard grams > 0, servingSize > 0 else { return }

@@ -27,6 +27,10 @@ struct PlacesMapView: View {
     @State private var searchError: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var hasAutoSearched = false
+    /// Opening hours found so far, by place (see `PlaceHours`), and the time they're read at.
+    @State private var hours: [String: PlaceHours] = [:]
+    @State private var hoursTask: Task<Void, Never>?
+    @State private var now = Date.now
     @State private var cache: [PlaceKind: (center: CLLocation, items: [MKMapItem])] = [:]
 
     var body: some View {
@@ -55,6 +59,14 @@ struct PlacesMapView: View {
         .onDisappear {
             locationManager.stopUpdating()
             searchTask?.cancel()
+            hoursTask?.cancel()
+        }
+        // Places open and close while the map is up.
+        .task {
+            while !Task.isCancelled {
+                now = .now
+                try? await Task.sleep(for: .seconds(60))
+            }
         }
         .onChange(of: locationManager.location) { _, location in
             // First fix after the tab opens triggers the initial search; later GPS jitter doesn't.
@@ -77,8 +89,9 @@ struct PlacesMapView: View {
                     // The name shows under each pin (MapKit drops names that would overlap and brings them back
                     // as you zoom in). The pin is the place's logo; tapping it flies in and shows a model of it.
                     Annotation(item.name ?? selectedKind.label, coordinate: item.placemark.coordinate, anchor: .center) {
-                        PlacePin(kind: selectedKind, selected: selectedItem == item) { select(item) }
-                            .accessibilityLabel("\(item.name ?? selectedKind.noun.one), \(distance(to: item) ?? "")")
+                        PlacePin(kind: selectedKind, selected: selectedItem == item, status: status(of: item)) { select(item) }
+                            .accessibilityLabel([item.name ?? selectedKind.noun.one, distance(to: item), status(of: item).text(in: item.timeZone)]
+                                .compactMap { $0 }.joined(separator: ", "))
                     }
                     .annotationTitles(.automatic)
                 }
@@ -130,7 +143,7 @@ struct PlacesMapView: View {
                 Spacer()
                 if let searchError { StatusPill(text: searchError) }
                 if let item = selectedItem {
-                    PlaceDetailCard(item: item, kind: selectedKind, distance: distance(to: item)) { deselect() }
+                    PlaceDetailCard(item: item, kind: selectedKind, distance: distance(to: item), status: status(of: item)) { deselect() }
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -241,6 +254,15 @@ struct PlacesMapView: View {
                     .lineLimit(3).minimumScaleFactor(0.8)
             }
             Spacer()
+            if openCount > 0 {
+                HStack(spacing: 6) {
+                    OpenBadge(status: .open(until: nil), size: 9)
+                    Text("\(openCount) open").font(.ui(size: 13, weight: .semibold)).foregroundColor(.ncPrimary)
+                        .contentTransition(.numericText())
+                }
+                .transition(.opacity)
+                .accessibilityElement(children: .combine)
+            }
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
         .glass(.tinted, in: Capsule())
@@ -268,6 +290,33 @@ struct PlacesMapView: View {
         .padding(.bottom, 100) // clears the floating tab bar
     }
 
+    private func status(of item: MKMapItem) -> PlaceHours.Status {
+        hours[Self.key(item)]?.status(at: now, in: item.timeZone ?? .current) ?? .unknown
+    }
+
+    private var openCount: Int { searchResults.filter { status(of: $0).isOpen }.count }
+
+    private static func key(_ item: MKMapItem) -> String {
+        let c = item.placemark.coordinate
+        return String(format: "%@|%.4f|%.4f", item.name ?? "", c.latitude, c.longitude)
+    }
+
+    /// Looks up when the nearest places are open; the pins fill in as the answers come.
+    private func findHours(_ items: [MKMapItem]) {
+        hoursTask?.cancel()
+        let market = selectedKind == .market
+        let places = items.prefix(25).compactMap { item in
+            item.url.map { PlaceHoursLoader.Place(key: Self.key(item), site: $0, street: item.placemark.subThoroughfare, market: market) }
+        }
+        guard !places.isEmpty else { return }
+        hoursTask = Task {
+            for await found in PlaceHoursLoader.shared.hours(for: places) {
+                guard !Task.isCancelled else { return }
+                withAnimation(Motion.small) { hours.merge(found) { $1 } }
+            }
+        }
+    }
+
     /// "0.8 km" (or miles) away.
     private func distance(to item: MKMapItem) -> String? {
         guard let here = locationManager.location, let there = item.placemark.location else { return nil }
@@ -284,6 +333,7 @@ struct PlacesMapView: View {
             searchResults = cached.items
             searchError = cached.items.isEmpty ? "No \(kind.noun.many) found nearby" : nil
             frame(cached.items, around: location)
+            findHours(cached.items)
             return
         }
         searchTask?.cancel()
@@ -298,6 +348,7 @@ struct PlacesMapView: View {
                 searchResults = items
                 if items.isEmpty { searchError = "No \(kind.noun.many) found nearby" }
                 frame(items, around: location)
+                findHours(items)
             } catch {
                 guard !Task.isCancelled else { return }
                 searchResults = []
@@ -350,8 +401,10 @@ struct PlaceDetailCard: View {
     let item: MKMapItem
     let kind: PlaceKind
     var distance: String? = nil
+    var status: PlaceHours.Status = .unknown
     let onClose: () -> Void
     @Environment(\.openURL) private var openURL
+    @State private var showsApple = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -371,6 +424,18 @@ struct PlaceDetailCard: View {
             }
 
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 0, verticalSpacing: 6) {
+                if let text = status.text(in: item.timeZone) {
+                    GridRow {
+                        Text("HOURS").font(.mono(11)).foregroundColor(.ncSecondary).frame(width: 72, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 6) {
+                                OpenBadge(status: status, size: 9)
+                                Text(text).font(.ui(size: 14, weight: .semibold)).foregroundColor(.ncPrimary)
+                            }
+                            Text("From their website").font(.ui(size: 12)).foregroundColor(.ncSecondary)
+                        }
+                    }
+                }
                 if let address = item.placemark.title {
                     GridRow {
                         Text("ADDRESS").font(.mono(11)).foregroundColor(.ncSecondary).frame(width: 72, alignment: .leading)
@@ -397,10 +462,19 @@ struct PlaceDetailCard: View {
             .padding(.top, 12)
             .overlay(alignment: .top) { Hairline(opacity: 0.14) }
 
-            Button("Directions") {
-                item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
+            HStack(spacing: 10) {
+                Button("Directions") {
+                    item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
+                }
+                .buttonStyle(.bentoPrimary)
+                // Apple has hours for nearly everywhere but only shows them itself, on its own place card.
+                if #available(iOS 18.0, *) {
+                    Button { showsApple = true } label: { Image(systemName: "clock") }
+                        .buttonStyle(.bentoRound)
+                        .accessibilityLabel("Hours and photos from Apple Maps")
+                }
             }
-            .buttonStyle(.bentoPrimary)
+            .modifier(ApplePlaceCard(shown: $showsApple, item: item))
         }
         .padding(20)
         .lineArt(kind.lineArt, placement: .corner, radius: 30)
@@ -492,6 +566,61 @@ private struct FilterWheel: View {
 
 // MARK: - Pins
 
+/// Apple's own card for a place, with its full hours, photos and ratings.
+private struct ApplePlaceCard: ViewModifier {
+    @Binding var shown: Bool
+    let item: MKMapItem
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.mapItemDetailSheet(isPresented: $shown, item: item, displaysMap: false)
+        } else {
+            content
+        }
+    }
+}
+
+extension PlaceHours.Status {
+    var isOpen: Bool { if case .open = self { true } else { false } }
+
+    /// "Open until 6 PM", "Closed, opens Tue 9 AM", in the place's own time; nil when it isn't known.
+    func text(in zone: TimeZone?) -> String? {
+        var time = Date.FormatStyle(date: .omitted, time: .shortened)
+        time.timeZone = zone ?? .current
+        var cal = Calendar.current
+        cal.timeZone = time.timeZone
+        switch self {
+        case .unknown: return nil
+        case .open(nil): return String(localized: "Open now")
+        case .open(let until?): return String(localized: "Open until \(until.formatted(time))")
+        case .closed(nil): return String(localized: "Closed now")
+        case .closed(let opens?):
+            if cal.isDateInToday(opens) { return String(localized: "Closed, opens \(opens.formatted(time))") }
+            var day = Date.FormatStyle().weekday(.abbreviated)
+            day.timeZone = time.timeZone
+            return String(localized: "Closed, opens \(opens.formatted(day)) \(opens.formatted(time))")
+        }
+    }
+}
+
+/// Open is a bright dot; closed is a small moon. Different shapes, so it doesn't rest on colour. Not known is nothing.
+struct OpenBadge: View {
+    let status: PlaceHours.Status
+    var size: CGFloat = 11
+
+    var body: some View {
+        switch status {
+        case .open:
+            Circle().fill(Color.vitalisLime).frame(width: size, height: size)
+                .shadow(color: .vitalisLime.opacity(0.7), radius: 3)
+        case .closed:
+            Image(systemName: "moon.fill").font(.system(size: size)).foregroundColor(.ncPrimary)
+        case .unknown:
+            EmptyView()
+        }
+    }
+}
+
 /// A place's logo: its line icon in a round badge, ringed in white.
 struct PlaceLogo: View {
     let kind: PlaceKind
@@ -514,11 +643,25 @@ struct PlaceLogo: View {
 private struct PlacePin: View {
     let kind: PlaceKind
     let selected: Bool
+    var status: PlaceHours.Status = .unknown
     let onTap: () -> Void
+
+    private var isClosed: Bool { if case .closed = status { true } else { false } }
 
     var body: some View {
         Button(action: onTap) {
             PlaceLogo(kind: kind, size: 34, selected: selected)
+                // Closed places step back; open ones carry a lit dot.
+                .opacity(isClosed && !selected ? 0.5 : 1)
+                .overlay(alignment: .topTrailing) {
+                    if status != .unknown {
+                        OpenBadge(status: status)
+                            .frame(width: 17, height: 17)
+                            .background(Circle().fill(Color.ncBg))
+                            .offset(x: 5, y: -5)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
                 .scaleEffect(selected ? 1.15 : 1)
                 .shadow(color: .black.opacity(0.45), radius: selected ? 10 : 4, y: 2)
                 .frame(minWidth: 44, minHeight: 44)

@@ -40,9 +40,46 @@ enum AvalonDemoWeek {
                 ctx.insert(meal)
             }
         }
+        addGoals(to: ctx, today: today)
         try? ctx.save()
         return container
     }()
+
+    /// Goals of every kind, with three weeks of water, time outside and ticks behind them.
+    private static func addGoals(to ctx: ModelContext, today: Date) {
+        let cal = Calendar.current
+        func day(_ ago: Int) -> Date { cal.date(byAdding: .day, value: -ago, to: today) ?? today }
+        for ago in 0..<22 {
+            let water = DailyHydration()
+            water.date = day(ago)
+            water.waterOunces = (ago == 0 ? 1100 : [2300, 2600, 1900, 2500, 2700, 1500, 2400][ago % 7]) / WaterSheet.mlPerOunce
+            ctx.insert(water)
+            let sun = SunSession()
+            sun.start = cal.date(bySettingHour: ago == 0 ? 0 : 9, minute: 5, second: 0, of: day(ago)) ?? day(ago)
+            sun.minutes = ago == 0 ? 20 : [35, 40, 20, 45, 30, 15, 50][ago % 7]
+            sun.source = "manual"
+            ctx.insert(sun)
+        }
+        // Weighed most mornings, coming down slowly.
+        for ago in 0..<60 where ago % 3 != 2 {
+            let weight = BiomarkerReading()
+            weight.date = cal.date(bySettingHour: ago == 0 ? 0 : 7, minute: 30, second: 0, of: day(ago)) ?? day(ago)
+            weight.kind = BiomarkerKind.weight.rawValue
+            weight.value = 72 + Double(ago) * 0.045 + [0.0, 0.3, -0.2, 0.1, -0.3][ago % 5]
+            ctx.insert(weight)
+        }
+        let protein = Goal(title: "Hit protein", icon: "bolt", start: day(21), metric: "pro", target: 90)
+        let water = Goal(title: "Drink water", icon: "drop", start: day(21), metric: GoalMetric.water, target: 3)
+        let outside = Goal(title: "Time outside", icon: "sun.max", start: day(21), metric: GoalMetric.sun, target: 30)
+        let fish = Goal(title: "Eat fish", icon: "fish", start: day(21), metric: "food:fish", target: 1, timesPerWeek: 2)
+        let screens = Goal(title: "Eat without screens", icon: "iphone.slash", start: day(21))
+        for ago in 1..<22 where ago != 5 && ago != 13 { screens.toggle(on: day(ago)) }
+        for ago in [1, 3, 8, 10, 15, 17] { fish.toggle(on: day(ago)) }
+        for (i, goal) in [protein, water, outside, screens, fish].enumerated() {
+            goal.created = day(21).addingTimeInterval(Double(i))
+            ctx.insert(goal)
+        }
+    }
 
     private struct Item { let food: Food; let hour: Int; var minute = 0 }
 

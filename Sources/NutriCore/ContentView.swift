@@ -7,14 +7,15 @@ enum AppTab: Int, Hashable, Comparable {
 
 /// Screens that used to be tabs. They're pushed onto the Home or Profile navigation stack, so they get the
 /// system back button (named after the screen they came from) and swipe-from-the-edge to go back.
-enum SecondaryScreen: Hashable { case raw, sun, friends }
+enum SecondaryScreen: Hashable { case raw, sun, friends, goals }
 
 extension SecondaryScreen {
     @ViewBuilder var destination: some View {
         switch self {
-        case .raw: RawHubView().pushedScreen()
+        case .raw: SafetyView().pushedScreen()
         case .sun: SunView().pushedScreen()
         case .friends: FriendsView().pushedScreen()
+        case .goals: GoalsDestination(month: MonthMath.start(of: .now)).pushedScreen()
         }
     }
 }
@@ -57,6 +58,7 @@ struct ContentView: View {
     /// Whether the brief that's up came with the launch (only then does it carry on the launch animation's rune).
     @State private var briefFromLaunch = true
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.modelContext) private var modelContext
 
     @State private var tour = AppTour.shared
     /// Pages following a swipe (see PageSwipe.swift).
@@ -95,8 +97,8 @@ struct ContentView: View {
         ZStack(alignment: .bottom) {
             // One backdrop for every tab, outside the transition, so only the content glides when the tab changes
             // and the photo never slides or zooms. Pushed screens and sheets still draw their own.
-            // On Data it becomes the centred card's scene, crossfading as the wheel turns.
-            AppBackdrop(followsScenes: true)
+            // The same on every tab: only the season, the weather and the time of day change it.
+            AppBackdrop()
 
             // Home, Data and Profile stay alive once opened: switching back is an instant cross-fade with nothing
             // rebuilt, reloaded or re-laid-out mid-animation (that rebuild was what made tabs stutter and shift).
@@ -209,22 +211,45 @@ struct ContentView: View {
             for (t, page) in presence where page.front != (t == front) { page.front = t == front }
         }
         .onChange(of: tour.isRunning) { _, on in if on { select(.home, forTour: true) } }
-        .onChange(of: search == nil) { _, closed in if closed { tour.did(.searchedFood) } }
+        .onChange(of: search == nil) { _, closed in
+            for page in presence.values { page.covered = !closed }
+            if closed { tour.did(.searchedFood) }
+        }
         .onChange(of: briefUp) { _, up in if !up { tour.did(.sawBrief) } }
         .onDisappear { tour.stop() }
         // Opened again from Profile, or the first time the app comes to the front on a new day.
         .onReceive(NotificationCenter.default.publisher(for: DailyBriefGate.openRequest)) { _ in openBrief() }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active { SkyBackdrop.shared.refresh() }
+            // Put away: this evening's goal alert goes by how the day stands now.
+            if phase == .background { GoalNudge.refresh(in: modelContext.container) }
             if phase == .active, !briefUp, DailyBriefGate.claimDay() { openBrief() }
+        }
+        .onAppear { GoalLinker.linkOlderGoals(in: modelContext) }
+        .onReceive(AppLink.shared.$wantsAddFood) { wanted in
+            guard wanted else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(400))
+                AppLink.shared.wantsAddFood = false
+                if search == nil, !briefUp, !tour.isRunning { search = .typing }
+            }
+        }
+        // Dusk, dawn and the weather while the app stays open.
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(300))
+                SkyBackdrop.shared.refresh()
+            }
         }
         .onPreferenceChange(HidesTabBarKey.self) { hidden in
             withAnimation(Motion.small) { childHidesTabBar = hidden }
         }
         .onPreferenceChange(ShowsPushedScreenKey.self) { showsPushedScreen = $0 }
-        // A standard sheet: swipe down to dismiss, like any iOS search or compose screen.
-        .sheet(item: $search) { opening in
-            SearchView(onClose: { search = nil }, startsListening: opening == .voice)
-                .presentationBackground(Color.ncBg)
+        // Over the page rather than a sheet, like Ask: it blurs the page itself, then brings it back into focus.
+        .fullScreenCover(item: $search) { opening in
+            SearchView(onClose: { search = nil }, onCamera: { select(.scan) }, startsListening: opening == .voice,
+                       startsWriting: opening == .writing, day: opening.day)
+                .presentationBackground(.clear)
         }
         .tint(Mono.text)
         .background(Color.ncBg.ignoresSafeArea())
@@ -234,15 +259,8 @@ struct ContentView: View {
                 if leaving != nil { leaving = nil }
                 if awaiting != nil { withAnimation(Motion.small) { awaiting = nil } }
                 if placeholder != nil { placeholder = nil }
-                // Only now does the photo change, under a still picture: every pane of glass is drawn again for it.
-                if SceneMixer.shared.active != (tab == .data) {
-                    PageCover.shared.show()
-                    showScenes(for: tab, animated: false)
-                }
             }
-            Backdrop.prewarm()
             pager.changed = { GlassLight.shared.held = $0 }
-            if SceneMixer.shared.active != (tab == .data) { SceneMixer.shared.active = tab == .data }
         }
     }
 
@@ -296,13 +314,6 @@ struct ContentView: View {
         tab = new
     }
 
-    private func showScenes(for new: AppTab, animated: Bool = true) {
-        // Data's scenes fade in and out a little slower than the content, so the photo change reads as one move.
-        if SceneMixer.shared.active != (new == .data) {
-            withAnimation(animated ? Motion.sheet : nil) { SceneMixer.shared.active = new == .data }
-        }
-    }
-
     private func select(_ new: AppTab, forTour: Bool = false) {
         guard new != tab, forTour || tour.allows(new) else { return }
         defer { tour.did(.openedTab(new)) }
@@ -321,7 +332,6 @@ struct ContentView: View {
         placeholder = built ? new : nil
         awaiting = built ? new : nil
         tab = new
-        showScenes(for: new, animated: tour.isRunning)
         // Map and Scan are built once the fade is under way, not in its first frame.
         if built {
             Task {
@@ -339,11 +349,17 @@ private struct KeptPage: View, Equatable {
 
     nonisolated static func == (a: Self, b: Self) -> Bool { a.tab == b.tab }
 
+    /// The cover itself appears at once; the page inside does the animating.
+    private func open(_ how: SearchOpening) {
+        var still = Transaction(); still.disablesAnimations = true
+        withTransaction(still) { search = how }
+    }
+
     var body: some View {
         switch tab {
-        case .home: DashboardView(onSearch: { search = .typing }, onVoice: { search = .voice })
+        case .home: DashboardView(onSearch: { open(.typing) }, onVoice: { open(.voice) }, onSearchDay: { open(.past($0)) })
         case .data: MicronutrientsView()
-        case .profile: ProfileView()
+        case .profile: ProfileView(onSearch: { open(.typing) }, onWrite: { open(.writing) })
         default: EmptyView()
         }
     }
@@ -607,7 +623,10 @@ private struct GlassIsland: ViewModifier {
 }
 
 /// How food search was opened.
-enum SearchOpening: String, Identifiable {
-    case typing, voice
-    var id: String { rawValue }
+enum SearchOpening: Hashable, Identifiable {
+    case typing, voice, writing
+    /// For a day gone by.
+    case past(Date)
+    var id: Self { self }
+    var day: Date? { if case .past(let day) = self { day } else { nil } }
 }

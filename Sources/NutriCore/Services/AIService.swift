@@ -73,10 +73,14 @@ final class AIService: ObservableObject {
             scansLeftToday = reply.remaining
             guard run == id else { return }
             // Then, for a meal they've logged before, their own portions of it (more specific than the factor).
-            let remembered = MealMemory.apply(PortionLearning.adjust(reply.items, by: factor), mealName: reply.mealName ?? "")
-            var meal = await PhotoMeal.resolve(remembered.items, mealName: reply.mealName ?? "", photoKind: reply.photoKind ?? "meal")
+            // Only for food in front of them: a packet's weight is on its label, and a picture of food is a typical serving.
+            let kind = reply.photoKind ?? "meal"
+            let served = PhotoMeal.isServed(kind)
+            let remembered = served ? MealMemory.apply(PortionLearning.adjust(reply.items, by: factor), mealName: reply.mealName ?? "")
+                : (items: reply.items, remembered: nil)
+            var meal = await PhotoMeal.resolve(remembered.items, mealName: reply.mealName ?? "", photoKind: kind)
             guard run == id else { return }
-            meal.portionFactor = factor
+            meal.portionFactor = served ? factor : 1
             meal.rememberedMeal = remembered.remembered
             if meal.parts.isEmpty { errorMessage = "No food recognised. Try again with the plate centred." }
             else { result = meal }

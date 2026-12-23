@@ -68,6 +68,7 @@ final class PortionShotsUITests: XCTestCase {
         XCTAssertEqual(amount.value as? String, "2 large, 272 grams")
 
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add to'")).firstMatch.tap()
+        app.buttons["Close"].firstMatch.tap()   // the page stays up for the next food
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS '2 large' AND label CONTAINS 'Bananas'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         sleep(1)

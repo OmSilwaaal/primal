@@ -73,6 +73,9 @@ final class SubscriptionManager: ObservableObject {
 
     func loadProducts() async {
         productsFailed = false
+        #if DEBUG
+        if Self.showsSamplePrices { return }
+        #endif
         // The App Store sometimes never answers: after a while say so, and offer to try again.
         let timeout = Task {
             try await Task.sleep(for: .seconds(12))
@@ -91,14 +94,28 @@ final class SubscriptionManager: ObservableObject {
         }
     }
 
+    #if DEBUG
+    /// `-demoPrices`: the prices in Vitalis.storekit, for screenshots where the App Store can't be reached.
+    static let showsSamplePrices = ProcessInfo.processInfo.arguments.contains("-demoPrices")
+    #endif
+
+    /// There's a price to show and subscribe at.
+    var hasPrices: Bool { !priceLabel(for: .annual).isEmpty || !priceLabel(for: .monthly).isEmpty }
+
     /// Localized price from the App Store, e.g. "$9.99 / month". Empty until products load.
     func priceLabel(for plan: Plan) -> String {
+        #if DEBUG
+        if Self.showsSamplePrices { return plan == .monthly ? "$9.99 / month" : "$71.99 / year" }
+        #endif
         guard let product = products[plan] else { return "" }
         return "\(product.displayPrice) / \(plan == .monthly ? "month" : "year")"
     }
 
     /// Second line under each plan; the annual one shows its monthly equivalent.
     func detail(for plan: Plan) -> String {
+        #if DEBUG
+        if Self.showsSamplePrices, plan == .annual { return "Best value · $6.00/month equivalent" }
+        #endif
         guard plan == .annual, let product = products[plan] else { return "Cancel anytime" }
         let monthly = (product.price / 12).formatted(product.priceFormatStyle)
         return "Best value · \(monthly)/month equivalent"
@@ -106,6 +123,9 @@ final class SubscriptionManager: ObservableObject {
 
     /// Annual saving against twelve monthly payments, e.g. 40.
     var annualSavingsPercent: Int? {
+        #if DEBUG
+        if Self.showsSamplePrices { return 40 }
+        #endif
         guard let m = products[.monthly]?.price, let a = products[.annual]?.price, m > 0 else { return nil }
         let saving = (1 - (a as NSDecimalNumber).doubleValue / ((m as NSDecimalNumber).doubleValue * 12)) * 100
         return saving >= 1 ? Int(saving.rounded()) : nil

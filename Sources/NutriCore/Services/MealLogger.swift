@@ -5,6 +5,7 @@ import SwiftData
 @MainActor
 enum MealLogger {
     static func log(_ entry: MealEntry, in context: ModelContext) {
+        GoalLinker.willLog(in: context)
         context.insert(entry)
         do {
             try context.save()
@@ -28,6 +29,11 @@ enum MealLogger {
         SocialService.shared.publish(entry)   // an upsert: the shared copy takes the new numbers
         HealthKitManager.shared.replaceDietarySamples(forMeal: entry.id, calories: entry.calories,
                                                       protein: entry.protein, date: entry.date)
+    }
+
+    /// The same foods again, at the same portions.
+    static func logAgain(_ entries: [MealEntry], at date: Date = .now, in context: ModelContext) {
+        for entry in entries { log(entry.copied(to: date), in: context) }
     }
 
     static func delete(_ entry: MealEntry, in context: ModelContext) {

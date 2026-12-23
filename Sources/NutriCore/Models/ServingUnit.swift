@@ -12,10 +12,12 @@ struct ServingUnit: Hashable, Codable, Identifiable, Sendable {
 
     static let gram = ServingUnit(name: "g", plural: "g", grams: 1)
     static let ounce = ServingUnit(name: "oz", plural: "oz", grams: 28.349523125)
+    static let pound = ServingUnit(name: "lb", plural: "lb", grams: 453.59237)
 
     var isGram: Bool { name == Self.gram.name }
     var isOunce: Bool { name == Self.ounce.name }
-    var isWeight: Bool { isGram || isOunce }
+    var isPound: Bool { name == Self.pound.name }
+    var isWeight: Bool { isGram || isOunce || isPound }
 
     /// Volumes and spoons step in halves; pieces (a banana, a large egg, a slice) step in wholes.
     var isMeasure: Bool {
@@ -46,7 +48,7 @@ struct ServingUnit: Hashable, Codable, Identifiable, Sendable {
         let step: Double
         if isOunce { step = up ? (q < 2 ? 0.5 : 1) : (q <= 2 ? 0.5 : 1) }
         else {
-            let whole = isMeasure ? 0.5 : 1
+            let whole = isPound ? 0.25 : isMeasure ? 0.5 : 1
             step = up ? (q < 1 ? 0.25 : whole) : (q <= 1 ? 0.25 : whole)
         }
         let next = max(isOunce ? 0.5 : 0.25, Self.next(q / step, up: up) * step)
@@ -99,7 +101,7 @@ struct ServingUnit: Hashable, Codable, Identifiable, Sendable {
 
     /// The picker's line: "medium · 118 g".
     var menuLabel: String {
-        isWeight ? (isGram ? "Grams (g)" : "Ounces (oz)") : "\(name) · \(Int(grams.rounded())) g"
+        isWeight ? (isGram ? "Grams (g)" : isOunce ? "Ounces (oz)" : "Pounds (lb)") : "\(name) · \(Int(grams.rounded())) g"
     }
 
     /// Quarters as fractions: 0.25 → "¼", 1.5 → "1½", 2 → "2"; anything else to one decimal.
@@ -134,10 +136,10 @@ struct ServingUnit: Hashable, Codable, Identifiable, Sendable {
 
     // MARK: Building the list
 
-    /// The units offered for a food: its own units (nearest-size first), then grams and ounces.
+    /// The units offered for a food: its own units (nearest-size first), then grams, ounces and pounds.
     static func options(_ own: [ServingUnit]) -> [ServingUnit] {
         var seen = Set<String>()
-        return (own + [.gram, .ounce]).filter { $0.grams > 0 && seen.insert($0.name).inserted }
+        return (own + [.gram, .ounce, .pound]).filter { $0.grams > 0 && seen.insert($0.name).inserted }
     }
 
     /// The unit a food opens on: a natural piece when there is one ("medium" banana, "large" egg, the scan's

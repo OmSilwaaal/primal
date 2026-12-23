@@ -91,6 +91,9 @@ enum PhotoMeal {
         var rememberedMeal: String? = nil
     }
 
+    /// Whether a photo shows someone's own served portion, which is what portion learning is about.
+    static func isServed(_ photoKind: String) -> Bool { photoKind == "meal" }
+
     // The prompt and the model call live on the server (supabase/functions/ai, SCAN_SYSTEM): the app never
     // talks to a model directly.
 
@@ -109,11 +112,16 @@ enum PhotoMeal {
 
     // MARK: Matching
 
-    /// A name as matching words: lowercased, plurals cut ("eggs" → "egg"), filler words dropped.
+    /// A name as matching words: lowercased, plurals cut ("eggs" → "egg", and "potatoes" / "potato" or "berries" /
+    /// "berry" the same), filler words dropped.
     static func words(_ text: String) -> [String] {
         text.lowercased()
             .split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "%") })
-            .map { w in w.count > 3 && w.hasSuffix("s") && !w.hasSuffix("ss") ? String(w.dropLast()) : String(w) }
+            .map { w in
+                let one = w.count > 3 && w.hasSuffix("s") && !w.hasSuffix("ss") ? w.dropLast() : w
+                guard one.count > 4 else { return String(one) }
+                return one.hasSuffix("ie") ? one.dropLast(2) + "y" : one.hasSuffix("oe") ? String(one.dropLast()) : String(one)
+            }
             .filter { !["and", "with", "the", "of", "a"].contains($0) }
     }
 
@@ -122,8 +130,19 @@ enum PhotoMeal {
     private static func variety(_ name: String) -> Set<String> {
         let segments = name.split(separator: ",")
         guard segments.count > 1 else { return [] }
-        return Set(words(String(segments[1]))).subtracting(words(String(segments[0])))
+        return Set(words(String(segments[1]))).subtracting(words(String(segments[0]))).subtracting(softWords)
     }
+
+    /// Words that say little about which food it is: they count for less when names are compared.
+    private static let softWords: Set<String> = ["raw", "cooked", "fresh", "plain", "regular", "commercial", "commercially",
+                                                 "prepared", "variety", "all", "shredded", "sliced", "chopped", "diced"]
+    /// Not what's on a plate, unless the AI says so.
+    private static let unmade: Set<String> = ["mix", "dough", "dry", "powder", "dehydrated", "imitation", "substitute", "unprepared"]
+    /// Parts of an animal with nutrition of their own: one named on either side must be on both, or bone marrow is
+    /// logged as rib meat and blood as mince.
+    private static let parts: Set<String> = ["blood", "marrow", "liver", "heart", "kidney", "tongue", "tripe", "brain", "spleen",
+                                             "pancrea", "thymu", "thymus", "pancreas", "lung", "tallow", "suet", "lard", "yolk"]
+    private static let animals: Set<String> = ["beef", "veal", "lamb", "pork", "chicken", "turkey", "duck", "goose", "bison", "deer", "game", "egg"]
 
     /// The best USDA candidate for an item, or nil when none is trustworthy.
     static func bestMatch(for item: Item, in candidates: [FoodSearchResult]) -> FoodSearchResult? {
@@ -135,14 +154,17 @@ enum PhotoMeal {
         // different one ("Salad dressing, mayonnaise") and neither appears in the other, it's a different food,
         // however many other words they share. ("Oil, canola" still matches "Oil, vegetable, canola".)
         let variety = Self.variety(text)
+        let weight = { (words: Set<String>) in words.reduce(0.0) { $0 + (softWords.contains($1) ? 0.4 : 1) } }
+        let asked = weight(query)
         let forBabies = query.contains("babyfood") || query.contains("baby") || query.contains("infant")
         var best: (food: FoodSearchResult, score: Double)?
         for (rank, food) in candidates.enumerated() {
             let description = Set(words(food.description))
-            let hit = Double(query.intersection(description).count) / Double(query.count)
+            let hit = weight(query.intersection(description)) / asked
             // USDA names lead with the kind of food ("Mollusks, oyster…", "Beef, liver…"): it must be there, so
             // "Mushrooms, oyster, raw" can't stand in for oysters.
             guard hit >= 0.6, description.contains(kind) else { continue }
+            if animals.contains(kind), query.intersection(parts) != description.intersection(parts) { continue }
             let named = Self.variety(food.description)
             if !variety.isEmpty, !named.isEmpty, variety.isDisjoint(with: description), named.isDisjoint(with: query) { continue }
             // "Babyfood, vegetable and brown rice" isn't a rice pilaf.
@@ -160,6 +182,11 @@ enum PhotoMeal {
             var score: Double = hit * 10
             score -= extra * 0.25
             score += completeness + rawBonus - tieBreak
+            // Between records that fit, the one nearer the energy the model saw, and led by the same word
+            // ("Bagels, plain" before "Snacks, bagel chips, plain").
+            if item.kcal > 20, kcal > 0 { score -= 4 * abs(log(kcal / item.kcal)) }
+            if words(food.description).first == kind { score += 1 }
+            score -= 1.5 * Double(description.intersection(unmade).subtracting(query).count)
             if best == nil || score > best!.score { best = (food, score) }
         }
         return best?.food
@@ -229,7 +256,12 @@ enum PhotoMeal {
     static func localMatch(for item: Item, in usda: LocalUSDA) -> FoodSearchResult? {
         let query = item.usdaQuery.isEmpty ? item.name : item.usdaQuery
         if let match = bestMatch(for: item, in: usda.search(query, kinds: [.foundation, .srLegacy])) { return match }
-        return bestMatch(for: item, in: usda.search(query, kinds: [.survey]))
+        if let match = bestMatch(for: item, in: usda.search(query, kinds: [.survey])) { return match }
+        // "Oatmeal, cooked": every cooked food outranks oatmeal in the search. Again with only the words that matter.
+        let plain = words(query).filter { !softWords.contains($0) }.joined(separator: " ")
+        if !plain.isEmpty, let match = bestMatch(for: item, in: usda.search(plain, kinds: [.foundation, .srLegacy, .survey], limit: 25)) { return match }
+        // What USDA has no plain record of (beef marrow, camel milk).
+        return bestMatch(for: item, in: AvalonFoods.all)
     }
 
     /// Looks every item up in USDA and combines them: on the phone when the foods file loaded (milliseconds),
